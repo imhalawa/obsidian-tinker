@@ -6,12 +6,14 @@ const fences = findFences(note);
 
 describe('fenceAtLine', () => {
 	it.each([
-		['the opening fence line', 1, 0],
-		['a line inside the block', 2, 0],
-		['the closing fence line', 3, 0],
-		['the second block', 6, 1],
-	])('finds the block for %s', (_name, line, index) => {
-		expect(fenceAtLine(fences, line)).toEqual({ index, fence: fences[index] });
+		['the opening fence line', 1, 0, 1, 3],
+		['a line inside the block', 2, 0, 1, 3],
+		['the closing fence line', 3, 0, 1, 3],
+		['the second block', 6, 1, 5, 7],
+	])('finds the block for %s', (_name, line, index, openLine, closeLine) => {
+		const found = fenceAtLine(fences, line);
+		expect(found?.index).toBe(index);
+		expect(found?.fence).toMatchObject({ openLine, closeLine });
 	});
 
 	it.each([

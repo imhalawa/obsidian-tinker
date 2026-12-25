@@ -1,10 +1,4 @@
-import {
-	firstWord,
-	isClosingFenceLine,
-	parseOpeningFenceLine,
-	withoutQuoteMarkers,
-	withoutTrailingCarriageReturn,
-} from '../../text';
+import { firstWord, parseOpeningFenceLine, withoutTrailingCarriageReturn } from '../../text';
 
 export interface Fence {
 	/** First word of the info string, lower case. Empty when the fence has no info string. */
@@ -22,9 +16,51 @@ export interface Fence {
 
 interface OpenFence {
 	marker: string;
+	/** Text before the fence marker on its line. */
 	prefix: string;
 	infoString: string;
-	openLine: number;
+	/** How many `>` markers the opening line sits behind. */
+	quoteDepth: number;
+	/** Columns of white space between the quote markers and the fence. */
+	indent: number;
+}
+
+const tabWidth = 4;
+
+function columnsOf(whitespace: string): number {
+	let columns = 0;
+	for (const character of whitespace) columns += character === '\t' ? tabWidth : 1;
+	return columns;
+}
+
+/** Removes `depth` quote markers from the start of a line, or returns null when it has fewer. */
+function withoutQuotes(line: string, depth: number): string | null {
+	let rest = line;
+	for (let marker = 0; marker < depth; marker++) {
+		rest = rest.trimStart();
+		if (!rest.startsWith('>')) return null;
+		rest = rest.slice(1);
+		if (rest.startsWith(' ')) rest = rest.slice(1);
+	}
+	return rest;
+}
+
+/** Removes up to `columns` columns of leading white space. */
+function withoutIndent(line: string, columns: number): string {
+	let remaining = columns;
+	let start = 0;
+	while (remaining > 0 && start < line.length) {
+		const character = line.charAt(start);
+		if (character === ' ') remaining -= 1;
+		else if (character === '\t') remaining -= tabWidth;
+		else break;
+		start++;
+	}
+	return line.slice(start);
+}
+
+function leadingWhitespace(line: string): string {
+	return line.slice(0, line.length - line.trimStart().length);
 }
 
 function parseOpening(line: string): OpenFence | null {
@@ -33,17 +69,25 @@ function parseOpening(line: string): OpenFence | null {
 	const { prefix, marker, rest } = opening;
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
-	return { marker, prefix, infoString, openLine: -1 };
+	const quoteDepth = [...prefix].filter((character) => character === '>').length;
+	const afterQuotes = withoutQuotes(prefix, quoteDepth) ?? '';
+	return { marker, prefix, infoString, quoteDepth, indent: columnsOf(afterQuotes) };
 }
+
+const maxClosingIndent = 3;
 
 function closes(open: OpenFence, line: string): boolean {
-	return isClosingFenceLine(line, open.marker);
+	const rest = withoutQuotes(line, open.quoteDepth);
+	if (rest === null) return false;
+	if (columnsOf(leadingWhitespace(rest)) > open.indent + maxClosingIndent) return false;
+	const fence = rest.trim();
+	const fenceCharacter = open.marker.charAt(0);
+	return fence.length >= open.marker.length && [...fence].every((c) => c === fenceCharacter);
 }
 
-function stripPrefix(line: string, prefix: string): string {
-	if (prefix === '') return line;
-	if (line.startsWith(prefix)) return line.slice(prefix.length);
-	return withoutQuoteMarkers(line.trimStart());
+function stripPrefix(line: string, open: OpenFence): string {
+	const rest = withoutQuotes(line, open.quoteDepth) ?? line;
+	return withoutIndent(rest, open.indent);
 }
 
 /** Finds every closed fenced block in a note. Pure: reads text only. */
@@ -65,7 +109,7 @@ export function findFences(note: string): Fence[] {
 		}
 		const body = lines
 			.slice(index + 1, closeIndex)
-			.map((line) => stripPrefix(line, opening.prefix))
+			.map((line) => stripPrefix(line, opening))
 			.join('\n');
 		fences.push({
 			language: firstWord(opening.infoString).toLowerCase(),

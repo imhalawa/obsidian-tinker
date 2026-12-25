@@ -99,4 +99,28 @@ describe('findFences', () => {
 		const note = '> ```go\n>x\n> ```';
 		expect(findFences(note)[0]?.body).toBe('x');
 	});
+
+	it('does not close a plain fence on a quoted fence line in its body', () => {
+		const fences = findFences(['```md', '> ```', 'text', '```'].join('\n'));
+		expect(fences).toHaveLength(1);
+		expect(fences[0]).toMatchObject({ body: '> ```\ntext', closeLine: 3 });
+	});
+
+	it('does not close a fence on a line indented four or more spaces', () => {
+		const fences = findFences(['```', '    ```', 'x', '```'].join('\n'));
+		expect(fences).toHaveLength(1);
+		expect(fences[0]).toMatchObject({ body: '    ```\nx', closeLine: 3 });
+	});
+
+	it('removes at most the opening indent and keeps a leading > in a plain list block', () => {
+		const note = ['- item', '    ```python', '\t\tx = 1', '  y = 2', '  > z', '    ```'].join(
+			'\n',
+		);
+		expect(findFences(note)[0]?.body).toBe('\tx = 1\ny = 2\n> z');
+	});
+
+	it('closes a quoted fence with a quoted closing line', () => {
+		const fences = findFences(['> ```js', '> a', '> ```'].join('\n'));
+		expect(fences[0]).toMatchObject({ language: 'js', body: 'a', closeLine: 2 });
+	});
 });
