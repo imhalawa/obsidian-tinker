@@ -5,6 +5,7 @@ on:
         branches: [main]
     pull_request:
         branches: ['**']
+        types: [opened, edited, synchronize, reopened]
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
@@ -64,7 +65,7 @@ jobs:
               env:
                   TITLE: ${{ github.event.pull_request.title }}
               run: |
-                  if [ "${#TITLE}" -gt 75 ]; then echo "Title is longer than 75 characters."; exit 1; fi
+                  if [ "$(printf '%s' "$TITLE" | wc -m)" -gt 75 ]; then echo "Title is longer than 75 characters."; exit 1; fi
                   if ! printf '%s' "$TITLE" | grep -Eq '^\[TNKR-[0-9]+\] (feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert): .+'; then
                       echo "Use: [TNKR-12] feat: short description"; exit 1
                   fi
