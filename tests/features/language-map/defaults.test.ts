@@ -46,4 +46,9 @@ describe('findLanguage', () => {
 	])('finds %j', (word, key) => {
 		expect(findLanguage(languages, word)?.key).toBe(key);
 	});
+
+	it('never matches an empty fence word to an entry with an empty name', () => {
+		const withEmptyName = [{ key: '', command: 'x', extension: 'x' }];
+		expect(findLanguage(withEmptyName, '')).toBeUndefined();
+	});
 });

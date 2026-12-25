@@ -6,8 +6,9 @@ import {
 	PluginSettingTab,
 	type SettingDefinitionItem,
 } from 'obsidian';
-import { findOnPath, splitCommand, validateEntry, type LanguageEntry } from '../language-map';
+import { findOnPath, splitCommand, type LanguageEntry } from '../language-map';
 import { readSettingValue, writeSettingValue } from './setting-keys';
+import { validateField, type EditableField } from './validate-field';
 import type { TinkerSettings } from './tinker-settings';
 
 export interface SettingsTabHost extends Plugin {
@@ -29,7 +30,9 @@ function checkProgram(command: string): string {
 		platform: process.platform,
 		isFile: (path) => existsSync(path) && statSync(path).isFile(),
 	});
-	return found ? `Found ${found}` : `"${program}" was not found on your PATH.`;
+	return found
+		? `Found ${found}`
+		: `"${program}" was not found on your PATH. Change the command in Settings, Tinker.`;
 }
 
 /** The language map: one page per language. Adding a language is adding a page. */
@@ -50,6 +53,15 @@ export class TinkerSettingTab extends PluginSettingTab {
 		await this.host.saveSettings();
 	}
 
+	private async saveAndRefresh(): Promise<void> {
+		try {
+			await this.host.saveSettings();
+		} catch {
+			new Notice('Tinker could not save its settings.');
+		}
+		this.update();
+	}
+
 	override getSettingDefinitions(): SettingDefinitionItem[] {
 		const { languages } = this.host.settings;
 		return [
@@ -61,18 +73,14 @@ export class TinkerSettingTab extends PluginSettingTab {
 					name: 'Add language',
 					action: () => {
 						languages.push({ key: '', command: '', extension: '' });
-						void this.host.saveSettings();
-						this.update();
+						void this.saveAndRefresh();
 					},
 				},
 				onDelete: (index) => {
 					languages.splice(index, 1);
-					void this.host.saveSettings();
-					this.update();
+					void this.saveAndRefresh();
 				},
-				items: languages.map((entry, position) =>
-					this.languagePage(entry, position, languages),
-				),
+				items: languages.map((entry, position) => this.languagePage(entry, position)),
 			},
 			{
 				type: 'group',
@@ -97,17 +105,22 @@ export class TinkerSettingTab extends PluginSettingTab {
 		];
 	}
 
-	private languagePage(entry: LanguageEntry, position: number, languages: LanguageEntry[]) {
-		const others = languages.filter((_, other) => other !== position).map((item) => item.key);
-		const validate = () => validateEntry(entry, others).join(' ');
-		const field = (name: string, desc: string, key: string) => ({
+	private languagePage(entry: LanguageEntry, position: number) {
+		const otherNames = () =>
+			this.host.settings.languages
+				.filter((_, other) => other !== position)
+				.map((item) => item.key);
+		const field = (name: string, desc: string, key: EditableField) => ({
 			name,
 			desc,
-			control: { type: 'text' as const, key: `languages.${position}.${key}`, validate },
+			control: {
+				type: 'text' as const,
+				key: `languages.${position}.${key}`,
+				validate: (value: string) => validateField(key, value, otherNames()),
+			},
 		});
 		return {
 			type: 'page' as const,
-			id: `language-${position}`,
 			name: entry.key === '' ? 'New language' : entry.key,
 			desc: 'Press to edit.',
 			displayValue: () => entry.command,

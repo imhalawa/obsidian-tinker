@@ -72,4 +72,12 @@ describe('parseSettings', () => {
 	])('falls back for %s', (_name, saved, key, expected) => {
 		expect(parseSettings(saved, 'linux')).toMatchObject({ [key]: expected });
 	});
+
+	it('ships Java, Python and Go by default', () => {
+		expect(parseSettings({}, 'linux').languages.map((entry) => entry.key)).toEqual([
+			'java',
+			'python',
+			'go',
+		]);
+	});
 });
