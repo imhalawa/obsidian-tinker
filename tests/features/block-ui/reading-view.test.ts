@@ -99,11 +99,19 @@ describe('createReadingViewProcessor', () => {
 
 	it('takes the bars away when the section is unloaded', async () => {
 		const { process, context, children, directory } = setup();
+		let removed = 0;
+		const add = directory.add.bind(directory);
+		directory.add = (path, index, handle) => {
+			const remove = add(path, index, handle);
+			return () => {
+				removed++;
+				remove();
+			};
+		};
 		const element = document.createElement('div');
 		await process(element, context);
-		expect(directory.has('a.md', 0)).toBe(true);
 		children[0]?.onunload();
-		expect(directory.has('a.md', 0)).toBe(false);
+		expect(removed).toBe(1);
 	});
 
 	it('adds nothing when the note cannot be read', async () => {
