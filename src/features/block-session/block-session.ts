@@ -3,7 +3,6 @@ import type { RunHandle, RunListeners, RunRequest, RunResult } from '../runner';
 import type { BlockEvent, BlockState, SavedRun, Scheduler } from './block-state';
 
 export interface BlockSessionOptions {
-	buildRequest(): RunRequest;
 	start(request: RunRequest, listeners: RunListeners): RunHandle;
 	scheduler: Scheduler;
 	waitingAfterMilliseconds: number;
@@ -30,11 +29,11 @@ export class BlockSession {
 		return () => this.listeners.delete(listener);
 	}
 
-	run(): void {
+	run(request: RunRequest): void {
 		if (this.state.kind === 'running') return;
 		this.log = new OutputLog(this.options.maxLines);
 		this.emit({ kind: 'cleared' });
-		const handle = this.options.start(this.options.buildRequest(), {
+		const handle = this.options.start(request, {
 			onOutput: (stream, text) => this.receive(stream, text),
 		});
 		this.handle = handle;
@@ -84,12 +83,7 @@ export class BlockSession {
 			if (line.stream !== 'input')
 				this.emit({ kind: 'output', stream: line.stream, text: `${line.text}\n` });
 		}
-		this.setState({
-			kind: 'finished',
-			exitCode: saved.exitCode,
-			signal: null,
-			durationMs: saved.durationMs,
-		});
+		this.setState(restoredState(saved));
 	}
 
 	/** Resolves when the current run has been fully recorded. */
@@ -159,4 +153,10 @@ function stateAfter(result: RunResult): BlockState {
 	const { exitCode, signal, durationMs } = result;
 	const failed = exitCode !== 0;
 	return { kind: failed ? 'failed' : 'finished', exitCode, signal, durationMs };
+}
+
+function restoredState(saved: SavedRun): BlockState {
+	const { exitCode, durationMs } = saved;
+	if (exitCode === null) return { kind: 'stopped', durationMs };
+	return { kind: exitCode === 0 ? 'finished' : 'failed', exitCode, signal: null, durationMs };
 }
