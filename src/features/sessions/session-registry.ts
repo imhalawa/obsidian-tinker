@@ -123,10 +123,9 @@ export class SessionRegistry {
 			if (openPaths.has(slot.path)) continue;
 			const forget = () => {
 				const { session } = slot;
-				const reusable =
-					session.state.kind !== 'failed-to-start' && session.state.kind !== 'running';
+				const idle = session.state.kind !== 'running';
 				const shown = this.dependencies.isShown(slot.path, slot.index);
-				if (this.slots.get(key) === slot && reusable && !shown) {
+				if (this.slots.get(key) === slot && idle && !shown) {
 					session.dispose();
 					this.slots.delete(key);
 				}
