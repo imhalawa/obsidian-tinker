@@ -50,6 +50,33 @@ jobs:
             - run: npm run format:check
             - run: npm run test:coverage
 
+    e2e:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22.x
+                  cache: 'npm'
+            - uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '25'
+            - uses: actions/setup-go@v6
+              with:
+                  go-version: '1.25'
+            - name: Get the week number
+              id: week
+              run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+            - name: Restore the Obsidian download
+              uses: actions/cache@v5
+              with:
+                  path: .e2e-cache
+                  key: obsidian-${{ steps.week.outputs.week }}
+            - run: sudo apt-get update && sudo apt-get install -y squashfs-tools xvfb xdotool
+            - run: npm ci --ignore-scripts
+            - run: npm run test:e2e
+
     commits:
         if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
