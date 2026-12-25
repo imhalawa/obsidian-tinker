@@ -15,7 +15,7 @@ If you push a fix, wait for Copilot's review of the new commits when it makes on
 ## Comments
 
 - Read every comment. Fix it in the pull request, or reply with the reason when you disagree.
-- Reply in one plain line and name the commit that fixed it. Then resolve the conversation.
+- When you fix a comment, reply in one plain line that names the commit. When you decline it, reply in one plain line that gives the reason. Then resolve the conversation.
 - Comments can arrive after a merge. At the start of each session, list the comments on merged pull requests and handle the new ones in a small pull request under the same story.
 
 ## Limits
