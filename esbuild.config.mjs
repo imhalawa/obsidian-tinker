@@ -33,6 +33,14 @@ const installToVaultPlugin = {
 	},
 };
 
+const stylesContext = await esbuild.context({
+	entryPoints: ['src/styles/tinker.css'],
+	bundle: true,
+	minify: prod,
+	logLevel: 'info',
+	outfile: 'styles.css',
+});
+
 const context = await esbuild.context({
 	banner: { js: banner },
 	entryPoints: ['src/main.ts'],
@@ -65,8 +73,10 @@ const context = await esbuild.context({
 });
 
 if (prod) {
+	await stylesContext.rebuild();
 	await context.rebuild();
 	process.exit(0);
 } else {
+	await stylesContext.watch();
 	await context.watch();
 }
