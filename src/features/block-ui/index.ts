@@ -1,3 +1,12 @@
+export { BarDirectory } from './bar-directory';
+export type { BarHandle } from './bar-directory';
+export type { BarDependencies } from './bar-dependencies';
+export { barPositions } from './bar-positions';
+export type { BarPosition } from './bar-positions';
+export { createEditorExtension } from './editor-extension';
 export { describeState } from './describe-state';
+export { createReadingViewProcessor } from './reading-view';
 export { createRunBar } from './run-bar-view';
 export type { OutputSurface, RunBar, RunBarContext } from './run-bar-view';
+export { createBarForBlock } from './bar-for-block';
+export type { BlockRef } from './bar-for-block';

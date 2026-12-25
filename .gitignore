@@ -31,3 +31,6 @@ reports
 
 # local dev install into a vault
 .env.local
+
+# generated
+styles.css
