@@ -11,6 +11,19 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    clean:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Fail on tracked files that are ignored or larger than 1 MB
+              run: |
+                  ignored=$(git ls-files -ci --exclude-standard)
+                  large=$(git ls-files -z | xargs -0 -r du -k | awk '$1 > 1024 {print $2}')
+                  if [ -n "$ignored$large" ]; then
+                      printf 'Ignored files:\n%s\nLarge files:\n%s\n' "$ignored" "$large"
+                      exit 1
+                  fi
+
     build:
         runs-on: ubuntu-latest
         strategy:
