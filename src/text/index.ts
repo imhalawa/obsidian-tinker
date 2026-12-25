@@ -2,7 +2,6 @@ import {
 	fileExtension,
 	fenceBreakingCharacter,
 	languageSettingKey,
-	leadingQuoteMarkers,
 	openingFenceLine,
 	terminalEscapeCode,
 	whitespaceCharacter,
@@ -28,11 +27,6 @@ export function firstWord(text: string): string {
 	return text.trim().split(whitespaceRun)[0] ?? '';
 }
 
-/** Removes block quote markers (`> `) from the start of a line. */
-export function withoutQuoteMarkers(line: string): string {
-	return line.replace(leadingQuoteMarkers, '');
-}
-
 /**
  * Removes terminal color and cursor codes from one piece of text.
  * A code split across two chunks is not joined: strip the whole text, or whole lines.
@@ -53,13 +47,6 @@ export function parseOpeningFenceLine(line: string): OpeningFence | null {
 	if (!match) return null;
 	const [, prefix = '', marker = '', rest = ''] = match;
 	return { prefix, marker, rest };
-}
-
-/** True when a line is only fence characters, at least as many as the opening marker. */
-export function isClosingFenceLine(line: string, marker: string): boolean {
-	const fenceCharacter = marker.charAt(0);
-	const trimmed = withoutQuoteMarkers(line.trim()).trim();
-	return trimmed.length >= marker.length && [...trimmed].every((c) => c === fenceCharacter);
 }
 
 /** True when a language name has white space or a fence character in it. */

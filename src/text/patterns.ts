@@ -12,9 +12,6 @@ export const terminalEscapeCode = new RegExp(
 /** The opening line of a fenced block: indent or quote markers, three or more fence characters, the rest. */
 export const openingFenceLine = /^((?:[ \t]|>[ \t]?)*)(`{3,}|~{3,})([^\r]*)$/;
 
-/** Block quote markers at the start of a line. */
-export const leadingQuoteMarkers = /^(>\s?)+/;
-
 /** One run of white space characters. */
 export const whitespaceRun = /\s+/;
 
