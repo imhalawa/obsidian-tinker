@@ -10,8 +10,11 @@ const entry = (text: string, hash = 'h1', savedAt = 1): SavedEntry => ({
 });
 
 describe('hashCode', () => {
-	it('is the same for the same code and different for different code', () => {
-		expect(hashCode('a')).toBe(hashCode('a'));
+	it('is a fixed fingerprint, so saved output stays valid across versions', () => {
+		expect(hashCode('a')).toBe('ca978112ca1bbdca');
+	});
+
+	it('differs for different code', () => {
 		expect(hashCode('a')).not.toBe(hashCode('b'));
 	});
 
@@ -87,7 +90,7 @@ describe('SavedOutputStore', () => {
 	});
 
 	it('cuts one block to its last lines that fit the byte limit', () => {
-		const store = new SavedOutputStore({ maxBytesPerBlock: 10, maxBytesTotal: 1000 });
+		const store = new SavedOutputStore({ maxBytesPerBlock: 80, maxBytesTotal: 100_000 });
 		store.save('a.md', 0, {
 			...entry('x'),
 			lines: ['aaaa', 'bbbb', 'cccc'].map((text) => ({ stream: 'stdout' as const, text })),
@@ -98,12 +101,116 @@ describe('SavedOutputStore', () => {
 		]);
 	});
 
+	it('counts the whole json of a line, not only its text', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 100, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, {
+			...entry('x'),
+			lines: Array.from({ length: 50 }, () => ({ stream: 'stdout' as const, text: 'x' })),
+		});
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.length).toBeLessThan(5);
+	});
+
+	it('keeps the end of a single line that alone is over the block limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 60, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('abcdefghijklmnopqrstuvwxyz0123456789'));
+		const text = store.find('a.md', 0, 'h1')?.entry.lines[0]?.text ?? '';
+		expect(text.length).toBeGreaterThan(0);
+		expect(text.length).toBeLessThan(36);
+		expect('abcdefghijklmnopqrstuvwxyz0123456789'.endsWith(text)).toBe(true);
+	});
+
 	it('drops the oldest saved blocks when the total limit is passed', () => {
-		const store = new SavedOutputStore({ maxBytesPerBlock: 100, maxBytesTotal: 10 });
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: 150 });
 		store.save('a.md', 0, entry('aaaaaa', 'h', 1));
 		store.save('b.md', 0, entry('bbbbbb', 'h', 2));
 		expect(store.find('a.md', 0, 'h')).toBeNull();
 		expect(store.find('b.md', 0, 'h')).not.toBeNull();
+	});
+
+	it('never drops the output that was just saved, even with an older timestamp', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: 150 });
+		store.save('a.md', 0, entry('aaaaaa', 'h', 5));
+		store.save('b.md', 0, entry('bbbbbb', 'h', 1));
+		expect(store.find('b.md', 0, 'h')).not.toBeNull();
+		expect(store.find('a.md', 0, 'h')).toBeNull();
+	});
+
+	it('does not change stored output when the caller changes what it passed or got', () => {
+		const store = new SavedOutputStore();
+		const saved = entry('x');
+		store.save('a.md', 0, saved);
+		saved.lines[0] = { stream: 'stderr', text: 'changed' };
+		const found = store.find('a.md', 0, 'h1');
+		found?.entry.lines.push({ stream: 'stdout', text: 'extra' });
+		expect(store.find('a.md', 0, 'h1')?.entry.lines).toEqual([{ stream: 'stdout', text: 'x' }]);
+	});
+
+	it('replaces output already saved at the new path on rename', () => {
+		const store = new SavedOutputStore();
+		store.save('a.md', 0, entry('old'));
+		store.save('b.md', 0, entry('new'));
+		store.rename('b.md', 'a.md');
+		expect(store.find('a.md', 0, 'h1')?.entry.lines[0]?.text).toBe('new');
+	});
+
+	it('moves the output of every note in a renamed folder', () => {
+		const store = new SavedOutputStore();
+		store.save('dir/a.md', 0, entry('x'));
+		store.save('dir/sub/b.md', 1, entry('y'));
+		store.save('dirty/c.md', 0, entry('z'));
+		store.rename('dir', 'moved');
+		expect(store.find('moved/a.md', 0, 'h1')).not.toBeNull();
+		expect(store.find('moved/sub/b.md', 1, 'h1')).not.toBeNull();
+		expect(store.find('dir/a.md', 0, 'h1')).toBeNull();
+		expect(store.find('dirty/c.md', 0, 'h1')).not.toBeNull();
+	});
+
+	it('removes the output of every note in a deleted folder', () => {
+		const store = new SavedOutputStore();
+		store.save('dir/a.md', 0, entry('x'));
+		store.save('dirty/c.md', 0, entry('z'));
+		store.removeNote('dir');
+		expect(store.find('dir/a.md', 0, 'h1')).toBeNull();
+		expect(store.find('dirty/c.md', 0, 'h1')).not.toBeNull();
+	});
+
+	it('ignores a rename of a path with no saved output', () => {
+		const store = new SavedOutputStore();
+		store.rename('none.md', 'other.md');
+		expect(store.toData()).toEqual({ version: 1, notes: {} });
+	});
+
+	it('keeps good entries and drops bad ones from loaded data', () => {
+		const good = entry('x');
+		const data = {
+			version: 1,
+			notes: {
+				'a.md': {
+					'0': good,
+					'1': { codeHash: 1 },
+					x: good,
+					'': good,
+					'-1': good,
+					'1.5': good,
+				},
+			},
+		};
+		expect(SavedOutputStore.fromData(data).toData()).toEqual({
+			version: 1,
+			notes: { 'a.md': { '0': good } },
+		});
+	});
+
+	it('applies the limits to data it loads', () => {
+		const big = {
+			...entry('x'),
+			lines: Array.from({ length: 100 }, () => ({ stream: 'stdout', text: 'xxxxxxxx' })),
+		};
+		const loaded = SavedOutputStore.fromData(
+			{ version: 1, notes: { 'a.md': { '0': big } } },
+			{ maxBytesPerBlock: 200, maxBytesTotal: 100_000 },
+		);
+		expect(loaded.find('a.md', 0, 'h1')?.entry.lines.length).toBeLessThan(10);
 	});
 
 	it('survives a round trip through json', () => {
