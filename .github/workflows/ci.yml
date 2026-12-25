@@ -1,0 +1,56 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: ['**']
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                node-version: [22.x, 24.x]
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: ${{ matrix.node-version }}
+                  cache: 'npm'
+            - run: npm ci
+            - run: npm run build
+            - run: npm run lint
+            - run: npm run format:check
+            - run: npm run test:coverage
+
+    commits:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  cache: 'npm'
+            - run: npm ci
+            - run: npx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
+
+    title:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check the pull request title
+              env:
+                  TITLE: ${{ github.event.pull_request.title }}
+              run: |
+                  if [ "${#TITLE}" -gt 75 ]; then echo "Title is longer than 75 characters."; exit 1; fi
+                  if ! printf '%s' "$TITLE" | grep -Eq '^\[TNKR-[0-9]+\] (feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert): .+'; then
+                      echo "Use: [TNKR-12] feat: short description"; exit 1
+                  fi
