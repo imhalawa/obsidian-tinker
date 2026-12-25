@@ -1,11 +1,42 @@
-import { Notice, Plugin } from 'obsidian';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Extension } from '@codemirror/state';
+import { MarkdownView, Notice, Plugin, TFile, type TAbstractFile } from 'obsidian';
+import {
+	BarDirectory,
+	createEditorExtension,
+	createReadingViewProcessor,
+	type BarDependencies,
+} from './features/block-ui';
+import { registerBlockCommands } from './features/commands';
+import { askFirstRun, createAskOnce } from './features/first-run';
+import { findLanguage } from './features/language-map';
+import { startRun } from './features/runner';
 import { SavedOutputStore } from './features/saved-output';
+import { SessionRegistry } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
+import { windowScheduler } from './obsidian-adapter/scheduler';
+import { vaultFolder } from './obsidian-adapter/vault-folder';
 
 export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
+	private registry: SessionRegistry | null = null;
+	private readonly directory = new BarDirectory();
+	private readonly editorExtensions: Extension[] = [];
+	private bars: BarDependencies | null = null;
+	private unloaded = false;
+	private languageSignature = '';
+	private readonly askOnce = createAskOnce(
+		() => this.settings.noticeAccepted,
+		() => askFirstRun(this.app),
+		async () => {
+			this.settings.noticeAccepted = true;
+			await this.saveAll();
+		},
+		() => new Notice('Tinker could not save your answer. It will ask again next time.'),
+	);
 
 	async onload(): Promise<void> {
 		const raw: unknown = await this.loadData().catch(() => {
@@ -18,10 +49,106 @@ export default class TinkerPlugin extends Plugin {
 			process.platform,
 		);
 		this.store = SavedOutputStore.fromData('saved' in saved ? saved.saved : null);
+		const registry = new SessionRegistry({
+			getSettings: () => this.settings,
+			tempRoot: join(tmpdir(), 'tinker'),
+			workingDirectory: () => vaultFolder(this.app),
+			store: this.store,
+			persist: () => void this.saveAll().catch(() => this.warnNotSaved()),
+			now: () => Date.now(),
+			scheduler: windowScheduler,
+			start: startRun,
+		});
+		this.registry = registry;
+
+		const dependencies: BarDependencies = {
+			registry,
+			directory: this.directory,
+			getSettings: () => this.settings,
+			requestRun: (path, index, language, code) =>
+				void this.requestRun(registry, path, index, language, code),
+		};
+		this.bars = dependencies;
+		this.languageSignature = this.signature();
+		this.editorExtensions.push(createEditorExtension(dependencies));
+		this.registerEditorExtension(this.editorExtensions);
+		this.registerMarkdownPostProcessor(
+			createReadingViewProcessor(dependencies, async (path) => {
+				const file = this.app.vault.getAbstractFileByPath(path);
+				return file instanceof TFile ? this.app.vault.cachedRead(file) : '';
+			}),
+		);
+		registerBlockCommands(this, {
+			registry,
+			directory: this.directory,
+			getLanguages: () => this.settings.languages,
+			requestRun: (path, index, language, code) =>
+				dependencies.requestRun(path, index, language, code),
+			notify: (message) => void new Notice(message),
+		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
+
+		this.registerEvent(
+			this.app.workspace.on('layout-change', () => {
+				const open = new Set<string>();
+				this.app.workspace.iterateAllLeaves((leaf) => {
+					if (leaf.view instanceof MarkdownView && leaf.view.file)
+						open.add(leaf.view.file.path);
+				});
+				registry.stopClosedNotes(open);
+			}),
+		);
+		this.registerEvent(
+			this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) =>
+				registry.rename(oldPath, file.path),
+			),
+		);
+		this.registerEvent(
+			this.app.vault.on('delete', (file: TAbstractFile) => registry.removeNote(file.path)),
+		);
 	}
 
+	onunload(): void {
+		this.unloaded = true;
+		this.registry?.disposeAll();
+	}
+
+	/** Saves the settings. Redraws the bars only when the set of languages changed. */
 	async saveSettings(): Promise<void> {
+		await this.saveAll();
+		const { bars } = this;
+		const signature = this.signature();
+		if (!bars || signature === this.languageSignature) return;
+		this.languageSignature = signature;
+		this.editorExtensions.length = 0;
+		this.editorExtensions.push(createEditorExtension(bars));
+		this.app.workspace.updateOptions();
+	}
+
+	private signature(): string {
+		return this.settings.languages.map((entry) => entry.key).join('\n');
+	}
+
+	private warnNotSaved(): void {
+		new Notice('Tinker could not save its data.');
+	}
+
+	private async saveAll(): Promise<void> {
 		await this.saveData({ settings: this.settings, saved: this.store.toData() });
+	}
+
+	private async requestRun(
+		registry: SessionRegistry,
+		path: string,
+		index: number,
+		language: string,
+		code: string,
+	): Promise<void> {
+		if (!findLanguage(this.settings.languages, language)) {
+			new Notice(`Tinker has no command for "${language}". Add one in Settings, Tinker.`);
+			return;
+		}
+		if (!(await this.askOnce()) || this.unloaded) return;
+		registry.run(path, index, language, code);
 	}
 }
