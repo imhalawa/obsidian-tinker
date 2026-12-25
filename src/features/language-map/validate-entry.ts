@@ -1,0 +1,30 @@
+import type { LanguageEntry } from './language-entry';
+import { splitCommand } from './split-command';
+
+function hasUnclosedQuote(command: string): boolean {
+	try {
+		splitCommand(command);
+		return false;
+	} catch {
+		return true;
+	}
+}
+
+/** Returns the problems with an entry, in words for the settings page. Empty means valid. */
+export function validateEntry(entry: LanguageEntry, otherKeys: readonly string[]): string[] {
+	const problems: string[] = [];
+	if (entry.key === '') problems.push('Give the language a name.');
+	else if (/[\s`~]/.test(entry.key)) problems.push('The name is one word with no spaces.');
+	else if (otherKeys.some((key) => key.toLowerCase() === entry.key.toLowerCase()))
+		problems.push('Another language already uses this name.');
+
+	if (entry.command.trim() === '') problems.push('Give a command to run.');
+	else if (hasUnclosedQuote(entry.command)) problems.push('The command has an unclosed quote.');
+
+	if (!/^[A-Za-z0-9_+-]+$/.test(entry.extension))
+		problems.push('Write the extension without a dot, like java.');
+
+	if (entry.serverCommand && hasUnclosedQuote(entry.serverCommand))
+		problems.push('The language server command has an unclosed quote.');
+	return problems;
+}
