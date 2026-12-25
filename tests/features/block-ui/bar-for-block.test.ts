@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+	BarDirectory,
+	createBarForBlock,
+	type BarDependencies,
+} from '../../../src/features/block-ui';
+import { SavedOutputStore, hashCode } from '../../../src/features/saved-output';
+import type { RunHandle, RunListeners, RunRequest } from '../../../src/features/runner';
+import { SessionRegistry } from '../../../src/features/sessions';
+import { parseSettings } from '../../../src/features/settings';
+
+function setup() {
+	const settings = parseSettings({ terminalLines: 7 }, 'linux');
+	const store = new SavedOutputStore();
+	const runs: string[] = [];
+	const registry = new SessionRegistry({
+		getSettings: () => settings,
+		tempRoot: '/t',
+		workingDirectory: () => '/w',
+		store,
+		persist: () => undefined,
+		now: () => 1,
+		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+		start: (request: RunRequest, _listeners: RunListeners): RunHandle => {
+			runs.push(request.code);
+			return {
+				workDirectory: '/x',
+				result: new Promise(() => undefined),
+				writeInput: () => undefined,
+				closeInput: () => undefined,
+				stop: () => Promise.resolve(),
+			};
+		},
+	});
+	const directory = new BarDirectory();
+	const requested: string[] = [];
+	const dependencies: BarDependencies = {
+		registry,
+		directory,
+		getSettings: () => settings,
+		requestRun: (path, index, language, code) => {
+			requested.push(`${path}#${index}:${language}:${code}`);
+			registry.run(path, index, language, code);
+		},
+	};
+	return { dependencies, registry, directory, store, requested, runs };
+}
+
+const block = (code = 'x') => ({ path: 'a.md', index: 1, language: 'java', getCode: () => code });
+
+describe('createBarForBlock', () => {
+	it('labels the bar with the block number and language', () => {
+		const { dependencies } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		expect(bar.element.getAttribute('aria-label')).toBe('Run bar for block 2, java');
+	});
+
+	it('asks the plugin to run with the current code when Run is pressed', () => {
+		const { dependencies, requested } = setup();
+		let code = 'v1';
+		const bar = createBarForBlock(dependencies, { ...block(), getCode: () => code }, document);
+		code = 'v2';
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(requested).toEqual(['a.md#1:java:v2']);
+	});
+
+	it('sets the terminal height from the settings', () => {
+		const { dependencies } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		const region = bar.element.querySelector<HTMLElement>('.tinker-terminal');
+		expect(region?.style.getPropertyValue('--tinker-terminal-lines')).toBe('7');
+		const css = readFileSync('src/styles/tinker.css', 'utf8');
+		expect(css).not.toMatch(/\.tinker-output\s*{[^}]*--tinker-terminal-lines\s*:/);
+	});
+
+	it('registers with the directory and leaves it when disposed', () => {
+		const { dependencies, directory } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(directory.focusOutput('a.md', 1)).toBe(true);
+		bar.dispose();
+		expect(directory.focusOutput('a.md', 1)).toBe(false);
+	});
+
+	it('shows saved output and the older-code warning', () => {
+		const { dependencies, store } = setup();
+		store.save('a.md', 1, {
+			codeHash: hashCode('old'),
+			exitCode: 0,
+			durationMs: 100,
+			savedAt: 1,
+			lines: [{ stream: 'stdout', text: 'earlier' }],
+		});
+		const bar = createBarForBlock(dependencies, block('new'), document);
+		expect(bar.element.querySelector('[role="status"]')?.textContent).toContain('older code');
+		expect(bar.element.querySelector('.tinker-line')?.textContent).toBe('earlier');
+	});
+
+	it('clears the saved output when Clear is pressed', () => {
+		const { dependencies, store } = setup();
+		store.save('a.md', 1, {
+			codeHash: hashCode('x'),
+			exitCode: 0,
+			durationMs: 100,
+			savedAt: 1,
+			lines: [{ stream: 'stdout', text: 'earlier' }],
+		});
+		const bar = createBarForBlock(dependencies, block('x'), document);
+		const clear = [...bar.element.querySelectorAll('button')].find(
+			(button) => button.textContent === 'Clear',
+		);
+		clear?.click();
+		expect(store.find('a.md', 1, hashCode('x'))).toBeNull();
+	});
+});

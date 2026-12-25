@@ -30,8 +30,7 @@
 }
 
 .tinker-output {
-	--tinker-terminal-lines: 16;
-	max-height: calc(var(--tinker-terminal-lines) * 1.4em + var(--size-4-3));
+	max-height: calc(var(--tinker-terminal-lines, 16) * 1.4em + var(--size-4-3));
 	overflow: auto;
 	padding: var(--size-4-1) var(--size-4-2);
 	font-family: var(--font-monospace);
