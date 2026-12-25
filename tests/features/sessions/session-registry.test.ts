@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { defaultLanguages } from '../../../src/features/language-map';
+import { SavedOutputStore, hashCode } from '../../../src/features/saved-output';
+import { SessionRegistry } from '../../../src/features/sessions';
+import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
+import { parseSettings } from '../../../src/features/settings';
+
+function setup() {
+	const settings = parseSettings(null, 'linux');
+	const store = new SavedOutputStore();
+	const started: {
+		request: RunRequest;
+		listeners: RunListeners;
+		finish: (result: RunResult) => void;
+	}[] = [];
+	let persisted = 0;
+	const registry = new SessionRegistry({
+		getSettings: () => settings,
+		tempRoot: '/tmp/t',
+		workingDirectory: () => '/vault',
+		store,
+		persist: () => void persisted++,
+		now: () => 1000,
+		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+		start: (request, listeners) => {
+			let finish: (result: RunResult) => void = () => undefined;
+			const result = new Promise<RunResult>((resolve) => (finish = resolve));
+			started.push({ request, listeners, finish });
+			const handle: RunHandle = {
+				workDirectory: '/x',
+				result,
+				writeInput: () => undefined,
+				closeInput: () => undefined,
+				stop: () => {
+					finish({ kind: 'stopped', durationMs: 0 });
+					return Promise.resolve();
+				},
+			};
+			return handle;
+		},
+	});
+	return { registry, store, started, settings, persisted: () => persisted };
+}
+
+describe('SessionRegistry', () => {
+	it('gives the same session for the same note and block', () => {
+		const { registry } = setup();
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(registry.sessionFor('a.md', 0, 'x'));
+	});
+
+	it('gives different sessions for different blocks and notes', () => {
+		const { registry } = setup();
+		const first = registry.sessionFor('a.md', 0, 'x');
+		expect(registry.sessionFor('a.md', 1, 'x')).not.toBe(first);
+		expect(registry.sessionFor('b.md', 0, 'x')).not.toBe(first);
+	});
+
+	it('shows saved output when a block is first seen', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, {
+			codeHash: hashCode('code'),
+			exitCode: 0,
+			durationMs: 4,
+			savedAt: 1,
+			lines: [{ stream: 'stdout', text: 'old' }],
+		});
+		const session = registry.sessionFor('a.md', 0, 'code');
+		expect(session.state).toMatchObject({ kind: 'finished', durationMs: 4 });
+		expect(session.log.lines()).toEqual([{ stream: 'stdout', text: 'old' }]);
+		expect(registry.isOlderCode('a.md', 0, 'code')).toBe(false);
+		expect(registry.isOlderCode('a.md', 0, 'changed')).toBe(true);
+	});
+
+	it('runs a block with the command of its language, and the code', () => {
+		const { registry, started } = setup();
+		const outcome = registry.run('a.md', 0, 'java', 'class A {}');
+		expect(outcome).toEqual({ kind: 'started' });
+		expect(started[0]?.request).toEqual({
+			entry: defaultLanguages('linux')[0],
+			code: 'class A {}',
+			workingDirectory: '/vault',
+			tempRoot: '/tmp/t',
+		});
+	});
+
+	it('does not run a language that is not in the map', () => {
+		const { registry, started } = setup();
+		expect(registry.run('a.md', 0, 'cobol', 'x')).toEqual({
+			kind: 'unknown-language',
+			language: 'cobol',
+		});
+		expect(started).toHaveLength(0);
+	});
+
+	it('uses the language map in the settings, not anything in the code', () => {
+		const { registry, started, settings } = setup();
+		settings.languages = [{ key: 'java', command: 'safe {file}', extension: 'java' }];
+		registry.run('a.md', 0, 'java', '// {cmd=rm -rf /}\nclass A {}');
+		expect(started[0]?.request.entry.command).toBe('safe {file}');
+	});
+
+	it('saves the output and persists when a run ends', async () => {
+		const { registry, started, store, persisted } = setup();
+		registry.run('a.md', 2, 'java', 'code');
+		started[0]?.listeners.onOutput('stdout', 'out\n');
+		started[0]?.finish({ kind: 'exited', exitCode: 1, signal: null, durationMs: 9 });
+		await registry.sessionFor('a.md', 2, 'code').settled();
+		expect(store.find('a.md', 2, hashCode('code'))?.entry).toEqual({
+			codeHash: hashCode('code'),
+			exitCode: 1,
+			durationMs: 9,
+			savedAt: 1000,
+			lines: [{ stream: 'stdout', text: 'out' }],
+		});
+		expect(persisted()).toBe(1);
+	});
+
+	it('does not save a run that failed to start', async () => {
+		const { registry, started, store } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		started[0]?.finish({
+			kind: 'failed-to-start',
+			reason: 'command-not-found',
+			program: 'java',
+			message: 'm',
+		});
+		await registry.sessionFor('a.md', 0, 'code').settled();
+		expect(store.find('a.md', 0, hashCode('code'))).toBeNull();
+	});
+
+	it('clears a block and forgets its saved output', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.clear('a.md', 0);
+		expect(session.state.kind).toBe('idle');
+		expect(store.find('a.md', 0, 'h')).toBeNull();
+	});
+
+	it('moves sessions and saved output when a note is renamed', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.rename('a.md', 'b.md');
+		expect(registry.sessionFor('b.md', 0, 'x')).toBe(session);
+		expect(store.find('b.md', 0, 'h')).not.toBeNull();
+	});
+
+	it('stops and forgets the sessions of a deleted note', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.removeNote('a.md');
+		expect(store.find('a.md', 0, 'h')).toBeNull();
+		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
+	});
+
+	it('stops every running program when disposed', () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.run('b.md', 0, 'java', 'x');
+		registry.disposeAll();
+		expect(registry.runningCount()).toBe(0);
+	});
+
+	it('counts running programs', () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.run('a.md', 1, 'java', 'x');
+		expect(registry.runningCount()).toBe(2);
+	});
+
+	it('stops running programs of notes that are no longer open, and keeps the others', async () => {
+		const { registry } = setup();
+		registry.run('open.md', 0, 'java', 'x');
+		registry.run('closed.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set(['open.md']));
+		await registry.sessionFor('closed.md', 0, 'x').settled();
+		expect(registry.sessionFor('open.md', 0, 'x').state.kind).toBe('running');
+		expect(registry.sessionFor('closed.md', 0, 'x').state.kind).not.toBe('running');
+	});
+
+	it('shows a run ended by a signal as failed after a restart', async () => {
+		const { registry, started, store } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		started[0]?.finish({ kind: 'exited', exitCode: null, signal: 'SIGSEGV', durationMs: 4 });
+		await registry.sessionFor('a.md', 0, 'code').settled();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry.signal).toBe('SIGSEGV');
+		const again = setup();
+		again.store.save('a.md', 0, store.find('a.md', 0, hashCode('code'))!.entry);
+		expect(again.registry.sessionFor('a.md', 0, 'code').state).toMatchObject({
+			kind: 'failed',
+			signal: 'SIGSEGV',
+		});
+	});
+
+	it('does not save the output of a run that ends after its note was deleted', async () => {
+		const { registry, store } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.removeNote('a.md');
+		await session.settled();
+		expect(store.find('a.md', 0, hashCode('x'))).toBeNull();
+	});
+
+	it('actually stops programs when disposed', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.disposeAll();
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+	});
+
+	it('saves a run that ends after its note was renamed under the new name', async () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.rename('a.md', 'b.md');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		await registry.sessionFor('b.md', 0, 'x').settled();
+		expect(store.find('b.md', 0, hashCode('x'))).not.toBeNull();
+		expect(store.find('a.md', 0, hashCode('x'))).toBeNull();
+	});
+
+	it('moves and stops the sessions of notes inside a renamed or deleted folder', async () => {
+		const { registry } = setup();
+		registry.run('dir/a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('dir/a.md', 0, 'x');
+		registry.rename('dir', 'other');
+		expect(registry.sessionFor('other/a.md', 0, 'x')).toBe(session);
+		registry.removeNote('other');
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+		expect(registry.runningCount()).toBe(0);
+	});
+
+	it('stops the session that a rename replaces', async () => {
+		const { registry } = setup();
+		registry.run('b.md', 0, 'java', 'x');
+		const old = registry.sessionFor('b.md', 0, 'x');
+		registry.sessionFor('a.md', 0, 'x');
+		registry.rename('a.md', 'b.md');
+		await old.settled();
+		expect(old.state.kind).toBe('stopped');
+	});
+
+	it('does not clear a block while it runs', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
+		registry.run('a.md', 0, 'java', 'x');
+		registry.clear('a.md', 0);
+		expect(store.find('a.md', 0, 'h')).not.toBeNull();
+	});
+});
