@@ -145,6 +145,17 @@ describe('BlockSession', () => {
 		expect(session.log.lines().map((line) => line.stream)).toEqual(['stdout', 'input']);
 	});
 
+	it('tells listeners about typed input so they can echo it', () => {
+		const { session, request } = setup();
+		const seen: string[] = [];
+		session.subscribe((event) => {
+			if (event.kind === 'input') seen.push(event.text);
+		});
+		session.run(request);
+		session.sendInput('Mo');
+		expect(seen).toEqual(['Mo']);
+	});
+
 	it('ignores input when nothing runs', () => {
 		const { session, inputs } = setup();
 		session.sendInput('x');
