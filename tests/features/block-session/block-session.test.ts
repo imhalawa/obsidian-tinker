@@ -304,4 +304,100 @@ describe('BlockSession', () => {
 		session.restore({ lines: [], exitCode: 0, durationMs: 3 });
 		expect(session.state.kind).toBe('running');
 	});
+
+	it('replays input lines in order when restored', () => {
+		const { session } = setup();
+		const kinds: string[] = [];
+		session.subscribe((event) => kinds.push(event.kind));
+		session.restore({
+			lines: [
+				{ stream: 'stdout', text: 'a' },
+				{ stream: 'input', text: 'x' },
+				{ stream: 'stderr', text: 'b' },
+			],
+			exitCode: 0,
+			durationMs: 5,
+		});
+		expect(kinds).toEqual(['cleared', 'output', 'input', 'output', 'state']);
+	});
+
+	it('restores a run that a signal ended as failed, not stopped', () => {
+		const { session } = setup();
+		session.restore({ lines: [], exitCode: null, signal: 'SIGSEGV', durationMs: 5 });
+		expect(session.state).toMatchObject({ kind: 'failed', signal: 'SIGSEGV' });
+	});
+
+	it('is not waiting for input when the last output ended with a newline', () => {
+		const { session, request, clock, print } = setup();
+		session.run(request);
+		print('error ', 'stderr');
+		print('done\n');
+		clock.advance(400);
+		expect(session.state).toMatchObject({ kind: 'running', waitingForInput: false });
+	});
+
+	it('is not waiting once input is closed, and ignores later input', () => {
+		const { session, request, clock, print, inputs } = setup();
+		session.run(request);
+		print('name? ');
+		clock.advance(400);
+		expect(session.state).toMatchObject({ waitingForInput: true });
+		session.endInput();
+		expect(session.state).toMatchObject({ waitingForInput: false });
+		session.sendInput('late');
+		expect(inputs).toEqual([]);
+	});
+
+	it('keeps the old output and reports a failed start when starting throws', () => {
+		const clock = new FakeClock();
+		const session = new BlockSession({
+			start: () => {
+				throw new Error('no process');
+			},
+			scheduler: clock,
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.restore({ lines: [{ stream: 'stdout', text: 'old' }], exitCode: 0, durationMs: 1 });
+		session.run({
+			entry: { key: 'x', command: 'x {file}', extension: 'x' },
+			code: '',
+			workingDirectory: '/w',
+			tempRoot: '/t',
+		});
+		expect(session.state).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+		expect(session.log.lines().map((line) => line.text)).toEqual(['old']);
+	});
+
+	it('reports a failed start when the result promise rejects', async () => {
+		const clock = new FakeClock();
+		const session = new BlockSession({
+			start: () => ({
+				workDirectory: '/t',
+				result: Promise.reject(new Error('broken')),
+				writeInput: () => undefined,
+				closeInput: () => undefined,
+				stop: () => Promise.resolve(),
+			}),
+			scheduler: clock,
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.run({
+			entry: { key: 'x', command: 'x {file}', extension: 'x' },
+			code: '',
+			workingDirectory: '/w',
+			tempRoot: '/t',
+		});
+		await session.settled();
+		expect(session.state).toMatchObject({ kind: 'failed-to-start', message: 'broken' });
+	});
+
+	it('ignores output that arrives after it was disposed', () => {
+		const { session, request, print } = setup();
+		session.run(request);
+		session.dispose();
+		print('late\n');
+		expect(session.log.lines()).toEqual([]);
+	});
 });

@@ -18,6 +18,9 @@ export class BlockSession {
 	private handle: RunHandle | null = null;
 	private finishing: Promise<void> = Promise.resolve();
 	private waitTimer: unknown = null;
+	private lastOutputOpen = false;
+	private inputClosed = false;
+	private disposed = false;
 	private readonly listeners = new Set<Listener>();
 
 	constructor(private readonly options: BlockSessionOptions) {
@@ -31,18 +34,38 @@ export class BlockSession {
 
 	run(request: RunRequest): void {
 		if (this.state.kind === 'running') return;
+		let handle: RunHandle;
+		try {
+			handle = this.options.start(request, {
+				onOutput: (stream, text) => this.receive(stream, text),
+			});
+		} catch (error) {
+			this.setState({
+				kind: 'failed-to-start',
+				reason: 'other',
+				program: request.entry.command,
+				message: error instanceof Error ? error.message : String(error),
+			});
+			return;
+		}
 		this.log = new OutputLog(this.options.maxLines);
+		this.lastOutputOpen = false;
+		this.inputClosed = false;
 		this.emit({ kind: 'cleared' });
-		const handle = this.options.start(request, {
-			onOutput: (stream, text) => this.receive(stream, text),
-		});
 		this.handle = handle;
 		this.setState({
 			kind: 'running',
 			startedAt: this.options.scheduler.now(),
 			waitingForInput: false,
 		});
-		this.finishing = handle.result.then((result) => this.complete(handle, result));
+		this.finishing = handle.result
+			.catch((error: unknown): RunResult => ({
+				kind: 'failed-to-start',
+				reason: 'other',
+				program: request.entry.command,
+				message: error instanceof Error ? error.message : String(error),
+			}))
+			.then((result) => this.complete(handle, result));
 	}
 
 	async stop(): Promise<void> {
@@ -51,7 +74,7 @@ export class BlockSession {
 	}
 
 	sendInput(line: string): void {
-		if (this.state.kind !== 'running' || !this.handle) return;
+		if (this.state.kind !== 'running' || !this.handle || this.inputClosed) return;
 		this.handle.writeInput(`${line}\n`);
 		this.log.writeInput(line);
 		this.emit({ kind: 'input', text: line });
@@ -61,7 +84,10 @@ export class BlockSession {
 
 	endInput(): void {
 		if (this.state.kind !== 'running' || !this.handle) return;
+		this.inputClosed = true;
 		this.handle.closeInput();
+		this.cancelWaitingCheck();
+		this.setWaiting(false);
 	}
 
 	clear(): void {
@@ -81,8 +107,8 @@ export class BlockSession {
 		}
 		this.emit({ kind: 'cleared' });
 		for (const line of this.log.lines()) {
-			if (line.stream !== 'input')
-				this.emit({ kind: 'output', stream: line.stream, text: `${line.text}\n` });
+			if (line.stream === 'input') this.emit({ kind: 'input', text: line.text });
+			else this.emit({ kind: 'output', stream: line.stream, text: `${line.text}\n` });
 		}
 		this.setState(restoredState(saved));
 	}
@@ -93,12 +119,15 @@ export class BlockSession {
 	}
 
 	dispose(): void {
+		this.disposed = true;
 		this.cancelWaitingCheck();
-		if (this.state.kind === 'running') void this.handle?.stop();
+		if (this.state.kind === 'running') this.handle?.stop().catch(() => undefined);
 		this.listeners.clear();
 	}
 
 	private receive(stream: 'stdout' | 'stderr', text: string): void {
+		if (this.disposed) return;
+		this.lastOutputOpen = !text.endsWith('\n');
 		this.log.write(stream, text);
 		this.emit({ kind: 'output', stream, text });
 		this.setWaiting(false);
@@ -109,8 +138,7 @@ export class BlockSession {
 		this.cancelWaitingCheck();
 		this.waitTimer = this.options.scheduler.setTimer(() => {
 			this.waitTimer = null;
-			if (this.state.kind === 'running' && this.log.endsWithPartialLine())
-				this.setWaiting(true);
+			if (this.state.kind === 'running' && this.lastOutputOpen) this.setWaiting(true);
 		}, this.options.waitingAfterMilliseconds);
 	}
 
@@ -158,6 +186,7 @@ function stateAfter(result: RunResult): BlockState {
 
 function restoredState(saved: SavedRun): BlockState {
 	const { exitCode, durationMs } = saved;
-	if (exitCode === null) return { kind: 'stopped', durationMs };
-	return { kind: exitCode === 0 ? 'finished' : 'failed', exitCode, signal: null, durationMs };
+	const signal = saved.signal ?? null;
+	if (exitCode === null && signal === null) return { kind: 'stopped', durationMs };
+	return { kind: exitCode === 0 ? 'finished' : 'failed', exitCode, signal, durationMs };
 }

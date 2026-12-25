@@ -28,5 +28,7 @@ export interface Scheduler {
 export interface SavedRun {
 	lines: LogLine[];
 	exitCode: number | null;
+	/** The signal that ended the program, when it was not a normal exit. */
+	signal?: string | null;
 	durationMs: number;
 }
