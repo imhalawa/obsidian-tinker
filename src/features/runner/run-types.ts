@@ -18,7 +18,7 @@ export type RunResult =
 	| { kind: 'stopped'; durationMs: number }
 	| {
 			kind: 'failed-to-start';
-			reason: 'command-not-found' | 'invalid-command' | 'other';
+			reason: 'command-not-found' | 'invalid-command' | 'working-directory-missing' | 'other';
 			message: string;
 			program: string;
 	  };

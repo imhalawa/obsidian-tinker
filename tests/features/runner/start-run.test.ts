@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -114,7 +114,8 @@ describe('startRun', () => {
 			kind: 'failed-to-start',
 			reason: 'command-not-found',
 			program: 'tinker-no-such-command',
-			message: 'The command "tinker-no-such-command" was not found.',
+			message:
+				'The command "tinker-no-such-command" was not found. Change it in Settings, Tinker.',
 		});
 	});
 
@@ -129,6 +130,43 @@ describe('startRun', () => {
 	it('reports a command that cannot be run, with the reason', async () => {
 		const { run } = begin('x', { key: 'x', command: `"${tempRoot}" {file}`, extension: 'x' });
 		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+	});
+
+	it('reports a missing working directory as such, not as a missing command', async () => {
+		const run = startRun(
+			{ entry: node, code: '1', workingDirectory: join(tempRoot, 'gone'), tempRoot },
+			{ onOutput: () => undefined },
+		);
+		expect(await run.result).toMatchObject({
+			kind: 'failed-to-start',
+			reason: 'working-directory-missing',
+		});
+	});
+
+	it('reports a temporary folder that cannot be made instead of throwing', async () => {
+		const blocker = join(tempRoot, 'a-file');
+		await writeFile(blocker, 'x');
+		const run = startRun(
+			{
+				entry: node,
+				code: '1',
+				workingDirectory: tempRoot,
+				tempRoot: join(blocker, 'inside'),
+			},
+			{ onOutput: () => undefined },
+		);
+		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+	});
+
+	it('keeps the real exit code when Stop comes just after the program exited', async () => {
+		const { run } = begin(`
+			const { spawn } = require('node:child_process');
+			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'inherit' });
+			process.exit(5);
+		`);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await run.stop();
+		expect(exited(await run.result).exitCode).toBe(5);
 	});
 
 	it('accepts input, end of input and stop on a run that never started', async () => {

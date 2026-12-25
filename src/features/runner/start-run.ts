@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { setTimeout } from 'node:timers';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { buildInvocation } from '../language-map';
@@ -10,7 +10,7 @@ import type { RunHandle, RunListeners, RunRequest, RunResult } from './run-types
 const settleGraceMilliseconds = 300;
 
 function failedToStart(
-	reason: 'invalid-command' | 'other',
+	reason: 'invalid-command' | 'working-directory-missing' | 'other',
 	message: string,
 	program: string,
 ): RunResult {
@@ -19,15 +19,29 @@ function failedToStart(
 
 /** Starts a program for one block. It never uses a shell and never reads anything from the note except the code. */
 export function startRun(request: RunRequest, listeners: RunListeners): RunHandle {
-	mkdirSync(request.tempRoot, { recursive: true });
-	const workDirectory = mkdtempSync(join(request.tempRoot, 'tinker-'));
-	const removeWorkDirectory = () => rmSync(workDirectory, { recursive: true, force: true });
-	const filePath = join(workDirectory, `block.${request.entry.extension}`);
-	writeFileSync(filePath, request.code);
+	let workDirectory = '';
+	const removeWorkDirectory = () => {
+		try {
+			if (workDirectory !== '') rmSync(workDirectory, { recursive: true, force: true });
+		} catch {
+			// A file may still be open on Windows. The operating system cleans the temp folder.
+		}
+	};
+	const programName = request.entry.command;
+	const filePath = (): string => join(workDirectory, `block.${request.entry.extension}`);
+	try {
+		mkdirSync(request.tempRoot, { recursive: true });
+		workDirectory = mkdtempSync(join(request.tempRoot, 'tinker-'));
+		writeFileSync(filePath(), request.code);
+	} catch (error) {
+		removeWorkDirectory();
+		const message = error instanceof Error ? error.message : String(error);
+		return inertHandle(workDirectory, failedToStart('other', message, programName));
+	}
 
 	let invocation;
 	try {
-		invocation = buildInvocation(request.entry, filePath);
+		invocation = buildInvocation(request.entry, filePath());
 	} catch (error) {
 		removeWorkDirectory();
 		const message = error instanceof Error ? error.message : String(error);
@@ -38,13 +52,20 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 	}
 
 	const startedAt = Date.now();
-	const child = spawn(invocation.program, invocation.args, {
-		cwd: request.workingDirectory,
-		env: { ...process.env, ...request.entry.env },
-		stdio: ['pipe', 'pipe', 'pipe'],
-		detached: process.platform !== 'win32',
-		windowsHide: true,
-	});
+	let child;
+	try {
+		child = spawn(invocation.program, invocation.args, {
+			cwd: request.workingDirectory,
+			env: { ...process.env, ...request.entry.env },
+			stdio: ['pipe', 'pipe', 'pipe'],
+			detached: process.platform !== 'win32',
+			windowsHide: true,
+		});
+	} catch (error) {
+		removeWorkDirectory();
+		const message = error instanceof Error ? error.message : String(error);
+		return inertHandle(workDirectory, failedToStart('other', message, invocation.program));
+	}
 
 	let stopRequested = false;
 	let finished = false;
@@ -54,30 +75,39 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 	const finish = (outcome: RunResult) => {
 		if (finished) return;
 		finished = true;
-		removeWorkDirectory();
 		resolveResult(outcome);
+		removeWorkDirectory();
 	};
 
 	for (const stream of ['stdout', 'stderr'] as const) {
 		const decoder = new StringDecoder('utf8');
 		child[stream].on('data', (chunk: Buffer) => {
 			const text = decoder.write(chunk);
-			if (text !== '') listeners.onOutput(stream, text);
+			if (text !== '' && !finished) listeners.onOutput(stream, text);
 		});
 		child[stream].on('end', () => {
 			const rest = decoder.end();
-			if (rest !== '') listeners.onOutput(stream, rest);
+			if (rest !== '' && !finished) listeners.onOutput(stream, rest);
 		});
 	}
 	child.stdin.on('error', () => undefined);
 
 	child.once('error', (error: NodeJS.ErrnoException) => {
-		if (error.code === 'ENOENT') {
+		if (child.pid !== undefined) return;
+		if (error.code === 'ENOENT' && !existsSync(request.workingDirectory)) {
+			finish(
+				failedToStart(
+					'working-directory-missing',
+					`The folder "${request.workingDirectory}" does not exist.`,
+					invocation.program,
+				),
+			);
+		} else if (error.code === 'ENOENT') {
 			finish({
 				kind: 'failed-to-start',
 				reason: 'command-not-found',
 				program: invocation.program,
-				message: `The command "${invocation.program}" was not found.`,
+				message: `The command "${invocation.program}" was not found. Change it in Settings, Tinker.`,
 			});
 		} else {
 			finish(failedToStart('other', error.message, invocation.program));
@@ -116,7 +146,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 			child.stdin.end();
 		},
 		async stop() {
-			if (finished) return;
+			if (finished || child.exitCode !== null || child.signalCode !== null) return;
 			stopRequested = true;
 			await killTree(child);
 		},
