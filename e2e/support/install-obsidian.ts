@@ -18,7 +18,7 @@ const CURL_RETRY = [
 ];
 
 const SNAP_INFO_URL =
-	'https://api.snapcraft.io/v2/snaps/info/obsidian?fields=download,version,revision,channel,architecture';
+	'https://api.snapcraft.io/v2/snaps/info/obsidian?fields=download,version,revision';
 
 interface SnapInfo {
 	'channel-map': {
