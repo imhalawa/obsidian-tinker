@@ -1,0 +1,130 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest';
+import { createDomSurface, stripAnsi } from '../../../src/features/terminal';
+
+function setup(maxLines = 100) {
+	const container = document.createElement('div');
+	document.body.append(container);
+	const surface = createDomSurface(container, { maxLines });
+	const lines = () =>
+		[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent);
+	return { container, surface, lines };
+}
+
+describe('stripAnsi', () => {
+	it.each([
+		['colors', '\u001b[31mred\u001b[0m', 'red'],
+		['cursor moves', 'a\u001b[2Kb', 'ab'],
+		['plain text', 'plain', 'plain'],
+		['an unfinished escape at the end', 'a\u001b[', 'a'],
+	])('removes %s', (_name, text, expected) => {
+		expect(stripAnsi(text)).toBe(expected);
+	});
+});
+
+describe('DOM output surface', () => {
+	it('shows whole lines', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'a\nb\n');
+		expect(lines()).toEqual(['a', 'b']);
+	});
+
+	it('joins a line that arrives in pieces', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'hel');
+		surface.write('stdout', 'lo\n');
+		expect(lines()).toEqual(['hello']);
+	});
+
+	it('shows a prompt without a newline at once', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'name? ');
+		expect(lines()).toEqual(['name? ']);
+	});
+
+	it('puts typed input after the prompt on the same line', () => {
+		const { surface, lines, container } = setup();
+		surface.write('stdout', 'name? ');
+		surface.write('input', 'Mo\n');
+		surface.write('stdout', 'hi Mo\n');
+		expect(lines()).toEqual(['name? Mo', 'hi Mo']);
+		expect(container.querySelector('.tinker-input-echo')?.textContent).toBe('Mo');
+	});
+
+	it('marks error lines', () => {
+		const { surface, container } = setup();
+		surface.write('stderr', 'bad\n');
+		expect(container.querySelector('.tinker-line .tinker-stderr')?.textContent).toBe('bad');
+	});
+
+	it('starts a new line when the other stream writes in the middle of a line', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'out ');
+		surface.write('stderr', 'err\n');
+		surface.write('stdout', 'more\n');
+		expect(lines()).toEqual(['out ', 'err', 'more']);
+	});
+
+	it('removes colors and cursor codes', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', '\u001b[32mok\u001b[0m\n');
+		expect(lines()).toEqual(['ok']);
+	});
+
+	it('treats a carriage return as overwriting the line, like a progress bar', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', '10%\r50%\r100%\n');
+		expect(lines()).toEqual(['100%']);
+	});
+
+	it('treats a windows line ending as one break', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'a\r\nb\r\n');
+		expect(lines()).toEqual(['a', 'b']);
+	});
+
+	it('keeps only the last lines and says how many were dropped', () => {
+		const { surface, lines, container } = setup(3);
+		surface.write('stdout', '1\n2\n3\n4\n5\n');
+		expect(lines()).toEqual(['3', '4', '5']);
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'2 earlier lines dropped',
+		);
+	});
+
+	it('uses the singular when one line was dropped', () => {
+		const { surface, container } = setup(2);
+		surface.write('stdout', '1\n2\n3\n');
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'1 earlier line dropped',
+		);
+	});
+
+	it('clears everything', () => {
+		const { surface, lines, container } = setup(1);
+		surface.write('stdout', 'a\nb\n');
+		surface.clear();
+		expect(lines()).toEqual([]);
+		expect(container.querySelector('.tinker-dropped')).toBeNull();
+	});
+
+	it('is a log region that can be reached with the keyboard', () => {
+		const { container } = setup();
+		const log = container.querySelector('.tinker-output');
+		expect(log?.getAttribute('role')).toBe('log');
+		expect(log?.getAttribute('tabindex')).toBe('0');
+		expect(log?.getAttribute('aria-live')).toBe('off');
+	});
+
+	it('removes its element when disposed', () => {
+		const { surface, container } = setup();
+		surface.dispose();
+		expect(container.querySelector('.tinker-output')).toBeNull();
+	});
+
+	it('handles many lines quickly', () => {
+		const { surface, lines } = setup(500);
+		surface.write('stdout', 'x\n'.repeat(50000));
+		expect(lines()).toHaveLength(500);
+	});
+});

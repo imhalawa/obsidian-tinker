@@ -9,6 +9,8 @@ export interface OutputSurface {
 }
 
 export interface RunBarContext {
+	/** The document that will hold the bar. Popout windows have their own. */
+	document: Document;
 	session: BlockSession;
 	/** Says what the block is, for screen readers: "block 2, java". */
 	blockLabel: string;
@@ -39,7 +41,7 @@ function create<K extends keyof HTMLElementTagNameMap>(
 /** The strip under a block: buttons, status words, terminal and input line. Plain DOM, no Obsidian. */
 export function createRunBar(context: RunBarContext): RunBar {
 	const { session } = context;
-	const root = document.createElement('div');
+	const root = context.document.createElement('div');
 	root.className = 'tinker-bar';
 	root.setAttribute('role', 'group');
 	root.setAttribute('aria-label', `Run bar for ${context.blockLabel}`);

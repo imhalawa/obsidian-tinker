@@ -59,6 +59,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		tempRoot: '/t',
 	};
 	const context: RunBarContext = {
+		document,
 		session,
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
@@ -191,6 +192,7 @@ describe('run bar', () => {
 			durationMs: 1,
 		});
 		createRunBar({
+			document,
 			session,
 			blockLabel: 'b',
 			isOlderCode: () => false,
