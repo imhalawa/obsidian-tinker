@@ -77,6 +77,13 @@ jobs:
             - run: sudo apt-get update && sudo apt-get install -y squashfs-tools xvfb xdotool
             - run: npm ci --ignore-scripts
             - run: npm run test:e2e
+            - name: Keep the screenshots
+              if: always()
+              uses: actions/upload-artifact@v6
+              with:
+                  name: screenshots
+                  path: docs/screenshots
+                  if-no-files-found: ignore
 
     commits:
         if: github.event_name == 'pull_request'
