@@ -254,14 +254,61 @@ describe('run bar', () => {
 		expect(calls.end).toBe(1);
 	});
 
-	it.each([
-		['Escape', { key: 'Escape' }],
-		['Ctrl+C', { key: 'c', ctrlKey: true }],
-	])('stops the program on %s in the input line', (_name, init) => {
+	it('stops the program on Ctrl+C in the input line', () => {
 		const { button, input, calls } = setup();
 		button('Run')?.click();
-		key(input() as HTMLInputElement, init);
+		key(input() as HTMLInputElement, { key: 'c', ctrlKey: true });
 		expect(calls.stop).toBe(1);
+	});
+
+	it('leaves the input line on Escape without stopping', () => {
+		const { button, input, calls } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLInputElement;
+		field.focus();
+		key(field, { key: 'Escape' });
+		expect(calls.stop).toBe(0);
+		expect(document.activeElement).not.toBe(field);
+	});
+
+	it('copies instead of stopping when text is selected', () => {
+		const { button, input, calls } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLInputElement;
+		field.value = 'abc';
+		field.setSelectionRange(0, 3);
+		key(field, { key: 'c', ctrlKey: true });
+		expect(calls.stop).toBe(0);
+	});
+
+	it('does not send a line while an input method is composing', () => {
+		const { button, input, inputs } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLInputElement;
+		field.value = 'に';
+		key(field, { key: 'Enter', isComposing: true });
+		expect(inputs).toEqual([]);
+		expect(field.value).toBe('に');
+	});
+
+	it('closes the input field after Ctrl+D and opens it on the next run', async () => {
+		const { button, input, end } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLInputElement;
+		key(field, { key: 'd', ctrlKey: true });
+		expect(field.disabled).toBe(true);
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		button('Run again')?.click();
+		expect(field.disabled).toBe(false);
+	});
+
+	it('hides the terminal again when cleared', async () => {
+		const { button, print, end, bar } = setup();
+		button('Run')?.click();
+		print('x\n');
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		button('Clear')?.click();
+		expect(bar.element.querySelector<HTMLElement>('.tinker-terminal')?.hidden).toBe(true);
 	});
 
 	it('labels the input and the status for screen readers', () => {
@@ -275,10 +322,12 @@ describe('run bar', () => {
 	});
 
 	it('stops listening to the session after dispose', () => {
-		const { bar, print, surfaceCount, button } = setup();
+		const { bar, print, surfaceCount, button, written } = setup();
 		button('Run')?.click();
 		bar.dispose();
+		const before = written.length;
 		print('late\n');
+		expect(written.length).toBe(before);
 		expect(surfaceCount()).toBe(1);
 	});
 });

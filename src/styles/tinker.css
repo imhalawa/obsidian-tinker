@@ -73,6 +73,7 @@
 	margin-top: var(--size-4-1);
 }
 
+.tinker-button[hidden],
 .tinker-input[hidden] {
 	display: none;
 }

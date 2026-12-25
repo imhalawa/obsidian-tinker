@@ -49,6 +49,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 	status.setAttribute('aria-live', 'polite');
 
 	const terminalRegion = create(root, 'div', 'tinker-terminal');
+	terminalRegion.setAttribute('role', 'log');
 	terminalRegion.setAttribute('aria-label', `Output of ${context.blockLabel}`);
 	terminalRegion.hidden = true;
 
@@ -57,23 +58,26 @@ export function createRunBar(context: RunBarContext): RunBar {
 	inputLabel.setAttribute('aria-hidden', 'true');
 	const field = create(inputRow, 'input', 'tinker-input-field');
 	field.type = 'text';
-	field.placeholder = 'Type here, Enter to send, Ctrl+D to end input';
+	const inputPlaceholder = 'Type here, Enter to send, Ctrl+D to end input';
+	field.placeholder = inputPlaceholder;
 	field.setAttribute('aria-label', `Input for ${context.blockLabel}`);
 
 	let surface: OutputSurface | null = null;
+	let hasOutput = session.log.lines().length > 0;
 	const ensureSurface = (): OutputSurface => {
-		if (!surface) {
-			terminalRegion.hidden = false;
-			surface = context.createSurface(terminalRegion);
-		}
+		terminalRegion.hidden = false;
+		surface ??= context.createSurface(terminalRegion);
 		return surface;
 	};
+	const stop = () => session.stop().catch(() => undefined);
 
 	runButton.addEventListener('click', () => context.onRun());
-	stopButton.addEventListener('click', () => void session.stop());
+	stopButton.addEventListener('click', () => void stop());
 	clearButton.addEventListener('click', () => context.onClear());
 
 	field.addEventListener('keydown', (event) => {
+		if (event.isComposing) return;
+		if (field.disabled) return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			const line = field.value;
@@ -82,9 +86,19 @@ export function createRunBar(context: RunBarContext): RunBar {
 		} else if (event.key === 'd' && event.ctrlKey) {
 			event.preventDefault();
 			session.endInput();
-		} else if (event.key === 'Escape' || (event.key === 'c' && event.ctrlKey)) {
+			field.value = '';
+			field.disabled = true;
+			field.placeholder = 'Input closed';
+		} else if (event.key === 'Escape') {
 			event.preventDefault();
-			void session.stop();
+			field.blur();
+		} else if (
+			event.key === 'c' &&
+			event.ctrlKey &&
+			field.selectionStart === field.selectionEnd
+		) {
+			event.preventDefault();
+			void stop();
 		}
 	});
 
@@ -95,13 +109,14 @@ export function createRunBar(context: RunBarContext): RunBar {
 			state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again';
 		runButton.hidden = running;
 		stopButton.hidden = !running;
-		clearButton.hidden = running || session.log.lines().length === 0;
+		clearButton.hidden = running || !hasOutput;
 		inputRow.hidden = !running;
 		inputRow.classList.toggle(
 			'tinker-waiting',
 			state.kind === 'running' && state.waitingForInput,
 		);
-		status.textContent = describeState(state, context.isOlderCode());
+		const text = describeState(state, context.isOlderCode());
+		if (status.textContent !== text) status.textContent = text;
 		status.classList.toggle(
 			'tinker-error',
 			state.kind === 'failed' || state.kind === 'failed-to-start',
@@ -109,19 +124,31 @@ export function createRunBar(context: RunBarContext): RunBar {
 	};
 
 	const onEvent = (event: BlockEvent) => {
-		if (event.kind === 'output') ensureSurface().write(event.stream, event.text);
-		else if (event.kind === 'input') ensureSurface().write('input', `${event.text}\n`);
-		else if (event.kind === 'cleared') surface?.clear();
-		else if (event.kind === 'state' && event.state.kind === 'running') ensureSurface();
+		if (event.kind === 'output') {
+			hasOutput = true;
+			ensureSurface().write(event.stream, event.text);
+		} else if (event.kind === 'input') {
+			hasOutput = true;
+			ensureSurface().write('input', `${event.text}\n`);
+		} else if (event.kind === 'cleared') {
+			hasOutput = false;
+			surface?.clear();
+			terminalRegion.hidden = true;
+		} else if (event.kind === 'state' && event.state.kind === 'running') {
+			field.disabled = false;
+			field.placeholder = inputPlaceholder;
+			ensureSurface();
+		}
 		render();
 	};
 
 	const unsubscribe = session.subscribe(onEvent);
 
-	for (const line of session.log.lines()) {
-		if (line.stream === 'input') continue;
-		ensureSurface().write(line.stream, `${line.text}\n`);
-	}
+	const replayed = session.log.lines();
+	replayed.forEach((line, position) => {
+		const open = position === replayed.length - 1 && session.log.endsWithPartialLine();
+		ensureSurface().write(line.stream, open ? line.text : `${line.text}\n`);
+	});
 	render();
 
 	return {
