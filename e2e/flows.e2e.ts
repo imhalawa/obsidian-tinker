@@ -103,6 +103,7 @@ describe('flows in the editing view', () => {
 		// saved data.
 		await app.disablePlugin();
 		await app.enablePlugin();
+		await page.addNodeLanguage();
 		await page.openNote('again.md', '');
 		await page.waitForBars(1);
 		expect(await page.output()).toContain('remember me');
@@ -153,6 +154,7 @@ describe('flows in the editing view', () => {
 			(await page.processAlive(pid)) ? null : true,
 		);
 		await app.enablePlugin();
+		await page.addNodeLanguage();
 		await page.waitForBars(1);
 		expect(await page.status()).not.toContain('Running');
 		expect(app.consoleErrors()).toEqual([]);
