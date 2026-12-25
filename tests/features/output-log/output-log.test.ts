@@ -100,4 +100,44 @@ describe('OutputLog', () => {
 		log.write('stdout', 'a\nb\n');
 		expect(log.tailText(1000)).toBe('a\nb');
 	});
+
+	it('cuts a line that grows past the length limit, without a newline', () => {
+		const log = new OutputLog(10, 5);
+		log.write('stdout', 'abc');
+		log.write('stdout', 'defgh');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'abcde…' }]);
+	});
+
+	it('cuts a long finished line', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', 'abcdef\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'abc…' }]);
+	});
+
+	it('keeps the end of a last line that alone is larger than the byte limit', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'abcdefghij\n');
+		expect(log.tailText(4)).toBe('ghij');
+	});
+
+	it('joins a windows line ending split across chunks', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'a\r');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'a' }]);
+		log.write('stdout', '\nb\n');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'a' },
+			{ stream: 'stdout', text: 'b' },
+		]);
+	});
+
+	it('writes typed input after flushing an unfinished line', () => {
+		const log = new OutputLog(10);
+		log.write('stderr', 'name? ');
+		log.writeInput('Ada');
+		expect(log.lines()).toEqual([
+			{ stream: 'stderr', text: 'name? ' },
+			{ stream: 'input', text: 'Ada' },
+		]);
+	});
 });

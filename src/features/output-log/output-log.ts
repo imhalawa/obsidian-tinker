@@ -1,4 +1,5 @@
-import { normalizeNewlines } from '../../text';
+import { normalizeNewlines, withoutTrailingCarriageReturn } from '../../text';
+
 export type LogStream = 'stdout' | 'stderr' | 'input';
 
 export interface LogLine {
@@ -7,6 +8,12 @@ export interface LogLine {
 }
 
 type ProgramStream = Exclude<LogStream, 'input'>;
+
+function lastBytesOf(text: string, maxBytes: number): string {
+	let tail = text.slice(-maxBytes);
+	while (tail !== '' && Buffer.byteLength(tail) > maxBytes) tail = tail.slice(1);
+	return tail;
+}
 
 /**
  * Keeps what a program printed as whole lines, newest last, up to a limit.
@@ -19,15 +26,27 @@ export class OutputLog {
 	private start = 0;
 	private readonly pending: Record<ProgramStream, string> = { stdout: '', stderr: '' };
 	private readonly maxLines: number;
+	private readonly maxLineLength: number;
 
-	constructor(maxLines: number) {
+	/** `maxLineLength` caps one line, so a program that never prints a newline cannot fill memory. */
+	constructor(maxLines: number, maxLineLength = 20_000) {
 		this.maxLines = maxLines;
+		this.maxLineLength = maxLineLength;
 	}
 
 	write(stream: ProgramStream, chunk: string): void {
-		const pieces = normalizeNewlines(this.pending[stream] + chunk).split('\n');
-		this.pending[stream] = pieces.pop() ?? '';
-		for (const piece of pieces) this.append({ stream, text: piece });
+		const normalized = normalizeNewlines(chunk);
+		let waiting = this.pending[stream];
+		if (waiting.endsWith('\r') && normalized.startsWith('\n')) waiting = waiting.slice(0, -1);
+		const pieces = normalized.split('\n');
+		const last = pieces.pop() ?? '';
+		if (pieces.length === 0) {
+			this.pending[stream] = this.clip(waiting + last);
+			return;
+		}
+		pieces[0] = waiting + (pieces[0] ?? '');
+		for (const piece of pieces) this.append({ stream, text: this.clip(piece) });
+		this.pending[stream] = this.clip(last);
 	}
 
 	writeInput(text: string): void {
@@ -38,7 +57,8 @@ export class OutputLog {
 	lines(): LogLine[] {
 		const partial: LogLine[] = [];
 		for (const stream of ['stdout', 'stderr'] as const) {
-			if (this.pending[stream] !== '') partial.push({ stream, text: this.pending[stream] });
+			const text = withoutTrailingCarriageReturn(this.pending[stream]);
+			if (text !== '') partial.push({ stream, text });
 		}
 		return [...this.completed.slice(this.start), ...partial];
 	}
@@ -55,17 +75,24 @@ export class OutputLog {
 		for (let index = lines.length - 1; index >= 0; index--) {
 			const text = lines[index]?.text ?? '';
 			const size = Buffer.byteLength(text) + (kept.length > 0 ? 1 : 0);
-			if (bytes + size > maxBytes) break;
+			if (bytes + size > maxBytes) {
+				if (kept.length === 0) kept.push(lastBytesOf(text, maxBytes));
+				break;
+			}
 			bytes += size;
 			kept.unshift(text);
 		}
 		return kept.join('\n');
 	}
 
+	private clip(text: string): string {
+		return text.length > this.maxLineLength ? `${text.slice(0, this.maxLineLength)}…` : text;
+	}
+
 	private flushPending(): void {
 		for (const stream of ['stdout', 'stderr'] as const) {
 			if (this.pending[stream] === '') continue;
-			this.append({ stream, text: this.pending[stream] });
+			this.append({ stream, text: withoutTrailingCarriageReturn(this.pending[stream]) });
 			this.pending[stream] = '';
 		}
 	}
