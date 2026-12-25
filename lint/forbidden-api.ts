@@ -6,12 +6,18 @@ const message = (what: string): string =>
 /** A member read by name, written `a.name` or `a['name']`, on anything matching `object`. */
 const member = (names: string, object = ''): string =>
 	`MemberExpression${object}[property.name=/^(${names})$/][computed=false], ` +
-	`MemberExpression${object}[property.value=/^(${names})$/][computed=true]`;
+	`MemberExpression${object}[property.value=/^(${names})$/][computed=true], ` +
+	`MemberExpression${object}[property.quasis.0.value.cooked=/^(${names})$/][computed=true]`;
 
 const memberOfApp = (names: string): string =>
 	`${member(names, "[object.name='app']")}, ${member(names, "[object.property.name='app']")}`;
 
-const forbiddenModules = 'electron|@electron\\/remote|obsidian-typings|monkey-around';
+/** A forbidden module and anything inside it, such as `electron/main`. */
+const forbiddenModules = '(electron|@electron\\/remote|obsidian-typings|monkey-around)(\\/.*)?';
+
+/** The text of a string or a template literal with no placeholders. */
+const textOf = (path: string, pattern: string): string =>
+	`[${path}.value=/^${pattern}$/], [${path}.quasis.0.value.cooked=/^${pattern}$/]`;
 
 /** Syntax that reaches Obsidian internals, patches Obsidian, or hides a type error. */
 export const forbiddenSyntax = [
@@ -40,20 +46,21 @@ export const forbiddenSyntax = [
 		message: message('A cast to `any`'),
 	},
 	{
-		selector: "AssignmentExpression[left.object.property.name='prototype']",
+		selector:
+			"AssignmentExpression[left.object.property.name='prototype'], AssignmentExpression[left.object.property.value='prototype']",
 		message: message('Assigning to a prototype'),
 	},
 	{
 		selector:
-			"CallExpression[callee.object.name='Object'][callee.property.name=/^(defineProperty|setPrototypeOf|assign)$/] > MemberExpression[property.name='prototype']",
+			"CallExpression[callee.object.name='Object']:matches([callee.property.name=/^(defineProperty|setPrototypeOf|assign)$/], [callee.property.value=/^(defineProperty|setPrototypeOf|assign)$/]) > MemberExpression[property.name='prototype']",
 		message: message('Patching a prototype'),
 	},
 	{
-		selector: `CallExpression[callee.name='require'][arguments.0.value=/^(${forbiddenModules})$/]`,
+		selector: `CallExpression[callee.name='require']:matches(${textOf('arguments.0', forbiddenModules)})`,
 		message: message('Requiring a forbidden module'),
 	},
 	{
-		selector: `ImportExpression[source.value=/^(${forbiddenModules})$/]`,
+		selector: `ImportExpression:matches(${textOf('source', forbiddenModules)})`,
 		message: message('Importing a forbidden module'),
 	},
 	{
@@ -64,12 +71,11 @@ export const forbiddenSyntax = [
 		message: message('Finding elements Obsidian owns'),
 	},
 	{
-		selector: member('app|electron|require', "[object.name='window']"),
+		selector: member('app|electron|require', '[object.name=/^(window|globalThis)$/]'),
 		message: message('A global that Obsidian does not document'),
 	},
 	{
-		selector:
-			"CallExpression[callee.name='setInterval'], CallExpression[callee.object.name='window'][callee.property.name='setInterval']",
+		selector: `CallExpression[callee.name='setInterval'], ${member('setInterval', '[object.name=/^(window|globalThis)$/]')}`,
 		message: message('Polling with `setInterval`; use an event'),
 	},
 ] satisfies readonly { selector: string; message: string }[];
@@ -80,6 +86,11 @@ export const forbiddenImports = [
 	{ name: 'obsidian-typings', message: message('Packages that type undocumented members') },
 	{ name: 'monkey-around', message: message('Monkey patching') },
 ] satisfies readonly { name: string; message: string }[];
+
+export const forbiddenImportPatterns = forbiddenImports.map(({ name, message: text }) => ({
+	group: [`${name}/*`],
+	message: text,
+}));
 
 /** Regular expressions live in one central file (see .claude/rules/readability.md). */
 export const regexSyntax = [
@@ -108,7 +119,10 @@ export function forbiddenApiRulesFor(options: { allowRegex: boolean }): Linter.R
 
 export const forbiddenApiRules: Linter.RulesRecord = {
 	'no-restricted-syntax': ['error', ...forbiddenSyntax],
-	'no-restricted-imports': ['error', { paths: forbiddenImports }],
+	'no-restricted-imports': [
+		'error',
+		{ paths: forbiddenImports, patterns: forbiddenImportPatterns },
+	],
 	'@typescript-eslint/no-explicit-any': 'error',
 	'@typescript-eslint/ban-ts-comment': [
 		'error',
@@ -120,5 +134,6 @@ export const forbiddenApiRules: Linter.RulesRecord = {
 		},
 	],
 	'no-eval': 'error',
+	'no-new-func': 'error',
 	'no-implied-eval': 'error',
 };
