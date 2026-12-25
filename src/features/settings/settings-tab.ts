@@ -50,7 +50,11 @@ export class TinkerSettingTab extends PluginSettingTab {
 
 	override async setControlValue(key: string, value: unknown): Promise<void> {
 		writeSettingValue(this.host.settings, key, value);
-		await this.host.saveSettings();
+		try {
+			await this.host.saveSettings();
+		} catch {
+			new Notice('Tinker could not save its settings.');
+		}
 	}
 
 	private async saveAndRefresh(): Promise<void> {

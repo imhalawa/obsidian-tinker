@@ -1,4 +1,4 @@
-import { Plugin } from 'obsidian';
+import { Notice, Plugin } from 'obsidian';
 import { SavedOutputStore } from './features/saved-output';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
@@ -8,7 +8,10 @@ export default class TinkerPlugin extends Plugin {
 	private store = new SavedOutputStore();
 
 	async onload(): Promise<void> {
-		const raw: unknown = await this.loadData();
+		const raw: unknown = await this.loadData().catch(() => {
+			new Notice('Tinker could not read its saved data. Starting with the defaults.');
+			return null;
+		});
 		const saved = typeof raw === 'object' && raw !== null ? raw : {};
 		this.settings = parseSettings(
 			'settings' in saved ? saved.settings : null,

@@ -80,4 +80,23 @@ describe('parseSettings', () => {
 			'go',
 		]);
 	});
+
+	it('drops languages without a name and repeated names, keeping the first', () => {
+		const language = (key: string, command: string) => ({ key, command, extension: 'x' });
+		const settings = parseSettings(
+			{
+				languages: [
+					language('', 'a'),
+					language('Go', 'b'),
+					language('go', 'c'),
+					language('rust', 'd'),
+				],
+			},
+			'linux',
+		);
+		expect(settings.languages.map((entry) => [entry.key, entry.command])).toEqual([
+			['Go', 'b'],
+			['rust', 'd'],
+		]);
+	});
 });
