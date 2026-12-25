@@ -54,6 +54,7 @@ export class BlockSession {
 		if (this.state.kind !== 'running' || !this.handle) return;
 		this.handle.writeInput(`${line}\n`);
 		this.log.writeInput(line);
+		this.emit({ kind: 'input', text: line });
 		this.setWaiting(false);
 		this.scheduleWaitingCheck();
 	}
