@@ -1,0 +1,241 @@
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { LanguageEntry } from '../../../src/features/language-map';
+import { isAlive } from '../../support/is-alive';
+import { startRun, type RunResult } from '../../../src/features/runner';
+
+const node: LanguageEntry = { key: 'js', command: `"${process.execPath}" {file}`, extension: 'js' };
+
+let tempRoot = '';
+beforeAll(async () => {
+	tempRoot = await mkdtemp(join(tmpdir(), 'tinker-test-'));
+});
+afterAll(async () => {
+	await rm(tempRoot, { recursive: true, force: true });
+});
+
+function begin(
+	code: string,
+	entry: LanguageEntry = node,
+	extra: { env?: Record<string, string> } = {},
+) {
+	const output: { stream: string; text: string; at: number }[] = [];
+	const started = Date.now();
+	const run = startRun(
+		{ entry: { ...entry, ...extra }, code, workingDirectory: tempRoot, tempRoot },
+		{ onOutput: (stream, text) => output.push({ stream, text, at: Date.now() - started }) },
+	);
+	const text = (stream: string) =>
+		output
+			.filter((piece) => piece.stream === stream)
+			.map((piece) => piece.text)
+			.join('');
+	return { run, output, text };
+}
+
+function exited(result: RunResult) {
+	if (result.kind !== 'exited') throw new Error(`expected exited, got ${result.kind}`);
+	return result;
+}
+
+describe('startRun', () => {
+	it('runs the code and reports its output and exit code', async () => {
+		const { run, text } = begin('console.log("hello")');
+		const result = exited(await run.result);
+		expect(text('stdout')).toBe('hello\n');
+		expect(result.exitCode).toBe(0);
+	});
+
+	it('keeps error output apart and reports a failing exit code', async () => {
+		const { run, text } = begin('console.error("bad"); process.exit(3)');
+		const result = exited(await run.result);
+		expect(text('stderr')).toBe('bad\n');
+		expect(text('stdout')).toBe('');
+		expect(result.exitCode).toBe(3);
+	});
+
+	it('reports how long the run took', async () => {
+		const { run } = begin('setTimeout(() => {}, 200)');
+		expect(exited(await run.result).durationMs).toBeGreaterThanOrEqual(150);
+	});
+
+	it('streams output while the program is still running', async () => {
+		const { run, output } = begin(
+			'console.log("first"); setTimeout(() => console.log("second"), 600)',
+		);
+		const result = exited(await run.result);
+		const first = output.find((piece) => piece.text.includes('first'));
+		expect(first?.at).toBeLessThan(result.durationMs - 300);
+	});
+
+	it('shows a prompt that has no newline at once', async () => {
+		const { run, output } = begin('process.stdout.write("name? "); setTimeout(() => {}, 600)');
+		await run.result;
+		expect(output[0]?.text).toBe('name? ');
+		expect(output[0]?.at).toBeLessThan(500);
+	});
+
+	it('passes typed input to the program', async () => {
+		const { run, text } = begin(
+			'process.stdin.once("data", (d) => { console.log("got " + d.toString().trim()); process.exit(0); })',
+		);
+		run.writeInput('Mo\n');
+		await run.result;
+		expect(text('stdout')).toBe('got Mo\n');
+	});
+
+	it('ends the input when asked, so a program reading to the end finishes', async () => {
+		const { run, text } = begin(
+			'let n = 0; process.stdin.on("data", (d) => (n += d.length)); process.stdin.on("end", () => console.log("bytes " + n))',
+		);
+		run.writeInput('abc');
+		run.closeInput();
+		await run.result;
+		expect(text('stdout')).toBe('bytes 3\n');
+	});
+
+	it('ignores input sent after the program ended', async () => {
+		const { run } = begin('1');
+		await run.result;
+		expect(() => run.writeInput('late\n')).not.toThrow();
+		expect(() => run.closeInput()).not.toThrow();
+	});
+
+	it('reports a missing command with its name', async () => {
+		const { run } = begin('x', {
+			key: 'x',
+			command: 'tinker-no-such-command {file}',
+			extension: 'x',
+		});
+		expect(await run.result).toEqual({
+			kind: 'failed-to-start',
+			reason: 'command-not-found',
+			program: 'tinker-no-such-command',
+			message: 'The command "tinker-no-such-command" was not found.',
+		});
+	});
+
+	it('reports an empty command', async () => {
+		const { run } = begin('x', { key: 'x', command: '  ', extension: 'x' });
+		expect(await run.result).toMatchObject({
+			kind: 'failed-to-start',
+			reason: 'invalid-command',
+		});
+	});
+
+	it('reports a command that cannot be run, with the reason', async () => {
+		const { run } = begin('x', { key: 'x', command: `"${tempRoot}" {file}`, extension: 'x' });
+		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+	});
+
+	it('accepts input, end of input and stop on a run that never started', async () => {
+		const { run } = begin('x', { key: 'x', command: '  ', extension: 'x' });
+		await run.result;
+		run.writeInput('a');
+		run.closeInput();
+		await expect(run.stop()).resolves.toBeUndefined();
+	});
+
+	it('stops an endless loop', async () => {
+		const { run } = begin('while (true) {}');
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		const before = Date.now();
+		await run.stop();
+		const result = await run.result;
+		expect(result.kind).toBe('stopped');
+		expect(Date.now() - before).toBeLessThan(3000);
+	});
+
+	it('stops every process the program started', async () => {
+		const code = `
+			const { spawn } = require("node:child_process");
+			const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+			console.log(child.pid);
+			setInterval(() => {}, 1000);
+		`;
+		const { run, text } = begin(code);
+		while (!text('stdout').includes('\n'))
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		const grandchild = Number(text('stdout').trim());
+		await run.stop();
+		await run.result;
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(isAlive(grandchild)).toBe(false);
+	});
+
+	it('cleans up a child that outlives its parent', async () => {
+		const code = `
+			const { spawn } = require("node:child_process");
+			const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+			child.unref();
+			console.log(child.pid);
+		`;
+		const { run, text } = begin(code);
+		const result = exited(await run.result);
+		expect(result.exitCode).toBe(0);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(isAlive(Number(text('stdout').trim()))).toBe(false);
+	});
+
+	it('does nothing when stop comes after the end', async () => {
+		const { run } = begin('1');
+		const result = await run.result;
+		await run.stop();
+		expect(result.kind).toBe('exited');
+	});
+
+	it('removes its temporary folder', async () => {
+		const { run } = begin('1');
+		const folder = run.workDirectory;
+		expect(existsSync(folder)).toBe(true);
+		await run.result;
+		expect(existsSync(folder)).toBe(false);
+	});
+
+	it('runs in the working directory it was given', async () => {
+		const { run, text } = begin('console.log(process.cwd())');
+		await run.result;
+		expect(text('stdout').trim()).toBe(tempRoot);
+	});
+
+	it('applies the environment of the language entry', async () => {
+		const { run, text } = begin('console.log(process.env.TINKER_TEST)', node, {
+			env: { TINKER_TEST: 'yes' },
+		});
+		await run.result;
+		expect(text('stdout')).toBe('yes\n');
+	});
+
+	it('decodes a character that arrives in two pieces', async () => {
+		const code = `
+			const bytes = Buffer.from("é€");
+			process.stdout.write(bytes.subarray(0, 3));
+			setTimeout(() => process.stdout.write(bytes.subarray(3)), 150);
+		`;
+		const { run, text } = begin(code);
+		await run.result;
+		expect(text('stdout')).toBe('é€');
+	});
+
+	it('handles very large output', async () => {
+		const { run, output } = begin(
+			'for (let i = 0; i < 200000; i++) process.stdout.write("line " + i + "\\n")',
+		);
+		const result = exited(await run.result);
+		const all = output.map((piece) => piece.text).join('');
+		expect(result.exitCode).toBe(0);
+		expect(all.split('\n')).toHaveLength(200001);
+		expect(all.endsWith('line 199999\n')).toBe(true);
+	});
+
+	it('runs several programs at the same time without mixing them', async () => {
+		const first = begin('setTimeout(() => console.log("one"), 200)');
+		const second = begin('setTimeout(() => console.log("two"), 100)');
+		await Promise.all([first.run.result, second.run.result]);
+		expect(first.text('stdout')).toBe('one\n');
+		expect(second.text('stdout')).toBe('two\n');
+	});
+});

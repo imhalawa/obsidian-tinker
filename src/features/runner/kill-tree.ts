@@ -44,3 +44,21 @@ export function killTree(
 	}
 	return Promise.resolve();
 }
+
+/**
+ * Kills what a process left behind after it exited, such as a background child.
+ * Only the process group is signalled, and only on macOS and Linux. Windows has no group to signal,
+ * so a child that outlives its parent there is left alone.
+ */
+export function killLeftovers(
+	child: ChildProcess,
+	platform: NodeJS.Platform = process.platform,
+): void {
+	const pid = child.pid;
+	if (pid === undefined || platform === 'win32') return;
+	try {
+		process.kill(-pid, 'SIGKILL');
+	} catch {
+		// Nothing is left in the group.
+	}
+}
