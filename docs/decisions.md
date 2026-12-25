@@ -3,7 +3,7 @@
 Made for the owner, who is away. Each is the simplest option that works. Format: what, why.
 
 - **D1 Name and repo.** Plugin "Tinker", id `tinker`, repo `imhalawa/obsidian-tinker` (private, follows `obsidian-roamer`). No existing community plugin has this id or name (searched community-plugins.json).
-- **D2 No Jira.** The owner said to skip Atlassian for now. Epics and stories are Markdown files in `docs/plan/` in the repo. Wherever the brief says Jira, read those files. Status lives in each file's header (`todo`, `doing`, `done`).
+- **D2 No Jira (superseded by D17).** The owner said to skip Atlassian for now. Epics and stories are Markdown files in `docs/plan/` in the repo. Wherever the brief says Jira, read those files. Status lives in each file's header (`todo`, `doing`, `done`).
 - **D3 Modular by feature.** One folder per feature in `src/features/`, each with its own tests; features talk through small typed interfaces, not each other's internals. "Module" means a folder, not a package. Owner requirement.
 - **D4 Extensive tests.** Owner requirement. Unit tests for every pure module, process tests with real child processes, e2e in real Obsidian for every flow, mutation testing as in Roamer. No test is skipped or weakened.
 - **D5 Start fresh, no fork.** See research.md: no maintained plugin covers phase 1; lotus is clean but far larger than the scope and lets notes steer execution.
@@ -18,3 +18,9 @@ Made for the owner, who is away. Each is the simplest option that works. Format:
 - **D14 Windows is untested here.** Tree kill uses `taskkill /T /F` on Windows and a process group elsewhere. Only the Linux path is tested in this environment.
 - **D15 Hotkeys.** Tinker registers commands without default keys (Obsidian guidance); suggested keys are in the README.
 - **D16 Commits.** Conventional Commits, no Claude attribution (brief), even though the harness suggests attribution lines.
+- **D17 Jira is the tracker.** The owner later asked for Atlassian again. Jira project TNKR (Obsidian Tinker, imhalawa.atlassian.net) holds 3 epics (TNKR-1 to TNKR-3) and the stories TNKR-4 to TNKR-28, named like the plan ids (E0-1, E1-3 and so on). Each story links to its `docs/plan/` file for acceptance criteria and tests. From now on Jira status is the truth; the plan files keep the detail. PRs are linked from stories.
+- **D18 Output surface is plain DOM, not xterm.** Simpler, no extra dependency, accessible. Typed input is echoed by Tinker.
+- **D19 No settings deep link.** The public API cannot open the settings tab, so messages say "Settings, Tinker". No status bar running count.
+- **D20 minAppVersion 1.13.0.** Needed by `setDestructive` and the declarative settings API.
+- **D21 Closing a note stops its programs** via `layout-change` and a check of open paths.
+- **D22 e2e only runs in GitHub Actions.** Obsidian cannot be downloaded in the build sandbox.
