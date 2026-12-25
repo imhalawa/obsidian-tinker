@@ -5,7 +5,7 @@ describe('BarDirectory', () => {
 	it('focuses the output of a registered bar', () => {
 		const directory = new BarDirectory();
 		let focused = 0;
-		directory.add('a.md', 1, { focusOutput: () => void focused++ });
+		directory.add('a.md', 1, { focusOutput: () => (focused++, true) });
 		expect(directory.focusOutput('a.md', 1)).toBe(true);
 		expect(focused).toBe(1);
 	});
@@ -16,18 +16,40 @@ describe('BarDirectory', () => {
 
 	it('forgets a bar that was removed', () => {
 		const directory = new BarDirectory();
-		const remove = directory.add('a.md', 0, { focusOutput: () => undefined });
+		const remove = directory.add('a.md', 0, { focusOutput: () => true });
 		remove();
 		expect(directory.focusOutput('a.md', 0)).toBe(false);
 	});
 
 	it('keeps other bars of the same block when one is removed', () => {
 		const directory = new BarDirectory();
-		const first = directory.add('a.md', 0, { focusOutput: () => undefined });
+		const first = directory.add('a.md', 0, { focusOutput: () => true });
 		let focused = 0;
-		directory.add('a.md', 0, { focusOutput: () => void focused++ });
+		directory.add('a.md', 0, { focusOutput: () => (focused++, true) });
 		first();
 		expect(directory.focusOutput('a.md', 0)).toBe(true);
 		expect(focused).toBe(1);
+	});
+
+	it('tries the next bar when the first cannot take focus', () => {
+		const directory = new BarDirectory();
+		directory.add('a.md', 0, { focusOutput: () => false });
+		directory.add('a.md', 0, { focusOutput: () => true });
+		expect(directory.focusOutput('a.md', 0)).toBe(true);
+	});
+
+	it('reports false when no bar can take focus', () => {
+		const directory = new BarDirectory();
+		directory.add('a.md', 0, { focusOutput: () => false });
+		expect(directory.focusOutput('a.md', 0)).toBe(false);
+	});
+
+	it('ignores a second removal, so a newer bar of the block stays', () => {
+		const directory = new BarDirectory();
+		const first = directory.add('a.md', 0, { focusOutput: () => true });
+		first();
+		directory.add('a.md', 0, { focusOutput: () => true });
+		first();
+		expect(directory.focusOutput('a.md', 0)).toBe(true);
 	});
 });

@@ -1,5 +1,6 @@
 export interface BarHandle {
-	focusOutput(): void;
+	/** Returns whether the output could take focus. */
+	focusOutput(): boolean;
 }
 
 /** Knows which bars are on screen, so a command can move focus into the output of a block. */
@@ -13,14 +14,12 @@ export class BarDirectory {
 		this.bars.set(key, handles);
 		return () => {
 			handles.delete(handle);
-			if (handles.size === 0) this.bars.delete(key);
+			if (handles.size === 0 && this.bars.get(key) === handles) this.bars.delete(key);
 		};
 	}
 
 	focusOutput(path: string, index: number): boolean {
 		const handles = this.bars.get(`${path}\u0000${index}`);
-		const first = handles ? [...handles][0] : undefined;
-		first?.focusOutput();
-		return first !== undefined;
+		return [...(handles ?? [])].some((handle) => handle.focusOutput());
 	}
 }

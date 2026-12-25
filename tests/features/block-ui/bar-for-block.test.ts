@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	BarDirectory,
@@ -72,6 +73,8 @@ describe('createBarForBlock', () => {
 		bar.element.querySelector<HTMLButtonElement>('button')?.click();
 		const region = bar.element.querySelector<HTMLElement>('.tinker-terminal');
 		expect(region?.style.getPropertyValue('--tinker-terminal-lines')).toBe('7');
+		const css = readFileSync('src/styles/tinker.css', 'utf8');
+		expect(css).not.toMatch(/\.tinker-output\s*{[^}]*--tinker-terminal-lines\s*:/);
 	});
 
 	it('registers with the directory and leaves it when disposed', () => {
