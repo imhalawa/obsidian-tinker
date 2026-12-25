@@ -8,3 +8,5 @@ export { createRunBar } from './run-bar-view';
 export type { RunBar, RunBarContext } from './run-bar-view';
 export { createBarForBlock } from './bar-for-block';
 export type { BlockRef } from './bar-for-block';
+export { createReadingViewProcessor } from './reading-view';
+export { createEditorExtension } from './editor-extension';
