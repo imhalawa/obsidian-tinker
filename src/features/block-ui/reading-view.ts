@@ -15,12 +15,16 @@ export function createReadingViewProcessor(
 		const section = context.getSectionInfo(element);
 		if (!section) return;
 		const bars: { dispose(): void }[] = [];
+		let unloaded = false;
 		const child = new MarkdownRenderChild(element);
-		child.onunload = () => bars.forEach((bar) => bar.dispose());
+		child.onunload = () => {
+			unloaded = true;
+			bars.forEach((bar) => bar.dispose());
+		};
 		context.addChild(child);
 		const note = await readNote(context.sourcePath).catch(() => null);
 		// The element may not be in the page yet when this resumes, so that is not checked.
-		if (note === null) return;
+		if (note === null || unloaded) return;
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
 		for (const block of blocks) {
 			const bar = createBarForBlock(

@@ -90,4 +90,16 @@ describe('createReadingViewProcessor', () => {
 		await process(element, context);
 		expect(element.querySelectorAll('.tinker-bar')).toHaveLength(0);
 	});
+
+	it('adds no bar when the section was unloaded while the note was read', async () => {
+		let release: (text: string) => void = () => undefined;
+		const read = new Promise<string>((resolve) => (release = resolve));
+		const { process, context, children } = setup(() => read);
+		const element = document.createElement('div');
+		const pending = process(element, context);
+		children[0]?.onunload();
+		release(note);
+		await pending;
+		expect(element.querySelectorAll('.tinker-bar')).toHaveLength(0);
+	});
 });
