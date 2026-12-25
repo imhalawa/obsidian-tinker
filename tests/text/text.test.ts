@@ -26,6 +26,7 @@ describe('text helpers', () => {
 		expect(isWhitespace('a')).toBe(false);
 		expect(firstWord('java  title')).toBe('java');
 		expect(firstWord('')).toBe('');
+		expect(firstWord('  java')).toBe('java');
 	});
 	it('removes quote markers', () => {
 		expect(withoutQuoteMarkers('> > code')).toBe('code');
@@ -43,6 +44,8 @@ describe('text helpers', () => {
 	});
 	it('recognizes a closing fence', () => {
 		expect(isClosingFenceLine('> ````', '```')).toBe(true);
+		expect(isClosingFenceLine('>   ```', '```')).toBe(true);
+		expect(isClosingFenceLine('>\t```', '```')).toBe(true);
 		expect(isClosingFenceLine('``', '```')).toBe(false);
 		expect(isClosingFenceLine('```x', '```')).toBe(false);
 	});

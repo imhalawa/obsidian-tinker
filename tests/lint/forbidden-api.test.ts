@@ -5,7 +5,7 @@ import { forbiddenApiRules, forbiddenApiRulesFor } from '../../lint/forbidden-ap
 
 const linter = new Linter({ configType: 'flat' });
 
-function messagesFor(code: string): string[] {
+function findingsFor(code: string): { ruleId: string | null; message: string }[] {
 	const results = linter.verify(
 		code,
 		[
@@ -18,38 +18,63 @@ function messagesFor(code: string): string[] {
 		],
 		{ filename: 'sample.ts' },
 	);
-	return results.map((result) => result.message);
+	return results.map(({ ruleId, message }) => ({ ruleId, message }));
+}
+
+function messagesFor(code: string): string[] {
+	return findingsFor(code).map((finding) => finding.message);
 }
 
 describe('forbidden Obsidian API rules', () => {
 	it.each([
-		['app.commands', 'const c = app.commands;'],
-		['this.app.plugins', 'const p = this.app.plugins;'],
-		['app.setting', 'app.setting.open();'],
-		['app.internalPlugins', 'const i = app.internalPlugins;'],
-		['any internalPlugins access', 'const i = thing.internalPlugins;'],
-		['vault.getConfig', 'const v = vault.getConfig("x");'],
-		['editor.cm', 'const view = editor.cm;'],
-		['a double cast through unknown', 'const x = value as unknown as Thing;'],
-		['a cast to any', 'const x = value as any;'],
-		['an explicit any', 'let x: any;'],
-		['@ts-ignore', '// @ts-ignore\nconst x: number = "a";'],
-		['@ts-expect-error', '// @ts-expect-error\nconst x: number = "a";'],
-		['a prototype assignment', 'Thing.prototype.run = () => 1;'],
+		['app.commands', 'const c = app.commands;', 'no-restricted-syntax'],
+		['this.app.plugins', 'const p = this.app.plugins;', 'no-restricted-syntax'],
+		['app.setting', 'app.setting.open();', 'no-restricted-syntax'],
+		['app.internalPlugins', 'const i = app.internalPlugins;', 'no-restricted-syntax'],
+		['any internalPlugins access', 'const i = thing.internalPlugins;', 'no-restricted-syntax'],
+		['vault.getConfig', 'const v = vault.getConfig("x");', 'no-restricted-syntax'],
+		['editor.cm', 'const view = editor.cm;', 'no-restricted-syntax'],
+		[
+			'a double cast through unknown',
+			'const x = value as unknown as Thing;',
+			'no-restricted-syntax',
+		],
+		['a cast to any', 'const x = value as any;', '@typescript-eslint/no-explicit-any'],
+		['an explicit any', 'let x: any;', '@typescript-eslint/no-explicit-any'],
+		[
+			'@ts-ignore',
+			'// @ts-ignore\nconst x: number = "a";',
+			'@typescript-eslint/ban-ts-comment',
+		],
+		[
+			'@ts-expect-error',
+			'// @ts-expect-error\nconst x: number = "a";',
+			'@typescript-eslint/ban-ts-comment',
+		],
+		['a prototype assignment', 'Thing.prototype.run = () => 1;', 'no-restricted-syntax'],
 		[
 			'Object.defineProperty on a prototype',
 			'Object.defineProperty(Thing.prototype, "a", {});',
+			'no-restricted-syntax',
 		],
-		['require of electron', 'const e = require("electron");'],
-		['import of electron', 'import { remote } from "electron";'],
-		['import of obsidian-typings', 'import "obsidian-typings";'],
-		['import of monkey-around', 'import { around } from "monkey-around";'],
-		['document.querySelector', 'document.querySelector(".workspace");'],
-		['activeDocument.getElementById', 'activeDocument.getElementById("x");'],
-		['setInterval', 'setInterval(() => 1, 100);'],
-		['window.setInterval', 'window.setInterval(() => 1, 100);'],
-	])('rejects %s', (_name, code) => {
-		expect(messagesFor(code).length).toBeGreaterThan(0);
+		['require of electron', 'const e = require("electron");', 'no-restricted-syntax'],
+		['import of electron', 'import { remote } from "electron";', 'no-restricted-imports'],
+		['import of obsidian-typings', 'import "obsidian-typings";', 'no-restricted-imports'],
+		[
+			'import of monkey-around',
+			'import { around } from "monkey-around";',
+			'no-restricted-imports',
+		],
+		['document.querySelector', 'document.querySelector(".workspace");', 'no-restricted-syntax'],
+		[
+			'activeDocument.getElementById',
+			'activeDocument.getElementById("x");',
+			'no-restricted-syntax',
+		],
+		['setInterval', 'setInterval(() => 1, 100);', 'no-restricted-syntax'],
+		['window.setInterval', 'window.setInterval(() => 1, 100);', 'no-restricted-syntax'],
+	])('rejects %s', (_name, code, ruleId) => {
+		expect(findingsFor(code).map((finding) => finding.ruleId)).toContain(ruleId);
 	});
 
 	it.each([

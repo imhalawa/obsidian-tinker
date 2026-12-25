@@ -16,7 +16,6 @@ export default defineConfig({
 				'src/**/*.test.ts',
 				'src/main.ts',
 				'src/**/*.d.ts',
-				'src/**/index.ts',
 				// Obsidian-coupled files: covered by the real Obsidian tests in e2e/.
 				'src/obsidian-adapter/**',
 				'src/features/block-ui/editor-extension.ts',

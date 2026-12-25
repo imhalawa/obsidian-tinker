@@ -25,7 +25,7 @@ export function isWhitespace(character: string): boolean {
 
 /** The first word of a text, or an empty string. */
 export function firstWord(text: string): string {
-	return text.split(whitespaceRun)[0] ?? '';
+	return text.trim().split(whitespaceRun)[0] ?? '';
 }
 
 /** Removes block quote markers (`> `) from the start of a line. */
@@ -33,7 +33,10 @@ export function withoutQuoteMarkers(line: string): string {
 	return line.replace(leadingQuoteMarkers, '');
 }
 
-/** Removes terminal color and cursor codes. */
+/**
+ * Removes terminal color and cursor codes from one piece of text.
+ * A code split across two chunks is not joined: strip the whole text, or whole lines.
+ */
 export function stripAnsi(text: string): string {
 	return text.replace(terminalEscapeCode, '');
 }
@@ -55,7 +58,7 @@ export function parseOpeningFenceLine(line: string): OpeningFence | null {
 /** True when a line is only fence characters, at least as many as the opening marker. */
 export function isClosingFenceLine(line: string, marker: string): boolean {
 	const fenceCharacter = marker.charAt(0);
-	const trimmed = withoutQuoteMarkers(line.trim());
+	const trimmed = withoutQuoteMarkers(line.trim()).trim();
 	return trimmed.length >= marker.length && [...trimmed].every((c) => c === fenceCharacter);
 }
 
