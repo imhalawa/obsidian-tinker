@@ -252,4 +252,14 @@ describe('SessionRegistry', () => {
 		registry.clear('a.md', 0);
 		expect(store.find('a.md', 0, 'h')).not.toBeNull();
 	});
+
+	it('stops all programs and keeps the sessions', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stopAll();
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+	});
 });

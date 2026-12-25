@@ -117,6 +117,13 @@ export class SessionRegistry {
 		}
 	}
 
+	/** Stops every running program but keeps the sessions and their output. */
+	stopAll(): void {
+		for (const slot of this.slots.values()) {
+			if (slot.session.state.kind === 'running') slot.session.stop().catch(() => undefined);
+		}
+	}
+
 	runningCount(): number {
 		return [...this.slots.values()].filter((slot) => slot.session.state.kind === 'running')
 			.length;
