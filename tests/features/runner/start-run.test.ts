@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LanguageEntry } from '../../../src/features/language-map';
 import { isAlive } from '../../support/is-alive';
@@ -275,5 +275,28 @@ describe('startRun', () => {
 		await Promise.all([first.run.result, second.run.result]);
 		expect(first.text('stdout')).toBe('one\n');
 		expect(second.text('stdout')).toBe('two\n');
+	});
+
+	it('refuses a file extension that could leave the run folder', async () => {
+		const outside = join(tempRoot, 'outside-target');
+		const { run } = begin('x', { ...node, extension: 'x/../../outside-target' });
+		expect(await run.result).toMatchObject({
+			kind: 'failed-to-start',
+			reason: 'invalid-command',
+		});
+		expect(existsSync(outside)).toBe(false);
+	});
+
+	it('works with a temp folder given as a relative path', async () => {
+		const run = startRun(
+			{
+				entry: node,
+				code: 'console.log("relative")',
+				workingDirectory: tmpdir(),
+				tempRoot: relative(process.cwd(), tempRoot),
+			},
+			{ onOutput: () => undefined },
+		);
+		expect(exited(await run.result).exitCode).toBe(0);
 	});
 });
