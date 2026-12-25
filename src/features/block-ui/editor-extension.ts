@@ -7,9 +7,10 @@ import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
 import type { RunBar } from './run-bar-view';
 
-class RunBarWidget extends WidgetType {
-	private bar: RunBar | null = null;
+/** Bars by their element. CodeMirror may keep the element but swap in an equal widget. */
+const barsByElement = new WeakMap<HTMLElement, RunBar>();
 
+class RunBarWidget extends WidgetType {
 	constructor(
 		private readonly dependencies: BarDependencies,
 		private readonly path: string,
@@ -29,17 +30,18 @@ class RunBarWidget extends WidgetType {
 
 	override toDOM(view: EditorView): HTMLElement {
 		const getCode = () => findFences(view.state.doc.toString())[this.index]?.body ?? '';
-		this.bar = createBarForBlock(
+		const bar = createBarForBlock(
 			this.dependencies,
 			{ path: this.path, index: this.index, language: this.language, getCode },
 			view.dom.ownerDocument,
 		);
-		return this.bar.element;
+		barsByElement.set(bar.element, bar);
+		return bar.element;
 	}
 
-	override destroy(): void {
-		this.bar?.dispose();
-		this.bar = null;
+	override destroy(dom: HTMLElement): void {
+		barsByElement.get(dom)?.dispose();
+		barsByElement.delete(dom);
 	}
 
 	override ignoreEvent(): boolean {
