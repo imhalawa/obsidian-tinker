@@ -1,0 +1,162 @@
+import type { BlockEvent, BlockSession } from '../block-session';
+import type { OutputSurface } from '../terminal';
+import { describeState } from './describe-state';
+
+export interface RunBarContext {
+	/** The document that will hold the bar. Popout windows have their own. */
+	document: Document;
+	session: BlockSession;
+	/** Says what the block is, for screen readers: "block 2, java". */
+	blockLabel: string;
+	isOlderCode(): boolean;
+	onRun(): void;
+	onClear(): void;
+	createSurface(container: HTMLElement): OutputSurface;
+}
+
+export interface RunBar {
+	element: HTMLElement;
+	dispose(): void;
+}
+
+function create<K extends keyof HTMLElementTagNameMap>(
+	parent: HTMLElement,
+	tag: K,
+	className?: string,
+	text?: string,
+): HTMLElementTagNameMap[K] {
+	const element = parent.ownerDocument.createElement(tag);
+	if (className) element.className = className;
+	if (text !== undefined) element.textContent = text;
+	parent.append(element);
+	return element;
+}
+
+/** The strip under a block: buttons, status words, terminal and input line. Plain DOM, no Obsidian. */
+export function createRunBar(context: RunBarContext): RunBar {
+	const { session } = context;
+	const root = context.document.createElement('div');
+	root.className = 'tinker-bar';
+	root.setAttribute('role', 'group');
+	root.setAttribute('aria-label', `Run bar for ${context.blockLabel}`);
+
+	const controls = create(root, 'div', 'tinker-controls');
+	const runButton = create(controls, 'button', 'tinker-button mod-cta');
+	const stopButton = create(controls, 'button', 'tinker-button', 'Stop');
+	const clearButton = create(controls, 'button', 'tinker-button', 'Clear');
+	const status = create(controls, 'span', 'tinker-status');
+	status.setAttribute('role', 'status');
+	status.setAttribute('aria-live', 'polite');
+
+	const terminalRegion = create(root, 'div', 'tinker-terminal');
+	terminalRegion.setAttribute('role', 'log');
+	terminalRegion.setAttribute('aria-label', `Output of ${context.blockLabel}`);
+	terminalRegion.hidden = true;
+
+	const inputRow = create(root, 'div', 'tinker-input');
+	const inputLabel = create(inputRow, 'span', 'tinker-input-label', 'Input');
+	inputLabel.setAttribute('aria-hidden', 'true');
+	const field = create(inputRow, 'input', 'tinker-input-field');
+	field.type = 'text';
+	const inputPlaceholder = 'Type here, Enter to send, Ctrl+D to end input';
+	field.placeholder = inputPlaceholder;
+	field.setAttribute('aria-label', `Input for ${context.blockLabel}`);
+
+	let surface: OutputSurface | null = null;
+	let hasOutput = session.log.lines().length > 0;
+	const ensureSurface = (): OutputSurface => {
+		terminalRegion.hidden = false;
+		surface ??= context.createSurface(terminalRegion);
+		return surface;
+	};
+	const stop = () => session.stop().catch(() => undefined);
+
+	runButton.addEventListener('click', () => context.onRun());
+	stopButton.addEventListener('click', () => void stop());
+	clearButton.addEventListener('click', () => context.onClear());
+
+	field.addEventListener('keydown', (event) => {
+		if (event.isComposing) return;
+		if (field.disabled) return;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			const line = field.value;
+			field.value = '';
+			session.sendInput(line);
+		} else if (event.key === 'd' && event.ctrlKey) {
+			event.preventDefault();
+			session.endInput();
+			field.value = '';
+			field.disabled = true;
+			field.placeholder = 'Input closed';
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			field.blur();
+		} else if (
+			event.key === 'c' &&
+			event.ctrlKey &&
+			field.selectionStart === field.selectionEnd
+		) {
+			event.preventDefault();
+			void stop();
+		}
+	});
+
+	const render = () => {
+		const { state } = session;
+		const running = state.kind === 'running';
+		runButton.textContent =
+			state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again';
+		runButton.hidden = running;
+		stopButton.hidden = !running;
+		clearButton.hidden = running || !hasOutput;
+		inputRow.hidden = !running;
+		inputRow.classList.toggle(
+			'tinker-waiting',
+			state.kind === 'running' && state.waitingForInput,
+		);
+		const text = describeState(state, context.isOlderCode());
+		if (status.textContent !== text) status.textContent = text;
+		status.classList.toggle(
+			'tinker-error',
+			state.kind === 'failed' || state.kind === 'failed-to-start',
+		);
+	};
+
+	const onEvent = (event: BlockEvent) => {
+		if (event.kind === 'output') {
+			hasOutput = true;
+			ensureSurface().write(event.stream, event.text);
+		} else if (event.kind === 'input') {
+			hasOutput = true;
+			ensureSurface().write('input', `${event.text}\n`);
+		} else if (event.kind === 'cleared') {
+			hasOutput = false;
+			surface?.clear();
+			terminalRegion.hidden = true;
+		} else if (event.kind === 'state' && event.state.kind === 'running') {
+			field.disabled = false;
+			field.placeholder = inputPlaceholder;
+			ensureSurface();
+		}
+		render();
+	};
+
+	const unsubscribe = session.subscribe(onEvent);
+
+	const replayed = session.log.lines();
+	replayed.forEach((line, position) => {
+		const open = position === replayed.length - 1 && session.log.endsWithPartialLine();
+		ensureSurface().write(line.stream, open ? line.text : `${line.text}\n`);
+	});
+	render();
+
+	return {
+		element: root,
+		dispose() {
+			unsubscribe();
+			surface?.dispose();
+			surface = null;
+		},
+	};
+}

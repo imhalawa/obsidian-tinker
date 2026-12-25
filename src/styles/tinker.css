@@ -1,4 +1,27 @@
-/* Tinker styles. Every class starts with tinker-. */
+.tinker-bar {
+	margin: var(--size-4-1) 0 var(--size-4-3);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+}
+
+.tinker-controls {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) 0;
+}
+
+.tinker-button {
+	cursor: pointer;
+}
+
+.tinker-status {
+	color: var(--text-muted);
+}
+
+.tinker-status.tinker-error {
+	color: var(--text-error);
+}
 
 .tinker-terminal {
 	border: var(--border-width) solid var(--background-modifier-border);
@@ -19,7 +42,9 @@
 	user-select: text;
 }
 
-.tinker-output:focus-visible {
+.tinker-output:focus-visible,
+.tinker-input-field:focus-visible,
+.tinker-button:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: 1px;
 }
@@ -39,4 +64,35 @@
 .tinker-dropped {
 	color: var(--text-faint);
 	font-style: italic;
+}
+
+.tinker-input {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-1);
+}
+
+.tinker-button[hidden],
+.tinker-input[hidden] {
+	display: none;
+}
+
+.tinker-input-label {
+	color: var(--text-muted);
+}
+
+.tinker-input-field {
+	flex: 1;
+	font-family: var(--font-monospace);
+}
+
+.tinker-input.tinker-waiting .tinker-input-field {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+.tinker-problems {
+	color: var(--text-error);
+	font-size: var(--font-ui-smaller);
 }
