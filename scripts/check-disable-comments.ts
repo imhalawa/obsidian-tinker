@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { findDisableComments } from '../lint/disable-comments.ts';
 
-const roots = ['src', 'tests', 'lint', 'e2e'];
+const roots = ['src', 'tests', 'lint', 'scripts', 'e2e'];
 const ignored = new Set(['node_modules', '.e2e-cache']);
 
 function* sourceFiles(directory: string): Generator<string> {

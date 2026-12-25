@@ -11,7 +11,7 @@ function findingsFor(code: string): { ruleId: string | null; message: string }[]
 		[
 			{
 				files: ['**/*.ts'],
-				languageOptions: { parser: tseslint.parser },
+				languageOptions: { parser: tseslint.parser, globals: { setTimeout: 'readonly' } },
 				plugins: { '@typescript-eslint': tseslint.plugin },
 				rules: forbiddenApiRules,
 			},
@@ -41,6 +41,13 @@ describe('forbidden Obsidian API rules', () => {
 		],
 		['a cast to any', 'const x = value as any;', '@typescript-eslint/no-explicit-any'],
 		['an explicit any', 'let x: any;', '@typescript-eslint/no-explicit-any'],
+		['a computed app member', "const c = app['commands'];", 'no-restricted-syntax'],
+		['a computed getConfig', "const v = vault['getConfig']('x');", 'no-restricted-syntax'],
+		['a computed querySelector', "document['querySelector']('.a');", 'no-restricted-syntax'],
+		['a dynamic import of electron', "await import('electron');", 'no-restricted-syntax'],
+		['a dynamic import of monkey-around', "import('monkey-around');", 'no-restricted-syntax'],
+		['eval', "eval('1');", 'no-eval'],
+		['a string callback for a timeout', "setTimeout('run()', 1);", 'no-implied-eval'],
 		[
 			'@ts-ignore',
 			'// @ts-ignore\nconst x: number = "a";',
