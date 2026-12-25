@@ -19,11 +19,11 @@ export function cacheDirectory(): string {
 
 /** Returns the path of the Obsidian binary, downloading and unpacking it on first use. */
 export function ensureObsidian(): string {
+	const override = process.env['TINKER_E2E_OBSIDIAN'];
+	if (override) return override;
 	if (process.platform === 'win32')
-		return (
-			process.env['TINKER_E2E_OBSIDIAN'] ??
-			join(process.env['LOCALAPPDATA'] ?? '', 'Programs', 'Obsidian', 'Obsidian.exe')
-		);
+		return join(process.env['LOCALAPPDATA'] ?? '', 'Programs', 'Obsidian', 'Obsidian.exe');
+	if (process.platform === 'darwin') return '/Applications/Obsidian.app/Contents/MacOS/Obsidian';
 	const cache = cacheDirectory();
 	const binary = join(cache, 'app', 'app', 'obsidian');
 	if (existsSync(binary)) return binary;

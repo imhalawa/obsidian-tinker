@@ -18,6 +18,13 @@ export class DevtoolsConnection {
 	private readonly errors: string[] = [];
 
 	private constructor(private readonly socket: WebSocket) {
+		const rejectPending = (): void => {
+			for (const call of this.pending.values())
+				call.reject(new Error('The connection closed.'));
+			this.pending.clear();
+		};
+		socket.on('close', rejectPending);
+		socket.on('error', rejectPending);
 		socket.on('message', (data) => {
 			const message = JSON.parse((data as Buffer).toString()) as {
 				id?: number;

@@ -46,7 +46,34 @@ export class ObsidianApp {
 	}
 
 	private static async launch(): Promise<ObsidianApp> {
+		const resources: {
+			child?: ChildProcess;
+			display?: ChildProcess | null;
+			workspace?: string;
+		} = {};
+		try {
+			return await ObsidianApp.launchInto(resources);
+		} catch (error) {
+			resources.child?.kill('SIGKILL');
+			resources.display?.kill('SIGKILL');
+			if (resources.workspace)
+				rmSync(resources.workspace, {
+					recursive: true,
+					force: true,
+					maxRetries: 10,
+					retryDelay: 200,
+				});
+			throw error;
+		}
+	}
+
+	private static async launchInto(resources: {
+		child?: ChildProcess;
+		display?: ChildProcess | null;
+		workspace?: string;
+	}): Promise<ObsidianApp> {
 		const workspace = mkdtempSync(join(tmpdir(), 'tinker-e2e-'));
+		resources.workspace = workspace;
 		const vault = join(workspace, 'vault');
 		const pluginDirectory = join(vault, '.obsidian', 'plugins', PLUGIN_ID);
 		mkdirSync(pluginDirectory, { recursive: true });
@@ -62,6 +89,7 @@ export class ObsidianApp {
 			process.platform === 'linux'
 				? spawn('Xvfb', [DISPLAY, '-screen', '0', SCREEN_SIZE], { stdio: 'ignore' })
 				: null;
+		resources.display = display;
 		const env = display ? { ...process.env, DISPLAY } : process.env;
 		const child = spawn(
 			ensureObsidian(),
@@ -75,6 +103,7 @@ export class ObsidianApp {
 			],
 			{ env, stdio: 'ignore' },
 		);
+		resources.child = child;
 		const connection = await waitFor('Obsidian to start', async () => {
 			const opened = await DevtoolsConnection.connect(debugPort(userData));
 			const ready = await opened.evaluate<boolean>(
@@ -128,8 +157,16 @@ export class ObsidianApp {
 	}
 
 	async stop(): Promise<void> {
+		// Disable the plugin first so it stops the programs it started; a killed Obsidian cannot.
+		await Promise.race([
+			this.disablePlugin().catch(() => undefined),
+			new Promise((resolve) => setTimeout(resolve, 10_000)),
+		]);
 		this.connection.close();
-		const exited = new Promise((resolve) => this.process.once('exit', resolve));
+		const alreadyExited = this.process.exitCode !== null || this.process.signalCode !== null;
+		const exited = alreadyExited
+			? Promise.resolve()
+			: new Promise((resolve) => this.process.once('exit', resolve));
 		this.process.kill('SIGKILL');
 		this.display?.kill('SIGKILL');
 		await exited;

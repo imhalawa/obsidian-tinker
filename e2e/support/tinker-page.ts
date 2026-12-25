@@ -2,6 +2,9 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ObsidianApp, waitFor } from './obsidian-app';
 
+// Only the bars of the note in the most recent tab, so notes in other tabs do not count.
+const BARS = 'app.workspace.getMostRecentLeaf().view.containerEl.querySelectorAll(".tinker-bar")';
+
 /** Helpers that drive Tinker's own elements. They only touch what the plugin created. */
 export class TinkerPage {
 	constructor(readonly app: ObsidianApp) {}
@@ -11,7 +14,7 @@ export class TinkerPage {
 		await this.app.evaluate(`(async () => {
 			const plugin = app.plugins.plugins.tinker;
 			plugin.settings.noticeAccepted = true;
-			plugin.settings.languages.push({ key: 'node', command: '"' + process.execPath.replace(/\\\\/g, '/') + '" {file}', extension: 'js' });
+			plugin.settings.languages.push(${JSON.stringify({ key: 'node', command: `"${process.execPath.replace(/\\/g, '/')}" {file}`, extension: 'js' })});
 			await plugin.saveSettings();
 			return true;
 		})()`);
@@ -59,7 +62,9 @@ export class TinkerPage {
 		await this.app.evaluate(`(async () => {
 			const existing = app.vault.getAbstractFileByPath(${JSON.stringify(path)});
 			const file = existing ?? await app.vault.create(${JSON.stringify(path)}, ${JSON.stringify(text)});
-			await app.workspace.getLeaf(true).openFile(file);
+			const leaf = app.workspace.getLeaf(true);
+			await leaf.openFile(file);
+			app.workspace.setActiveLeaf(leaf, { focus: true });
 			return true;
 		})()`);
 	}
@@ -76,18 +81,14 @@ export class TinkerPage {
 
 	async waitForBars(count: number): Promise<void> {
 		await waitFor(`${count} run bar(s)`, async () =>
-			(await this.app.evaluate<number>(
-				'activeDocument.querySelectorAll(".tinker-bar").length',
-			)) === count
-				? true
-				: null,
+			(await this.app.evaluate<number>('${BARS}.length')) === count ? true : null,
 		);
 	}
 
 	/** Clicks the button with this text in the nth bar. */
 	async press(label: string, bar = 0): Promise<void> {
 		await this.app.evaluate(`(() => {
-			const bars = activeDocument.querySelectorAll(".tinker-bar");
+			const bars = ${BARS};
 			const button = [...bars[${bar}].querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(label)} && !b.hidden);
 			if (!button) throw new Error("No visible button " + ${JSON.stringify(label)});
 			button.click();
@@ -97,7 +98,7 @@ export class TinkerPage {
 
 	async status(bar = 0): Promise<string> {
 		return this.app.evaluate<string>(
-			`activeDocument.querySelectorAll(".tinker-bar")[${bar}].querySelector("[role=status]").textContent`,
+			`${BARS}[${bar}].querySelector("[role=status]").textContent`,
 		);
 	}
 
@@ -111,7 +112,7 @@ export class TinkerPage {
 
 	async output(bar = 0): Promise<string> {
 		return this.app.evaluate<string>(
-			`(() => { const log = activeDocument.querySelectorAll(".tinker-bar")[${bar}].querySelector(".tinker-output"); return log ? [...log.querySelectorAll(".tinker-line")].map((l) => l.textContent).join("\\n") : ""; })()`,
+			`(() => { const log = ${BARS}[${bar}].querySelector(".tinker-output"); return log ? [...log.querySelectorAll(".tinker-line")].map((l) => l.textContent).join("\\n") : ""; })()`,
 		);
 	}
 
@@ -125,7 +126,7 @@ export class TinkerPage {
 
 	async type(line: string, bar = 0): Promise<void> {
 		await this.app.evaluate(`(() => {
-			const field = activeDocument.querySelectorAll(".tinker-bar")[${bar}].querySelector("input");
+			const field = ${BARS}[${bar}].querySelector("input");
 			field.value = ${JSON.stringify(line)};
 			field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 			return true;
