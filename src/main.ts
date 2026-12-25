@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Plugin, type TAbstractFile, TFile } from 'obsidian';
+import { MarkdownView, Plugin, type TAbstractFile, TFile } from 'obsidian';
 import type { Extension } from '@codemirror/state';
 import {
 	BarDirectory,
@@ -68,6 +68,16 @@ export default class TinkerPlugin extends Plugin {
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
+		this.registerEvent(
+			this.app.workspace.on('layout-change', () => {
+				const open = new Set<string>();
+				this.app.workspace.iterateAllLeaves((leaf) => {
+					if (leaf.view instanceof MarkdownView && leaf.view.file)
+						open.add(leaf.view.file.path);
+				});
+				this.registry.stopClosedNotes(open);
+			}),
+		);
 		this.registerEvent(
 			this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) => {
 				if (file instanceof TFile) this.registry.rename(oldPath, file.path);

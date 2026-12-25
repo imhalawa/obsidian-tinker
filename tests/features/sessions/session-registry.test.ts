@@ -31,7 +31,10 @@ function setup() {
 				result,
 				writeInput: () => undefined,
 				closeInput: () => undefined,
-				stop: () => Promise.resolve(),
+				stop: () => {
+					finish({ kind: 'stopped', durationMs: 0 });
+					return Promise.resolve();
+				},
 			};
 			return handle;
 		},
@@ -166,5 +169,15 @@ describe('SessionRegistry', () => {
 		registry.run('a.md', 0, 'java', 'x');
 		registry.run('a.md', 1, 'java', 'x');
 		expect(registry.runningCount()).toBe(2);
+	});
+
+	it('stops running programs of notes that are no longer open, and keeps the others', async () => {
+		const { registry } = setup();
+		registry.run('open.md', 0, 'java', 'x');
+		registry.run('closed.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set(['open.md']));
+		await registry.sessionFor('closed.md', 0, 'x').settled();
+		expect(registry.sessionFor('open.md', 0, 'x').state.kind).toBe('running');
+		expect(registry.sessionFor('closed.md', 0, 'x').state.kind).not.toBe('running');
 	});
 });

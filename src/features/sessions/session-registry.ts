@@ -95,6 +95,14 @@ export class SessionRegistry {
 		this.dependencies.persist();
 	}
 
+	/** Stops programs that belong to notes that are not open in any pane any more. */
+	stopClosedNotes(openPaths: ReadonlySet<string>): void {
+		for (const [key, session] of this.sessions) {
+			const path = key.split('\u0000')[0] ?? '';
+			if (!openPaths.has(path) && session.state.kind === 'running') void session.stop();
+		}
+	}
+
 	runningCount(): number {
 		return [...this.sessions.values()].filter((session) => session.state.kind === 'running')
 			.length;
