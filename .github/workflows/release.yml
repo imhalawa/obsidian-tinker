@@ -17,6 +17,13 @@ jobs:
               with:
                   node-version: 24.x
                   cache: 'npm'
+            - uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '25'
+            - uses: actions/setup-go@v6
+              with:
+                  go-version: '1.25'
             - run: npm ci
             - name: Check that the tag matches the manifest
               run: test "$(node -p "require('./manifest.json').version")" = "$GITHUB_REF_NAME"
