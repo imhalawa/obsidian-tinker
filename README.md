@@ -1,0 +1,33 @@
+# Tinker
+
+Run the code blocks in your notes. Tinker is a desktop-only Obsidian plugin for practising a language: write a note, try a small program under it, come back weeks later and see what it printed.
+
+- Your note stays plain Markdown. Output is stored beside the plugin, never in the note.
+- Code runs only when you press Run, on your own machine. It never runs on open, load or sync.
+- A terminal opens under the block with live output, typed input, and a Stop button that kills the whole process tree.
+- A language is one entry in settings: a name, a command such as `java {file}`, and an optional language server. Java, Python and Go are included.
+
+Status: pre-release. Design in [docs/design.md](docs/design.md), research in [docs/research.md](docs/research.md), choices in [docs/decisions.md](docs/decisions.md), progress in [docs/progress.md](docs/progress.md).
+
+## Install a pre-release by hand
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest pre-release on the Releases page.
+2. In your vault, create the folder `.obsidian/plugins/tinker/` and put the three files in it.
+3. In Obsidian, open Settings, Community plugins, turn on community plugins, and enable Tinker.
+4. Open a note with a fenced block such as ` ```java ` and press Run under it.
+
+Tinker needs a JDK, Python or Go on your PATH for the matching language. Suggested keys (set them in Obsidian's hotkeys): `Mod+Enter` run block, `Mod+.` stop block.
+
+## Develop
+
+```bash
+npm ci
+npm run check   # types, lint, format, unit tests
+npm run build
+```
+
+Rules for contributors are in `.claude/rules/`. The Obsidian API rule has no exceptions.
+
+## License
+
+MIT
