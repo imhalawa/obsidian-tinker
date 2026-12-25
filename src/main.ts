@@ -35,7 +35,8 @@ export default class TinkerPlugin extends Plugin {
 		() => askFirstRun(this.app),
 		async () => {
 			this.settings.noticeAccepted = true;
-			await this.saveAll();
+			// Unread data is never overwritten on its own; the answer then holds for this session only.
+			if (!this.dataUnreadable) await this.saveAll();
 		},
 		() => new Notice('Tinker could not save your answer. It will ask again next time.'),
 	);
@@ -62,7 +63,6 @@ export default class TinkerPlugin extends Plugin {
 				if (!this.unloaded && !this.dataUnreadable)
 					void this.saveAll().catch(() => this.warnNotSaved());
 			},
-			isShown: (path, index) => this.directory.has(path, index),
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,

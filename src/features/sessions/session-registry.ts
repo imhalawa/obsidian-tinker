@@ -11,7 +11,6 @@ export interface SessionRegistryDependencies {
 	store: SavedOutputStore;
 	persist(): void;
 	/** True while a bar of the block is on screen, in any view. Such a session is never let go. */
-	isShown(path: string, index: number): boolean;
 	now(): number;
 	scheduler: Scheduler;
 	start(request: RunRequest, listeners: RunListeners): RunHandle;
@@ -28,12 +27,14 @@ interface Slot {
 	/** Changes when the note is renamed. */
 	path: string;
 	index: number;
-	/** The path the bars of this block were created with. A rename does not move them. */
-	barPath: string;
+	/** How many bars show this block. A rename moves the slot, so the count stays right. */
+	holds: number;
+	/** The run a stop for a closed note was asked for, so a later run is stopped on its own. */
+	releasingRun?: number;
+	/** Counts the runs started. */
+	runs: number;
 	/** The code of the run in progress. */
 	runCode?: string;
-	/** True while a stop for a closed note is under way, so it is asked for only once. */
-	releasing?: boolean;
 }
 
 /** One session per block of a note, created when first seen and kept until the note goes away. */
@@ -60,7 +61,7 @@ export class SessionRegistry {
 				durationMs: saved.entry.durationMs,
 			});
 		}
-		this.slots.set(keyOf(path, index), { session, path, barPath: path, index });
+		this.slots.set(keyOf(path, index), { session, path, holds: 0, runs: 0, index });
 		return session;
 	}
 
@@ -81,7 +82,10 @@ export class SessionRegistry {
 			tempRoot: this.dependencies.tempRoot,
 		});
 		const slot = this.slots.get(keyOf(path, index));
-		if (slot) slot.runCode = code;
+		if (slot) {
+			slot.runCode = code;
+			slot.runs++;
+		}
 		void session.settled().then(() => this.saveResult(session, code));
 		return { kind: 'started' };
 	}
@@ -128,37 +132,45 @@ export class SessionRegistry {
 	 */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
 		for (const slot of [...this.slots.values()]) {
-			if (openPaths.has(slot.path) || slot.releasing || this.isShown(slot)) continue;
-			const forget = () => {
-				const { session } = slot;
-				slot.releasing = false;
-				const key = keyOf(slot.path, slot.index);
-				if (
-					this.slots.get(key) === slot &&
-					session.state.kind !== 'running' &&
-					!this.isShown(slot)
-				) {
-					session.dispose();
-					this.slots.delete(key);
-				}
-			};
-			if (slot.session.state.kind !== 'running') forget();
-			else {
-				slot.releasing = true;
-				// Taken before stopping, so a later run of the same block is not waited for.
-				const ended = slot.session.settled();
-				void Promise.all([slot.session.stop(), ended]).then(forget, forget);
+			if (openPaths.has(slot.path) || slot.holds > 0) continue;
+			const { session } = slot;
+			if (session.state.kind !== 'running') {
+				this.letGo(slot);
+				continue;
 			}
+			// One stop for each run, however often the notes are checked.
+			if (slot.releasingRun === slot.runs) continue;
+			const run = slot.runs;
+			slot.releasingRun = run;
+			// Taken before stopping, so a later run of the same block is not waited for.
+			const ended = session.settled();
+			const done = () => {
+				if (slot.runs === run) this.letGo(slot);
+			};
+			void Promise.all([session.stop(), ended]).then(done, done);
 		}
 	}
 
-	/** A bar shows this block, under the name it was created with or the current one. */
-	private isShown(slot: Slot): boolean {
-		const { dependencies } = this;
-		return (
-			dependencies.isShown(slot.path, slot.index) ||
-			dependencies.isShown(slot.barPath, slot.index)
-		);
+	/** Lets a bar show a block until the returned function is called. */
+	hold(path: string, index: number): () => void {
+		const slot = this.slots.get(keyOf(path, index));
+		if (!slot) return () => undefined;
+		slot.holds++;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			slot.holds--;
+		};
+	}
+
+	/** Disposes a settled session that no bar shows. Saved output brings it back. */
+	private letGo(slot: Slot): void {
+		const key = keyOf(slot.path, slot.index);
+		if (this.slots.get(key) !== slot || slot.holds > 0) return;
+		if (slot.session.state.kind === 'running') return;
+		slot.session.dispose();
+		this.slots.delete(key);
 	}
 
 	/** Saves what running programs printed so far, as stopped runs, for an unload that cannot wait. */

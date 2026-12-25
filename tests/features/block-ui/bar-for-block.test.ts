@@ -25,7 +25,6 @@ function setup() {
 		workingDirectory: () => '/w',
 		store,
 		persist: () => undefined,
-		isShown: () => false,
 		now: () => 1,
 		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
 		start: (request: RunRequest, listeners: RunListeners): RunHandle => {

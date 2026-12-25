@@ -16,14 +16,12 @@ function setup() {
 	let persisted = 0;
 	const clock = { now: 0 };
 	let stops = 0;
-	const shown = new Set<string>();
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
 		tempRoot: '/tmp/t',
 		workingDirectory: () => '/vault',
 		store,
 		persist: () => void persisted++,
-		isShown: (path, index) => shown.has(`${path}#${index}`),
 		now: () => 1000,
 		scheduler: { now: () => clock.now, setTimer: () => 1, clearTimer: () => undefined },
 		start: (request, listeners) => {
@@ -49,7 +47,6 @@ function setup() {
 		store,
 		started,
 		settings,
-		shown,
 		clock,
 		stops: () => stops,
 		persisted: () => persisted,
@@ -314,9 +311,9 @@ describe('SessionRegistry', () => {
 	});
 
 	it('keeps a session that a bar still shows when its note counts as closed', () => {
-		const { registry, shown } = setup();
+		const { registry } = setup();
 		const session = registry.sessionFor('a.md', 0, 'x');
-		shown.add('a.md#0');
+		registry.hold('a.md', 0);
 		registry.stopClosedNotes(new Set());
 		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
 	});
@@ -407,17 +404,17 @@ describe('SessionRegistry', () => {
 	});
 
 	it('does not stop a running program that a bar still shows', () => {
-		const { registry, stops, shown } = setup();
+		const { registry, stops } = setup();
 		registry.run('a.md', 0, 'java', 'x');
-		shown.add('a.md#0');
+		registry.hold('a.md', 0);
 		registry.stopClosedNotes(new Set());
 		expect(stops()).toBe(0);
 	});
 
 	it('keeps a renamed session that a bar shows under the old name', async () => {
-		const { registry, shown } = setup();
+		const { registry } = setup();
 		const session = registry.sessionFor('a.md', 0, 'x');
-		shown.add('a.md#0');
+		registry.hold('a.md', 0);
 		registry.rename('a.md', 'b.md');
 		registry.stopClosedNotes(new Set());
 		expect(registry.sessionFor('b.md', 0, 'x')).toBe(session);
@@ -433,5 +430,17 @@ describe('SessionRegistry', () => {
 		registry.run('a.md', 0, 'java', 'x');
 		registry.stopClosedNotes(new Set());
 		expect(stops()).toBe(2);
+	});
+
+	it('lets go of a session again after its bars are gone', () => {
+		const { registry } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		const release = registry.hold('a.md', 0);
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+		release();
+		release();
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
 	});
 });
