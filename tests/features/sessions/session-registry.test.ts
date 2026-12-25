@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultLanguages } from '../../../src/features/language-map';
 import { SavedOutputStore, hashCode } from '../../../src/features/saved-output';
 import { SessionRegistry } from '../../../src/features/sessions';
@@ -394,5 +394,15 @@ describe('SessionRegistry', () => {
 		await displaced.settled();
 		expect(displaced.state.kind).toBe('stopped');
 		expect(registry.sessionFor('b.md', 0, 'x')).toBe(moving);
+	});
+
+	it('still lets go of a session that was renamed while its stop was pending', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stopClosedNotes(new Set());
+		registry.rename('a.md', 'b.md');
+		await session.settled();
+		await vi.waitFor(() => expect(registry.sessionFor('b.md', 0, 'x')).not.toBe(session));
 	});
 });

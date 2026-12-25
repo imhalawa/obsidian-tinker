@@ -25,6 +25,7 @@ const isInside = (path: string, folder: string) => path === folder || path.start
 
 interface Slot {
 	session: BlockSession;
+	/** Changes when the note is renamed. */
 	path: string;
 	index: number;
 	/** The code of the run in progress. */
@@ -98,11 +99,11 @@ export class SessionRegistry {
 		for (const [key, slot] of [...this.slots]) {
 			if (!isInside(slot.path, oldPath)) continue;
 			this.slots.delete(key);
-			const path = newPath + slot.path.slice(oldPath.length);
-			const target = keyOf(path, slot.index);
+			slot.path = newPath + slot.path.slice(oldPath.length);
+			const target = keyOf(slot.path, slot.index);
 			const displaced = this.slots.get(target);
 			if (displaced && displaced !== slot) displaced.session.dispose();
-			this.slots.set(target, { ...slot, path });
+			this.slots.set(target, slot);
 		}
 		this.dependencies.persist();
 	}
@@ -124,13 +125,14 @@ export class SessionRegistry {
 	 * back. Memory stays bounded this way.
 	 */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
-		for (const [key, slot] of [...this.slots]) {
+		for (const slot of [...this.slots.values()]) {
 			if (openPaths.has(slot.path) || slot.releasing) continue;
 			const forget = () => {
 				const { session } = slot;
 				const idle = session.state.kind !== 'running';
-				const shown = this.dependencies.isShown(slot.path, slot.index);
 				slot.releasing = false;
+				const shown = this.dependencies.isShown(slot.path, slot.index);
+				const key = keyOf(slot.path, slot.index);
 				if (this.slots.get(key) === slot && idle && !shown) {
 					session.dispose();
 					this.slots.delete(key);
