@@ -1,38 +1,43 @@
 import { MarkdownRenderChild, type MarkdownPostProcessorContext } from 'obsidian';
-import { findFences } from '../blocks';
-import { findLanguage } from '../language-map';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
+import { blocksInSection, codeInSection } from './section-blocks';
 
 /**
  * Adds the run bar to code blocks in reading view.
- * `readNote` returns the text of the note; the section info only says which lines the block covers.
+ * `readNote` returns the text of the note. The section info only says which lines a section covers.
  */
 export function createReadingViewProcessor(
 	dependencies: BarDependencies,
 	readNote: (path: string) => Promise<string>,
 ) {
 	return async (element: HTMLElement, context: MarkdownPostProcessorContext): Promise<void> => {
-		const info = context.getSectionInfo(element);
-		if (!info || element.querySelector('pre') === null) return;
-		const note = await readNote(context.sourcePath);
-		const fences = findFences(note);
-		const index = fences.findIndex((fence) => fence.openLine === info.lineStart);
-		const fence = fences[index];
-		if (!fence || !findLanguage(dependencies.getSettings().languages, fence.language)) return;
-		const bar = createBarForBlock(
-			dependencies,
-			{
-				path: context.sourcePath,
-				index,
-				language: fence.language,
-				getCode: () => findFences(note)[index]?.body ?? fence.body,
-			},
-			element.ownerDocument,
-		);
-		element.append(bar.element);
+		const section = context.getSectionInfo(element);
+		if (!section) return;
+		const bars: { dispose(): void }[] = [];
 		const child = new MarkdownRenderChild(element);
-		child.onunload = () => bar.dispose();
+		child.onunload = () => bars.forEach((bar) => bar.dispose());
 		context.addChild(child);
+		const note = await readNote(context.sourcePath).catch(() => null);
+		if (note === null || !element.isConnected) return;
+		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
+		for (const block of blocks) {
+			const bar = createBarForBlock(
+				dependencies,
+				{
+					path: context.sourcePath,
+					index: block.index,
+					language: block.language,
+					getCode: () =>
+						codeInSection(
+							context.getSectionInfo(element)?.text ?? section.text,
+							block.position,
+						) ?? block.code,
+				},
+				element.ownerDocument,
+			);
+			bars.push(bar);
+			element.append(bar.element);
+		}
 	};
 }
