@@ -1,0 +1,9 @@
+node_modules
+main.js
+coverage
+.stryker-tmp
+reports
+package-lock.json
+.e2e-cache
+.claude/settings.local.json
+.claude/worktrees
