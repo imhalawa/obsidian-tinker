@@ -19,7 +19,6 @@ export default defineConfig({
 				// Obsidian-coupled files: covered by the real Obsidian tests in e2e/.
 				'src/obsidian-adapter/**',
 				'src/features/block-ui/editor-extension.ts',
-				'src/features/block-ui/reading-view.ts',
 				'src/features/first-run/first-run-modal.ts',
 				'src/features/settings/settings-tab.ts',
 			],

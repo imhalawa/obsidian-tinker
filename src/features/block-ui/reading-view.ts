@@ -19,7 +19,8 @@ export function createReadingViewProcessor(
 		child.onunload = () => bars.forEach((bar) => bar.dispose());
 		context.addChild(child);
 		const note = await readNote(context.sourcePath).catch(() => null);
-		if (note === null || !element.isConnected) return;
+		// The element may not be in the page yet when this resumes, so that is not checked.
+		if (note === null) return;
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
 		for (const block of blocks) {
 			const bar = createBarForBlock(
