@@ -16,6 +16,8 @@ export interface RunBarContext {
 
 export interface RunBar {
 	element: HTMLElement;
+	/** Draws the status again, for when the code of the block changed. */
+	refresh(): void;
 	dispose(): void;
 }
 
@@ -137,9 +139,13 @@ export function createRunBar(context: RunBarContext): RunBar {
 			surface = null;
 			terminalRegion.hidden = true;
 		} else if (event.kind === 'state' && event.state.kind === 'running') {
+			ensureSurface();
+		}
+		// A new run starts with an empty log, so input opens again only then. Output after the end
+		// of input must not open it.
+		if (event.kind === 'cleared') {
 			field.disabled = false;
 			field.placeholder = inputPlaceholder;
-			ensureSurface();
 		}
 		render();
 	};
@@ -151,10 +157,12 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const open = position === replayed.length - 1 && session.log.endsWithPartialLine();
 		ensureSurface().write(line.stream, open ? line.text : `${line.text}\n`);
 	});
+	if (session.state.kind === 'running') ensureSurface();
 	render();
 
 	return {
 		element: root,
+		refresh: render,
 		dispose() {
 			unsubscribe();
 			surface?.dispose();

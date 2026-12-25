@@ -8,6 +8,8 @@ export interface BarPosition {
 	language: string;
 	/** Document offset where the bar goes: the end of the closing fence line. */
 	afterOffset: number;
+	/** The code of the block, so a change of the code can be noticed. */
+	body: string;
 }
 
 /** Where run bars go in a note. Pure: text in, offsets out. */
@@ -23,7 +25,7 @@ export function barPositions(note: string, languages: readonly LanguageEntry[]):
 		const entry = findLanguage(languages, fence.language);
 		const afterOffset = lineEnds[fence.closeLine];
 		return entry && afterOffset !== undefined
-			? [{ index, language: entry.key, afterOffset }]
+			? [{ index, language: entry.key, afterOffset, body: fence.body }]
 			: [];
 	});
 }

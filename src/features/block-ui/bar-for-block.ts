@@ -46,6 +46,7 @@ export function createBarForBlock(
 	});
 	return {
 		element: bar.element,
+		refresh: () => bar.refresh(),
 		dispose() {
 			removeFromDirectory();
 			bar.dispose();

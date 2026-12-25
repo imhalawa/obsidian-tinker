@@ -5,7 +5,7 @@ import { BlockSession, type Scheduler } from '../../../src/features/block-sessio
 import { createRunBar, type RunBarContext } from '../../../src/features/block-ui';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 
-function setup(options: { olderCode?: boolean } = {}) {
+function setup(options: { olderCode?: boolean; alreadyRunning?: boolean } = {}) {
 	const written: string[] = [];
 	let cleared = 0;
 	let surfaceCount = 0;
@@ -73,6 +73,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 			return surface;
 		},
 	};
+	if (options.alreadyRunning) session.run(request);
 	const bar = createRunBar(context);
 	document.body.append(bar.element);
 	const button = (name: string) =>
@@ -331,5 +332,31 @@ describe('run bar', () => {
 		print('late\n');
 		expect(written.length).toBe(before);
 		expect(surfaceCount()).toBe(1);
+	});
+
+	it('shows the terminal of a quiet program that was already running when the bar was built', () => {
+		const { bar, surfaceCount } = setup({ alreadyRunning: true });
+		expect(surfaceCount()).toBe(1);
+		expect(bar.element.querySelector<HTMLElement>('.tinker-terminal')?.hidden).toBe(false);
+	});
+
+	it('keeps the input closed when output arrives after Ctrl+D', () => {
+		const { button, input, print, fireTimer } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLInputElement;
+		key(field, { key: 'd', ctrlKey: true });
+		print('more ');
+		fireTimer();
+		expect(field.disabled).toBe(true);
+	});
+
+	it('refreshes the status when asked, for example after the code changed', () => {
+		const options = { olderCode: false };
+		const { bar, status } = setup(options);
+		bar.refresh();
+		expect(status()).toBe('Ready');
+		options.olderCode = true;
+		bar.refresh();
+		expect(status()).toContain('older code');
 	});
 });

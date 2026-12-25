@@ -354,4 +354,31 @@ describe('SessionRegistry', () => {
 			lines: [{ stream: 'stdout', text: 'so far' }],
 		});
 	});
+
+	it('does not call the output older code after the block ran with the current code', async () => {
+		const { registry, store, started } = setup();
+		store.save('a.md', 0, {
+			codeHash: 'old',
+			exitCode: 0,
+			durationMs: 1,
+			savedAt: 1,
+			lines: [],
+		});
+		expect(registry.isOlderCode('a.md', 0, 'new code')).toBe(true);
+		registry.run('a.md', 0, 'java', 'new code');
+		expect(registry.isOlderCode('a.md', 0, 'new code')).toBe(false);
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		await registry.sessionFor('a.md', 0, 'new code').settled();
+		expect(registry.isOlderCode('a.md', 0, 'new code')).toBe(false);
+		expect(registry.isOlderCode('a.md', 0, 'edited again')).toBe(true);
+	});
+
+	it('forgets the older code mark when a block is cleared', async () => {
+		const { registry, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		await registry.sessionFor('a.md', 0, 'x').settled();
+		registry.clear('a.md', 0);
+		expect(registry.isOlderCode('a.md', 0, 'changed')).toBe(false);
+	});
 });

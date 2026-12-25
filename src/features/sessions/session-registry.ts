@@ -28,7 +28,7 @@ interface Slot {
 	path: string;
 	index: number;
 	/** The code of the run in progress. */
-	runCode?: string;
+	runCode?: string | undefined;
 }
 
 /** One session per block of a note, created when first seen and kept until the note goes away. */
@@ -61,6 +61,9 @@ export class SessionRegistry {
 
 	/** True when the saved output of this block was made by different code. */
 	isOlderCode(path: string, index: number, code: string): boolean {
+		// A block that ran in this session knows its own code, whatever the saved copy says yet.
+		const ran = this.slots.get(keyOf(path, index))?.runCode;
+		if (ran !== undefined) return hashCode(ran) !== hashCode(code);
 		return this.dependencies.store.find(path, index, hashCode(code))?.olderCode ?? false;
 	}
 
@@ -84,8 +87,10 @@ export class SessionRegistry {
 	clear(path: string, index: number): void {
 		const slot = this.slots.get(keyOf(path, index));
 		if (slot?.session.state.kind === 'running') return;
-		slot?.session.clear();
+		// Forget first, so the bar does not see old saved output while it redraws.
 		this.dependencies.store.forget(path, index);
+		slot?.session.clear();
+		if (slot) slot.runCode = undefined;
 		this.dependencies.persist();
 	}
 

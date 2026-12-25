@@ -7,8 +7,15 @@ import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
 import type { RunBar } from './run-bar-view';
 
-/** Bars by their element. CodeMirror may keep the element but swap in an equal widget. */
-const barsByElement = new WeakMap<HTMLElement, RunBar>();
+interface MountedBar {
+	bar: RunBar;
+	/** Which block the bar belongs to. A different key needs a new bar. */
+	key: string;
+	stopWatching: () => void;
+}
+
+/** Bars by their element. CodeMirror may keep the element but swap in another widget. */
+const mounted = new WeakMap<HTMLElement, MountedBar>();
 
 class RunBarWidget extends WidgetType {
 	constructor(
@@ -16,32 +23,55 @@ class RunBarWidget extends WidgetType {
 		private readonly path: string,
 		private readonly index: number,
 		private readonly language: string,
+		private readonly body: string,
 	) {
 		super();
 	}
 
+	private get key(): string {
+		return `${this.path}\u0000${this.index}\u0000${this.language}`;
+	}
+
+	/** Not equal when the code changed, so CodeMirror asks for `updateDOM` and the bar can refresh. */
 	override eq(other: RunBarWidget): boolean {
-		return (
-			other.path === this.path &&
-			other.index === this.index &&
-			other.language === this.language
-		);
+		return other.key === this.key && other.body === this.body;
 	}
 
 	override toDOM(view: EditorView): HTMLElement {
-		const getCode = () => findFences(view.state.doc.toString())[this.index]?.body ?? '';
+		let bodiesOf: unknown = null;
+		let bodies: string[] = [];
+		// The note is parsed again only when the document changed, not on every output chunk.
+		const getCode = () => {
+			if (bodiesOf !== view.state.doc) {
+				bodiesOf = view.state.doc;
+				bodies = findFences(view.state.doc.toString()).map((fence) => fence.body);
+			}
+			return bodies[this.index] ?? '';
+		};
 		const bar = createBarForBlock(
 			this.dependencies,
 			{ path: this.path, index: this.index, language: this.language, getCode },
 			view.dom.ownerDocument,
 		);
-		barsByElement.set(bar.element, bar);
+		// The terminal grows and shrinks while the program runs. Tell the editor to measure again.
+		const watcher = new ResizeObserver(() => view.requestMeasure());
+		watcher.observe(bar.element);
+		mounted.set(bar.element, { bar, key: this.key, stopWatching: () => watcher.disconnect() });
 		return bar.element;
 	}
 
+	override updateDOM(dom: HTMLElement): boolean {
+		const entry = mounted.get(dom);
+		if (entry?.key !== this.key) return false;
+		entry.bar.refresh();
+		return true;
+	}
+
 	override destroy(dom: HTMLElement): void {
-		barsByElement.get(dom)?.dispose();
-		barsByElement.delete(dom);
+		const entry = mounted.get(dom);
+		entry?.stopWatching();
+		entry?.bar.dispose();
+		mounted.delete(dom);
 	}
 
 	override ignoreEvent(): boolean {
@@ -66,7 +96,7 @@ function buildField(state: EditorState, dependencies: BarDependencies): BarField
 				bar.afterOffset,
 				bar.afterOffset,
 				Decoration.widget({
-					widget: new RunBarWidget(dependencies, path, bar.index, bar.language),
+					widget: new RunBarWidget(dependencies, path, bar.index, bar.language, bar.body),
 					block: true,
 					side: 1,
 				}),

@@ -8,8 +8,8 @@ describe('barPositions', () => {
 	it('puts a bar after the closing fence of each runnable block', () => {
 		const note = ['# t', '```java', 'x', '```', '```go', 'y', '```'].join('\n');
 		expect(barPositions(note, languages)).toEqual([
-			{ index: 0, language: 'java', afterOffset: note.indexOf('```\n```go') + 3 },
-			{ index: 1, language: 'go', afterOffset: note.length },
+			{ index: 0, language: 'java', afterOffset: note.indexOf('```\n```go') + 3, body: 'x' },
+			{ index: 1, language: 'go', afterOffset: note.length, body: 'y' },
 		]);
 	});
 
