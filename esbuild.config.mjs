@@ -33,7 +33,19 @@ const installToVaultPlugin = {
 	},
 };
 
+const installStylesPlugin = {
+	name: 'install-styles-to-vault',
+	setup(build) {
+		build.onEnd(async (result) => {
+			if (result.errors.length > 0 || !devPluginDirectory) return;
+			await mkdir(devPluginDirectory, { recursive: true });
+			await copyFile('styles.css', join(devPluginDirectory, 'styles.css'));
+		});
+	},
+};
+
 const stylesContext = await esbuild.context({
+	plugins: [installStylesPlugin],
 	entryPoints: ['src/styles/tinker.css'],
 	bundle: true,
 	minify: prod,
