@@ -55,6 +55,7 @@ export default class TinkerPlugin extends Plugin {
 			workingDirectory: () => vaultFolder(this.app),
 			store: this.store,
 			persist: () => void this.saveAll().catch(() => this.warnNotSaved()),
+			isShown: (path, index) => this.directory.has(path, index),
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,

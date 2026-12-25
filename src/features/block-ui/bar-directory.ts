@@ -18,6 +18,11 @@ export class BarDirectory {
 		};
 	}
 
+	/** True while a bar of this block is on screen. */
+	has(path: string, index: number): boolean {
+		return (this.bars.get(`${path}\u0000${index}`)?.size ?? 0) > 0;
+	}
+
 	focusOutput(path: string, index: number): boolean {
 		const handles = this.bars.get(`${path}\u0000${index}`);
 		return [...(handles ?? [])].some((handle) => handle.focusOutput());

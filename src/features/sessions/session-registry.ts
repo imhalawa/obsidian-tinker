@@ -10,6 +10,8 @@ export interface SessionRegistryDependencies {
 	workingDirectory(): string;
 	store: SavedOutputStore;
 	persist(): void;
+	/** True while a bar of the block is on screen, in any view. Such a session is never let go. */
+	isShown(path: string, index: number): boolean;
 	now(): number;
 	scheduler: Scheduler;
 	start(request: RunRequest, listeners: RunListeners): RunHandle;
@@ -85,13 +87,22 @@ export class SessionRegistry {
 
 	/** Handles a renamed note or folder. */
 	rename(oldPath: string, newPath: string): void {
-		// Whatever was at the new path is replaced: its programs stop and its saved output goes.
+		// A note that this rename overwrites loses its programs. Only notes that really have a
+		// counterpart at the old path are replaced, so a folder rename followed by renames of the
+		// notes inside it cannot remove what it just moved.
+		const replaced = new Set<string>();
+		for (const path of [
+			...[...this.slots.values()].map((slot) => slot.path),
+			...this.dependencies.store.notePathsInside(oldPath),
+		]) {
+			if (isInside(path, oldPath)) replaced.add(newPath + path.slice(oldPath.length));
+		}
 		for (const [key, slot] of [...this.slots]) {
-			if (!isInside(slot.path, newPath) || isInside(slot.path, oldPath)) continue;
+			if (isInside(slot.path, oldPath) || !replaced.has(slot.path)) continue;
 			slot.session.dispose();
 			this.slots.delete(key);
 		}
-		this.dependencies.store.removeNote(newPath);
+		for (const path of replaced) this.dependencies.store.removeNote(path);
 		this.dependencies.store.rename(oldPath, newPath);
 		for (const [key, slot] of [...this.slots]) {
 			if (!isInside(slot.path, oldPath)) continue;
@@ -114,15 +125,20 @@ export class SessionRegistry {
 	}
 
 	/**
-	 * Stops programs that belong to notes that are not open in any pane any more, and lets go of
-	 * the sessions of those notes once their output is saved. Saved output brings them back.
+	 * Stops programs that belong to notes that are not open in any pane any more. Sessions that
+	 * no bar shows and that have saved output are let go once settled; saved output brings them
+	 * back. Memory stays bounded this way.
 	 */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
 		for (const [key, slot] of [...this.slots]) {
 			if (openPaths.has(slot.path)) continue;
 			const forget = () => {
-				if (this.slots.get(key) === slot) {
-					slot.session.dispose();
+				const { session } = slot;
+				const reusable =
+					session.state.kind !== 'failed-to-start' && session.state.kind !== 'running';
+				const shown = this.dependencies.isShown(slot.path, slot.index);
+				if (this.slots.get(key) === slot && reusable && !shown) {
+					session.dispose();
 					this.slots.delete(key);
 				}
 			};
@@ -157,13 +173,15 @@ export class SessionRegistry {
 	}
 
 	/** Stops everything. Slots stay until each stopped run has been saved. */
-	disposeAll(): Promise<void> {
-		const settled: Promise<void>[] = [];
-		for (const slot of this.slots.values()) {
-			if (slot.session.state.kind === 'running') settled.push(slot.session.settled());
-			slot.session.dispose();
-		}
-		return Promise.allSettled(settled).then(() => this.slots.clear());
+	async disposeAll(): Promise<void> {
+		const slots = [...this.slots.values()];
+		await Promise.allSettled(
+			slots
+				.filter((slot) => slot.session.state.kind === 'running')
+				.map((slot) => slot.session.stop().then(() => slot.session.settled())),
+		);
+		for (const slot of slots) slot.session.dispose();
+		this.slots.clear();
 	}
 
 	private saveResult(session: BlockSession, code: string): void {

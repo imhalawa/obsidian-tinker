@@ -14,12 +14,14 @@ function setup() {
 		finish: (result: RunResult) => void;
 	}[] = [];
 	let persisted = 0;
+	const shown = new Set<string>();
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
 		tempRoot: '/tmp/t',
 		workingDirectory: () => '/vault',
 		store,
 		persist: () => void persisted++,
+		isShown: (path, index) => shown.has(`${path}#${index}`),
 		now: () => 1000,
 		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
 		start: (request, listeners) => {
@@ -39,7 +41,7 @@ function setup() {
 			return handle;
 		},
 	});
-	return { registry, store, started, settings, persisted: () => persisted };
+	return { registry, store, started, settings, shown, persisted: () => persisted };
 }
 
 describe('SessionRegistry', () => {
@@ -319,5 +321,48 @@ describe('SessionRegistry', () => {
 		session.clear();
 		session.log.write('stdout', 'a\n'.repeat(20));
 		expect(session.log.lines()).toHaveLength(7);
+	});
+
+	it('keeps a session that a bar still shows when its note counts as closed', () => {
+		const { registry, shown } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		shown.add('a.md#0');
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+	});
+
+	it('keeps a session that holds a failed start, which saved output cannot bring back', async () => {
+		const { registry, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		started[0]?.finish({
+			kind: 'failed-to-start',
+			reason: 'command-not-found',
+			program: 'java',
+			message: 'missing',
+		});
+		await session.settled();
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+	});
+
+	it('does not remove what a folder rename moved when the notes inside are renamed after it', () => {
+		const { registry } = setup();
+		registry.run('dirA/x.md', 0, 'java', 'x');
+		const session = registry.sessionFor('dirA/x.md', 0, 'x');
+		registry.rename('dirA', 'dirB');
+		registry.rename('dirA/x.md', 'dirB/x.md');
+		expect(registry.sessionFor('dirB/x.md', 0, 'x')).toBe(session);
+		expect(session.state.kind).toBe('running');
+	});
+
+	it('does not remove what a note rename moved when the folder is renamed after it', () => {
+		const { registry } = setup();
+		registry.run('dirA/x.md', 0, 'java', 'x');
+		const session = registry.sessionFor('dirA/x.md', 0, 'x');
+		registry.rename('dirA/x.md', 'dirB/x.md');
+		registry.rename('dirA', 'dirB');
+		expect(registry.sessionFor('dirB/x.md', 0, 'x')).toBe(session);
+		expect(session.state.kind).toBe('running');
 	});
 });
