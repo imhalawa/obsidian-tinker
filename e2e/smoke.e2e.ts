@@ -9,7 +9,7 @@ beforeAll(async () => {
 	page = new TinkerPage(app);
 });
 afterAll(async () => {
-	await app.stop();
+	await app?.stop();
 });
 
 describe('Tinker in real Obsidian', () => {

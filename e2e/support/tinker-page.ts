@@ -81,7 +81,7 @@ export class TinkerPage {
 
 	async waitForBars(count: number): Promise<void> {
 		await waitFor(`${count} run bar(s)`, async () =>
-			(await this.app.evaluate<number>('${BARS}.length')) === count ? true : null,
+			(await this.app.evaluate<number>(`${BARS}.length`)) === count ? true : null,
 		);
 	}
 

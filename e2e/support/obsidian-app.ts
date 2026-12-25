@@ -1,5 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DevtoolsConnection } from './devtools';
@@ -41,7 +49,12 @@ export class ObsidianApp {
 
 	static async start(): Promise<ObsidianApp> {
 		const app = await ObsidianApp.launch();
-		await app.enablePlugin();
+		try {
+			await app.enablePlugin();
+		} catch (error) {
+			await app.stop();
+			throw error;
+		}
 		return app;
 	}
 
@@ -90,6 +103,13 @@ export class ObsidianApp {
 				? spawn('Xvfb', [DISPLAY, '-screen', '0', SCREEN_SIZE], { stdio: 'ignore' })
 				: null;
 		resources.display = display;
+		if (display) {
+			await waitFor('the virtual display', async () =>
+				existsSync(`/tmp/.X11-unix/X${DISPLAY.slice(1)}`) && display.exitCode === null
+					? true
+					: null,
+			);
+		}
 		const env = display ? { ...process.env, DISPLAY } : process.env;
 		const child = spawn(
 			ensureObsidian(),

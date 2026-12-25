@@ -3,13 +3,29 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const CURL_RETRY = ['--retry', '5', '--retry-delay', '10', '--retry-all-errors'];
+const CURL_RETRY = [
+	'--retry',
+	'5',
+	'--retry-delay',
+	'10',
+	'--retry-all-errors',
+	'--max-time',
+	'300',
+	'--proto',
+	'=https',
+	'--proto-redir',
+	'=https',
+];
 
 const SNAP_INFO_URL =
-	'https://api.snapcraft.io/v2/snaps/info/obsidian?fields=download,version,revision';
+	'https://api.snapcraft.io/v2/snaps/info/obsidian?fields=download,version,revision,channel,architecture';
 
 interface SnapInfo {
-	'channel-map': { download: { 'sha3-384': string; url: string }; version: string }[];
+	'channel-map': {
+		channel: { name: string; architecture: string };
+		download: { 'sha3-384': string; url: string };
+		version: string;
+	}[];
 }
 
 /** Returns the directory that holds the downloaded Obsidian build. */
@@ -37,7 +53,9 @@ export function ensureObsidian(): string {
 			},
 		),
 	) as SnapInfo;
-	const download = info['channel-map'][0]?.download;
+	const download = info['channel-map'].find(
+		(entry) => entry.channel.name === 'stable' && entry.channel.architecture === 'amd64',
+	)?.download;
 	if (!download) throw new Error('The Snap store returned no Obsidian build.');
 	const snap = join(cache, 'obsidian.snap');
 	execFileSync('curl', ['-sSfL', ...CURL_RETRY, '-o', snap, download.url]);
