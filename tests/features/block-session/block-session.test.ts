@@ -37,7 +37,6 @@ function setup() {
 		tempRoot: '/t',
 	};
 	const session = new BlockSession({
-		buildRequest: () => request,
 		start: (_request, given) => {
 			calls.starts++;
 			listeners = given;
@@ -63,6 +62,7 @@ function setup() {
 		if (event.kind === 'state') states.push(event.state.kind);
 	});
 	return {
+		request,
 		session,
 		clock,
 		inputs,
@@ -83,33 +83,33 @@ describe('BlockSession', () => {
 	});
 
 	it('is running after run is called', () => {
-		const { session } = setup();
-		session.run();
+		const { session, request } = setup();
+		session.run(request);
 		expect(session.state).toMatchObject({ kind: 'running', waitingForInput: false });
 	});
 
 	it('records output in the log', () => {
-		const { session, print } = setup();
-		session.run();
+		const { session, request, print } = setup();
+		session.run(request);
 		print('hello\n');
 		expect(session.log.lines()).toEqual([{ stream: 'stdout', text: 'hello' }]);
 	});
 
 	it('tells listeners about each output chunk', () => {
-		const { session, print } = setup();
+		const { session, request, print } = setup();
 		const seen: string[] = [];
 		session.subscribe((event) => {
 			if (event.kind === 'output') seen.push(`${event.stream}:${event.text}`);
 		});
-		session.run();
+		session.run(request);
 		print('a');
 		print('b', 'stderr');
 		expect(seen).toEqual(['stdout:a', 'stderr:b']);
 	});
 
 	it('is waiting for input when a prompt without a newline stays quiet', () => {
-		const { session, print, clock } = setup();
-		session.run();
+		const { session, request, print, clock } = setup();
+		session.run(request);
 		print('name? ');
 		clock.advance(399);
 		expect(session.state).toMatchObject({ waitingForInput: false });
@@ -118,16 +118,16 @@ describe('BlockSession', () => {
 	});
 
 	it('is not waiting when the last output ended with a newline', () => {
-		const { session, print, clock } = setup();
-		session.run();
+		const { session, request, print, clock } = setup();
+		session.run(request);
 		print('working\n');
 		clock.advance(2000);
 		expect(session.state).toMatchObject({ waitingForInput: false });
 	});
 
 	it('stops waiting as soon as new output arrives', () => {
-		const { session, print, clock } = setup();
-		session.run();
+		const { session, request, print, clock } = setup();
+		session.run(request);
 		print('name? ');
 		clock.advance(500);
 		print('more\n');
@@ -135,8 +135,8 @@ describe('BlockSession', () => {
 	});
 
 	it('stops waiting when the user sends input, and logs the input', () => {
-		const { session, print, clock, inputs } = setup();
-		session.run();
+		const { session, request, print, clock, inputs } = setup();
+		session.run(request);
 		print('name? ');
 		clock.advance(500);
 		session.sendInput('Mo');
@@ -153,15 +153,15 @@ describe('BlockSession', () => {
 	});
 
 	it('closes the input of a running program', () => {
-		const { session, calls } = setup();
-		session.run();
+		const { session, request, calls } = setup();
+		session.run(request);
 		session.endInput();
 		expect(calls.closeInput).toBe(1);
 	});
 
 	it('finishes with the exit code and duration', async () => {
-		const { session, end } = setup();
-		session.run();
+		const { session, request, end } = setup();
+		session.run(request);
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 12 });
 		expect(session.state).toEqual({
 			kind: 'finished',
@@ -172,22 +172,22 @@ describe('BlockSession', () => {
 	});
 
 	it('marks a nonzero exit as failed', async () => {
-		const { session, end } = setup();
-		session.run();
+		const { session, request, end } = setup();
+		session.run(request);
 		await end({ kind: 'exited', exitCode: 2, signal: null, durationMs: 5 });
 		expect(session.state).toEqual({ kind: 'failed', exitCode: 2, signal: null, durationMs: 5 });
 	});
 
 	it('marks a program killed by a signal as failed', async () => {
-		const { session, end } = setup();
-		session.run();
+		const { session, request, end } = setup();
+		session.run(request);
 		await end({ kind: 'exited', exitCode: null, signal: 'SIGSEGV', durationMs: 5 });
 		expect(session.state).toMatchObject({ kind: 'failed', signal: 'SIGSEGV' });
 	});
 
 	it('stops a running program and reports it as stopped', async () => {
-		const { session, calls } = setup();
-		session.run();
+		const { session, request, calls } = setup();
+		session.run(request);
 		await session.stop();
 		await session.settled();
 		expect(calls.stop).toBe(1);
@@ -202,8 +202,8 @@ describe('BlockSession', () => {
 	});
 
 	it('reports a command that could not start', async () => {
-		const { session, end } = setup();
-		session.run();
+		const { session, request, end } = setup();
+		session.run(request);
 		await end({
 			kind: 'failed-to-start',
 			reason: 'command-not-found',
@@ -219,24 +219,24 @@ describe('BlockSession', () => {
 	});
 
 	it('ignores a second run while one is running', () => {
-		const { session, calls } = setup();
-		session.run();
-		session.run();
+		const { session, request, calls } = setup();
+		session.run(request);
+		session.run(request);
 		expect(calls.starts).toBe(1);
 	});
 
 	it('clears old output when it runs again', async () => {
-		const { session, print, end } = setup();
-		session.run();
+		const { session, request, print, end } = setup();
+		session.run(request);
 		print('old\n');
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
-		session.run();
+		session.run(request);
 		expect(session.log.lines()).toEqual([]);
 	});
 
 	it('clears output and returns to idle', async () => {
-		const { session, print, end } = setup();
-		session.run();
+		const { session, request, print, end } = setup();
+		session.run(request);
 		print('x\n');
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
 		session.clear();
@@ -245,23 +245,23 @@ describe('BlockSession', () => {
 	});
 
 	it('does not clear while running', () => {
-		const { session, print } = setup();
-		session.run();
+		const { session, request, print } = setup();
+		session.run(request);
 		print('x\n');
 		session.clear();
 		expect(session.log.lines()).toHaveLength(1);
 	});
 
 	it('stops the program when disposed', () => {
-		const { session, calls } = setup();
-		session.run();
+		const { session, request, calls } = setup();
+		session.run(request);
 		session.dispose();
 		expect(calls.stop).toBe(1);
 	});
 
 	it('reports each state change in order', async () => {
-		const { session, states, end } = setup();
-		session.run();
+		const { session, request, states, end } = setup();
+		session.run(request);
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
 		expect(states).toEqual(['running', 'finished']);
 	});
@@ -276,5 +276,21 @@ describe('BlockSession', () => {
 			durationMs: 3,
 		});
 		expect(session.log.lines()).toEqual([{ stream: 'stdout', text: 'old' }]);
+	});
+
+	it.each([
+		['a failed run', 2, { kind: 'failed', exitCode: 2, signal: null, durationMs: 3 }],
+		['a stopped run', null, { kind: 'stopped', durationMs: 3 }],
+	])('restores %s with its kind', (_name, exitCode, expected) => {
+		const { session } = setup();
+		session.restore({ lines: [], exitCode, durationMs: 3 });
+		expect(session.state).toEqual(expected);
+	});
+
+	it('does not restore over a running program', () => {
+		const { session, request } = setup();
+		session.run(request);
+		session.restore({ lines: [], exitCode: 0, durationMs: 3 });
+		expect(session.state.kind).toBe('running');
 	});
 });
