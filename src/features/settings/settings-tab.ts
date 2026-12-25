@@ -1,0 +1,135 @@
+import { existsSync, statSync } from 'node:fs';
+import {
+	type App,
+	Notice,
+	type Plugin,
+	PluginSettingTab,
+	type SettingDefinitionItem,
+} from 'obsidian';
+import { findOnPath, splitCommand, validateEntry, type LanguageEntry } from '../language-map';
+import { readSettingValue, writeSettingValue } from './setting-keys';
+import type { TinkerSettings } from './tinker-settings';
+
+export interface SettingsTabHost extends Plugin {
+	settings: TinkerSettings;
+	saveSettings(): Promise<void>;
+}
+
+function checkProgram(command: string): string {
+	let program = '';
+	try {
+		program = splitCommand(command)[0] ?? '';
+	} catch {
+		return 'The command has an unclosed quote.';
+	}
+	if (program === '') return 'The command is empty.';
+	const found = findOnPath(program, {
+		pathVariable: process.env['PATH'] ?? '',
+		pathExtensions: process.env['PATHEXT'],
+		platform: process.platform,
+		isFile: (path) => existsSync(path) && statSync(path).isFile(),
+	});
+	return found ? `Found ${found}` : `"${program}" was not found on your PATH.`;
+}
+
+/** The language map: one page per language. Adding a language is adding a page. */
+export class TinkerSettingTab extends PluginSettingTab {
+	constructor(
+		app: App,
+		private readonly host: SettingsTabHost,
+	) {
+		super(app, host);
+	}
+
+	override getControlValue(key: string): unknown {
+		return readSettingValue(this.host.settings, key);
+	}
+
+	override async setControlValue(key: string, value: unknown): Promise<void> {
+		writeSettingValue(this.host.settings, key, value);
+		await this.host.saveSettings();
+	}
+
+	override getSettingDefinitions(): SettingDefinitionItem[] {
+		const { languages } = this.host.settings;
+		return [
+			{
+				type: 'list',
+				heading: 'Languages',
+				emptyState: 'No languages yet. Add one with the plus button.',
+				addItem: {
+					name: 'Add language',
+					action: () => {
+						languages.push({ key: '', command: '', extension: '' });
+						void this.host.saveSettings();
+						this.update();
+					},
+				},
+				onDelete: (index) => {
+					languages.splice(index, 1);
+					void this.host.saveSettings();
+					this.update();
+				},
+				items: languages.map((entry, position) =>
+					this.languagePage(entry, position, languages),
+				),
+			},
+			{
+				type: 'group',
+				heading: 'Output',
+				items: [
+					{
+						name: 'Lines kept per block',
+						desc: 'Older lines are dropped while a program runs.',
+						control: {
+							type: 'number',
+							key: 'maxOutputLines',
+							min: 1,
+							defaultValue: 5000,
+						},
+					},
+					{
+						name: 'Terminal height in lines',
+						control: { type: 'number', key: 'terminalLines', min: 1, defaultValue: 16 },
+					},
+				],
+			},
+		];
+	}
+
+	private languagePage(entry: LanguageEntry, position: number, languages: LanguageEntry[]) {
+		const others = languages.filter((_, other) => other !== position).map((item) => item.key);
+		const validate = () => validateEntry(entry, others).join(' ');
+		const field = (name: string, desc: string, key: string) => ({
+			name,
+			desc,
+			control: { type: 'text' as const, key: `languages.${position}.${key}`, validate },
+		});
+		return {
+			type: 'page' as const,
+			id: `language-${position}`,
+			name: entry.key === '' ? 'New language' : entry.key,
+			desc: 'Press to edit.',
+			displayValue: () => entry.command,
+			items: [
+				field('Name', 'The word after the three backticks, like java.', 'key'),
+				field(
+					'Run command',
+					'For example: java {file}. {file} is the file Tinker writes.',
+					'command',
+				),
+				field('File extension', 'Without a dot, like java.', 'extension'),
+				field(
+					'Language server command',
+					'Optional. Used for completion and errors.',
+					'serverCommand',
+				),
+				{
+					name: 'Check command',
+					desc: 'Looks for the program on your PATH without running it.',
+					action: () => new Notice(checkProgram(entry.command)),
+				},
+			],
+		};
+	}
+}
