@@ -28,6 +28,8 @@ interface Slot {
 	/** Changes when the note is renamed. */
 	path: string;
 	index: number;
+	/** The path the bars of this block were created with. A rename does not move them. */
+	barPath: string;
 	/** The code of the run in progress. */
 	runCode?: string;
 	/** True while a stop for a closed note is under way, so it is asked for only once. */
@@ -58,7 +60,7 @@ export class SessionRegistry {
 				durationMs: saved.entry.durationMs,
 			});
 		}
-		this.slots.set(keyOf(path, index), { session, path, index });
+		this.slots.set(keyOf(path, index), { session, path, barPath: path, index });
 		return session;
 	}
 
@@ -126,14 +128,16 @@ export class SessionRegistry {
 	 */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
 		for (const slot of [...this.slots.values()]) {
-			if (openPaths.has(slot.path) || slot.releasing) continue;
+			if (openPaths.has(slot.path) || slot.releasing || this.isShown(slot)) continue;
 			const forget = () => {
 				const { session } = slot;
-				const idle = session.state.kind !== 'running';
 				slot.releasing = false;
-				const shown = this.dependencies.isShown(slot.path, slot.index);
 				const key = keyOf(slot.path, slot.index);
-				if (this.slots.get(key) === slot && idle && !shown) {
+				if (
+					this.slots.get(key) === slot &&
+					session.state.kind !== 'running' &&
+					!this.isShown(slot)
+				) {
 					session.dispose();
 					this.slots.delete(key);
 				}
@@ -141,12 +145,17 @@ export class SessionRegistry {
 			if (slot.session.state.kind !== 'running') forget();
 			else {
 				slot.releasing = true;
-				slot.session
-					.stop()
-					.then(() => slot.session.settled())
-					.then(forget, forget);
+				// Taken before stopping, so a later run of the same block is not waited for.
+				const ended = slot.session.settled();
+				void Promise.all([slot.session.stop(), ended]).then(forget, forget);
 			}
 		}
+	}
+
+	/** A bar shows this block, under the name it was created with or the current one. */
+	private isShown(slot: Slot): boolean {
+		const { isShown } = this.dependencies;
+		return isShown(slot.path, slot.index) || isShown(slot.barPath, slot.index);
 	}
 
 	/** Saves what running programs printed so far, as stopped runs, for an unload that cannot wait. */

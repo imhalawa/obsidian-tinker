@@ -405,4 +405,33 @@ describe('SessionRegistry', () => {
 		await session.settled();
 		await vi.waitFor(() => expect(registry.sessionFor('b.md', 0, 'x')).not.toBe(session));
 	});
+
+	it('does not stop a running program that a bar still shows', () => {
+		const { registry, stops, shown } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		shown.add('a.md#0');
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(0);
+	});
+
+	it('keeps a renamed session that a bar shows under the old name', async () => {
+		const { registry, shown } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		shown.add('a.md#0');
+		registry.rename('a.md', 'b.md');
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('b.md', 0, 'x')).toBe(session);
+	});
+
+	it('stops a later run of the same block after an earlier stop settled', async () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stopClosedNotes(new Set());
+		await session.settled();
+		await vi.waitFor(() => expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session));
+		registry.run('a.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(2);
+	});
 });
