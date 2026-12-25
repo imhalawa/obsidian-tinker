@@ -1,0 +1,70 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: ['**']
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                node-version: [22.x, 24.x]
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: ${{ matrix.node-version }}
+                  cache: 'npm'
+            - run: npm ci
+            - run: npm run build
+            - run: npm run lint
+            - run: npm run format:check
+            - run: npm run test:coverage
+
+    e2e:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  cache: 'npm'
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: '25'
+            - uses: actions/setup-go@v5
+              with:
+                  go-version: stable
+            - name: Get the week number
+              id: week
+              run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+            - name: Restore the Obsidian download
+              uses: actions/cache@v4
+              with:
+                  path: .e2e-cache
+                  key: obsidian-${{ steps.week.outputs.week }}
+            - run: sudo apt-get update && sudo apt-get install -y squashfs-tools xvfb xdotool
+            - run: npm ci
+            - run: npm run test:e2e
+
+    commits:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  cache: 'npm'
+            - run: npm ci
+            - run: npx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}

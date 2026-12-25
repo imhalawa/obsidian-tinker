@@ -1,0 +1,28 @@
+{
+	"compilerOptions": {
+		"inlineSourceMap": true,
+		"inlineSources": true,
+		"module": "ESNext",
+		"target": "ES2022",
+		"strict": true,
+		"noImplicitReturns": true,
+		"noFallthroughCasesInSwitch": true,
+		"noUncheckedIndexedAccess": true,
+		"moduleResolution": "bundler",
+		"isolatedModules": true,
+		"skipLibCheck": true,
+		"forceConsistentCasingInFileNames": true,
+		"allowSyntheticDefaultImports": true,
+		"types": ["node"],
+		"lib": ["ES2022", "DOM", "DOM.Iterable"]
+	},
+	"include": [
+		"src/**/*.ts",
+		"lint/**/*.ts",
+		"scripts/**/*.ts",
+		"tests/**/*.ts",
+		"vitest.config.ts",
+		"vitest.e2e.config.ts",
+		"e2e/**/*.ts"
+	]
+}
