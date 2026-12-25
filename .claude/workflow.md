@@ -41,3 +41,7 @@ Epics and stories live in Jira (project TNKR), not in the repo. Move a story to 
 - While working, run the narrowest check: one test file.
 - Before committing, run the full check and the build once.
 - Send long output to a file and read its end.
+
+## Models
+
+Hard rule: Opus is for thinking (design, planning, hard problems). Sonnet is the workhorse: code, tests, Jira edits and routine fixes. Never use Opus for routine work. Pass `model: "sonnet"` to every subagent that does implementation.
