@@ -27,6 +27,8 @@ interface Slot {
 	session: BlockSession;
 	path: string;
 	index: number;
+	/** The code of the run in progress. */
+	runCode?: string;
 }
 
 /** One session per block of a note, created when first seen and kept until the note goes away. */
@@ -73,6 +75,8 @@ export class SessionRegistry {
 			workingDirectory: this.dependencies.workingDirectory(),
 			tempRoot: this.dependencies.tempRoot,
 		});
+		const slot = this.slots.get(keyOf(path, index));
+		if (slot) slot.runCode = code;
 		void session.settled().then(() => this.saveResult(session, code));
 		return { kind: 'started' };
 	}
@@ -87,22 +91,7 @@ export class SessionRegistry {
 
 	/** Handles a renamed note or folder. */
 	rename(oldPath: string, newPath: string): void {
-		// A note that this rename overwrites loses its programs. Only notes that really have a
-		// counterpart at the old path are replaced, so a folder rename followed by renames of the
-		// notes inside it cannot remove what it just moved.
-		const replaced = new Set<string>();
-		for (const path of [
-			...[...this.slots.values()].map((slot) => slot.path),
-			...this.dependencies.store.notePathsInside(oldPath),
-		]) {
-			if (isInside(path, oldPath)) replaced.add(newPath + path.slice(oldPath.length));
-		}
-		for (const [key, slot] of [...this.slots]) {
-			if (isInside(slot.path, oldPath) || !replaced.has(slot.path)) continue;
-			slot.session.dispose();
-			this.slots.delete(key);
-		}
-		for (const path of replaced) this.dependencies.store.removeNote(path);
+		// Obsidian refuses to rename onto an existing note, so nothing at the new path needs to go.
 		this.dependencies.store.rename(oldPath, newPath);
 		for (const [key, slot] of [...this.slots]) {
 			if (!isInside(slot.path, oldPath)) continue;
@@ -149,6 +138,21 @@ export class SessionRegistry {
 					.then(() => slot.session.settled())
 					.then(forget, forget);
 			}
+		}
+	}
+
+	/** Saves what running programs printed so far, as stopped runs, for an unload that cannot wait. */
+	snapshotRunning(): void {
+		for (const slot of this.slots.values()) {
+			const code = slot.runCode;
+			if (slot.session.state.kind === 'running' && code !== undefined)
+				this.dependencies.store.save(slot.path, slot.index, {
+					codeHash: hashCode(code),
+					exitCode: null,
+					durationMs: 0,
+					savedAt: this.dependencies.now(),
+					lines: slot.session.log.lines(),
+				});
 		}
 	}
 

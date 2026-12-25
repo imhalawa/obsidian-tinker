@@ -23,7 +23,7 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
-	private readonly directory = new BarDirectory();
+	private readonly directory = new BarDirectory(() => this.releaseClosedNotes());
 	private readonly editorExtensions: Extension[] = [];
 	private bars: BarDependencies | null = null;
 	private unloaded = false;
@@ -54,7 +54,10 @@ export default class TinkerPlugin extends Plugin {
 			tempRoot: join(tmpdir(), 'tinker'),
 			workingDirectory: () => vaultFolder(this.app),
 			store: this.store,
-			persist: () => void this.saveAll().catch(() => this.warnNotSaved()),
+			// After unload the new instance owns the data file; a late write would overwrite it.
+			persist: () => {
+				if (!this.unloaded) void this.saveAll().catch(() => this.warnNotSaved());
+			},
 			isShown: (path, index) => this.directory.has(path, index),
 			now: () => Date.now(),
 			scheduler: windowScheduler,
@@ -89,16 +92,7 @@ export default class TinkerPlugin extends Plugin {
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
-		this.registerEvent(
-			this.app.workspace.on('layout-change', () => {
-				const open = new Set<string>();
-				this.app.workspace.iterateAllLeaves((leaf) => {
-					if (leaf.view instanceof MarkdownView && leaf.view.file)
-						open.add(leaf.view.file.path);
-				});
-				registry.stopClosedNotes(open);
-			}),
-		);
+		this.registerEvent(this.app.workspace.on('layout-change', () => this.releaseClosedNotes()));
 		this.registerEvent(
 			this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) =>
 				registry.rename(oldPath, file.path),
@@ -110,8 +104,21 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// Save what running programs printed so far before anything is stopped, because the
+		// plugin may be loaded again at once and cannot wait for the stopped runs.
+		this.registry?.snapshotRunning();
+		void this.saveAll().catch(() => undefined);
 		this.unloaded = true;
 		void this.registry?.disposeAll();
+	}
+
+	/** Stops the programs of notes that are no longer open and lets go of sessions nobody shows. */
+	private releaseClosedNotes(): void {
+		const open = new Set<string>();
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (leaf.view instanceof MarkdownView && leaf.view.file) open.add(leaf.view.file.path);
+		});
+		this.registry?.stopClosedNotes(open);
 	}
 
 	/** Saves the settings. Redraws the bars only when the set of languages changed. */

@@ -52,4 +52,23 @@ describe('BarDirectory', () => {
 		first();
 		expect(directory.focusOutput('a.md', 0)).toBe(true);
 	});
+
+	it('tells when the last bar of a block goes away', () => {
+		let empty = 0;
+		const directory = new BarDirectory(() => void empty++);
+		const first = directory.add('a.md', 0, { focusOutput: () => true });
+		const second = directory.add('a.md', 0, { focusOutput: () => true });
+		first();
+		expect(empty).toBe(0);
+		second();
+		expect(empty).toBe(1);
+	});
+
+	it('knows whether a block has a bar', () => {
+		const directory = new BarDirectory();
+		const remove = directory.add('a.md', 0, { focusOutput: () => true });
+		expect(directory.has('a.md', 0)).toBe(true);
+		remove();
+		expect(directory.has('a.md', 0)).toBe(false);
+	});
 });

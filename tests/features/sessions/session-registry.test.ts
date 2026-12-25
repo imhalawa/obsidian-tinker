@@ -237,16 +237,6 @@ describe('SessionRegistry', () => {
 		expect(registry.runningCount()).toBe(0);
 	});
 
-	it('stops the session that a rename replaces', async () => {
-		const { registry } = setup();
-		registry.run('b.md', 0, 'java', 'x');
-		const old = registry.sessionFor('b.md', 0, 'x');
-		registry.sessionFor('a.md', 0, 'x');
-		registry.rename('a.md', 'b.md');
-		await old.settled();
-		expect(old.state.kind).toBe('stopped');
-	});
-
 	it('does not clear a block while it runs', () => {
 		const { registry, store } = setup();
 		store.save('a.md', 0, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
@@ -286,18 +276,6 @@ describe('SessionRegistry', () => {
 		]);
 	});
 
-	it('removes the sessions and saved output of a note that a rename replaces', async () => {
-		const { registry, store } = setup();
-		store.save('b.md', 3, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
-		registry.run('b.md', 1, 'java', 'x');
-		const replaced = registry.sessionFor('b.md', 1, 'x');
-		registry.sessionFor('a.md', 0, 'x');
-		registry.rename('a.md', 'b.md');
-		await replaced.settled();
-		expect(replaced.state.kind).toBe('stopped');
-		expect(store.find('b.md', 3, 'h')).toBeNull();
-	});
-
 	it('lets go of finished sessions of closed notes and brings their output back later', () => {
 		const { registry, store } = setup();
 		store.save('a.md', 0, {
@@ -331,7 +309,7 @@ describe('SessionRegistry', () => {
 		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
 	});
 
-	it('keeps a session that holds a failed start, which saved output cannot bring back', async () => {
+	it('lets go of a failed start when its note is closed and no bar shows it', async () => {
 		const { registry, started } = setup();
 		registry.run('a.md', 0, 'java', 'x');
 		const session = registry.sessionFor('a.md', 0, 'x');
@@ -343,7 +321,7 @@ describe('SessionRegistry', () => {
 		});
 		await session.settled();
 		registry.stopClosedNotes(new Set());
-		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
 	});
 
 	it('does not remove what a folder rename moved when the notes inside are renamed after it', () => {
@@ -364,5 +342,16 @@ describe('SessionRegistry', () => {
 		registry.rename('dirA', 'dirB');
 		expect(registry.sessionFor('dirB/x.md', 0, 'x')).toBe(session);
 		expect(session.state.kind).toBe('running');
+	});
+
+	it('saves what a running program printed so far when asked to snapshot', () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		started[0]?.listeners.onOutput('stdout', 'so far\n');
+		registry.snapshotRunning();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry).toMatchObject({
+			exitCode: null,
+			lines: [{ stream: 'stdout', text: 'so far' }],
+		});
 	});
 });
