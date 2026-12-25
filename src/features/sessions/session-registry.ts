@@ -29,6 +29,8 @@ interface Slot {
 	index: number;
 	/** The code of the run in progress. */
 	runCode?: string;
+	/** True while a stop for a closed note is under way, so it is asked for only once. */
+	releasing?: boolean;
 }
 
 /** One session per block of a note, created when first seen and kept until the note goes away. */
@@ -97,7 +99,10 @@ export class SessionRegistry {
 			if (!isInside(slot.path, oldPath)) continue;
 			this.slots.delete(key);
 			const path = newPath + slot.path.slice(oldPath.length);
-			this.slots.set(keyOf(path, slot.index), { ...slot, path });
+			const target = keyOf(path, slot.index);
+			const displaced = this.slots.get(target);
+			if (displaced && displaced !== slot) displaced.session.dispose();
+			this.slots.set(target, { ...slot, path });
 		}
 		this.dependencies.persist();
 	}
@@ -120,11 +125,12 @@ export class SessionRegistry {
 	 */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
 		for (const [key, slot] of [...this.slots]) {
-			if (openPaths.has(slot.path)) continue;
+			if (openPaths.has(slot.path) || slot.releasing) continue;
 			const forget = () => {
 				const { session } = slot;
 				const idle = session.state.kind !== 'running';
 				const shown = this.dependencies.isShown(slot.path, slot.index);
+				slot.releasing = false;
 				if (this.slots.get(key) === slot && idle && !shown) {
 					session.dispose();
 					this.slots.delete(key);
@@ -132,6 +138,7 @@ export class SessionRegistry {
 			};
 			if (slot.session.state.kind !== 'running') forget();
 			else {
+				slot.releasing = true;
 				slot.session
 					.stop()
 					.then(() => slot.session.settled())
@@ -144,11 +151,12 @@ export class SessionRegistry {
 	snapshotRunning(): void {
 		for (const slot of this.slots.values()) {
 			const code = slot.runCode;
-			if (slot.session.state.kind === 'running' && code !== undefined)
+			const { state } = slot.session;
+			if (state.kind === 'running' && code !== undefined)
 				this.dependencies.store.save(slot.path, slot.index, {
 					codeHash: hashCode(code),
 					exitCode: null,
-					durationMs: 0,
+					durationMs: this.dependencies.scheduler.now() - state.startedAt,
 					savedAt: this.dependencies.now(),
 					lines: slot.session.log.lines(),
 				});

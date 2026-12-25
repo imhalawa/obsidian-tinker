@@ -27,6 +27,8 @@ export default class TinkerPlugin extends Plugin {
 	private readonly editorExtensions: Extension[] = [];
 	private bars: BarDependencies | null = null;
 	private unloaded = false;
+	/** True when saved data could not be read. It is then never overwritten on its own. */
+	private dataUnreadable = false;
 	private languageSignature = '';
 	private readonly askOnce = createAskOnce(
 		() => this.settings.noticeAccepted,
@@ -40,6 +42,7 @@ export default class TinkerPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		const raw: unknown = await this.loadData().catch(() => {
+			this.dataUnreadable = true;
 			new Notice('Tinker could not read its saved data. Starting with the defaults.');
 			return null;
 		});
@@ -56,7 +59,8 @@ export default class TinkerPlugin extends Plugin {
 			store: this.store,
 			// After unload the new instance owns the data file; a late write would overwrite it.
 			persist: () => {
-				if (!this.unloaded) void this.saveAll().catch(() => this.warnNotSaved());
+				if (!this.unloaded && !this.dataUnreadable)
+					void this.saveAll().catch(() => this.warnNotSaved());
 			},
 			isShown: (path, index) => this.directory.has(path, index),
 			now: () => Date.now(),
@@ -107,7 +111,7 @@ export default class TinkerPlugin extends Plugin {
 		// Save what running programs printed so far before anything is stopped, because the
 		// plugin may be loaded again at once and cannot wait for the stopped runs.
 		this.registry?.snapshotRunning();
-		void this.saveAll().catch(() => undefined);
+		if (!this.dataUnreadable) void this.saveAll().catch(() => undefined);
 		this.unloaded = true;
 		void this.registry?.disposeAll();
 	}
@@ -123,6 +127,8 @@ export default class TinkerPlugin extends Plugin {
 
 	/** Saves the settings. Redraws the bars only when the set of languages changed. */
 	async saveSettings(): Promise<void> {
+		// A change made by the user on purpose replaces data that could not be read.
+		this.dataUnreadable = false;
 		await this.saveAll();
 		const { bars } = this;
 		const signature = this.signature();

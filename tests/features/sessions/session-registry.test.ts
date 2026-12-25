@@ -14,6 +14,8 @@ function setup() {
 		finish: (result: RunResult) => void;
 	}[] = [];
 	let persisted = 0;
+	const clock = { now: 0 };
+	let stops = 0;
 	const shown = new Set<string>();
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
@@ -23,7 +25,7 @@ function setup() {
 		persist: () => void persisted++,
 		isShown: (path, index) => shown.has(`${path}#${index}`),
 		now: () => 1000,
-		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+		scheduler: { now: () => clock.now, setTimer: () => 1, clearTimer: () => undefined },
 		start: (request, listeners) => {
 			let finish: (result: RunResult) => void = () => undefined;
 			const result = new Promise<RunResult>((resolve) => (finish = resolve));
@@ -34,6 +36,7 @@ function setup() {
 				writeInput: () => undefined,
 				closeInput: () => undefined,
 				stop: () => {
+					stops++;
 					finish({ kind: 'stopped', durationMs: 0 });
 					return Promise.resolve();
 				},
@@ -41,7 +44,16 @@ function setup() {
 			return handle;
 		},
 	});
-	return { registry, store, started, settings, shown, persisted: () => persisted };
+	return {
+		registry,
+		store,
+		started,
+		settings,
+		shown,
+		clock,
+		stops: () => stops,
+		persisted: () => persisted,
+	};
 }
 
 describe('SessionRegistry', () => {
@@ -353,5 +365,34 @@ describe('SessionRegistry', () => {
 			exitCode: null,
 			lines: [{ stream: 'stdout', text: 'so far' }],
 		});
+	});
+
+	it('saves how long a program ran when the plugin unloads', () => {
+		const { registry, store, clock } = setup();
+		clock.now = 5000;
+		registry.run('a.md', 0, 'java', 'code');
+		clock.now = 12_500;
+		registry.snapshotRunning();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry.durationMs).toBe(7500);
+	});
+
+	it('stops the program of a closed note once, however often the notes are checked', () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set());
+		registry.stopClosedNotes(new Set());
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(1);
+	});
+
+	it('stops a session that a move replaces', async () => {
+		const { registry } = setup();
+		registry.run('b.md', 0, 'java', 'x');
+		const displaced = registry.sessionFor('b.md', 0, 'x');
+		const moving = registry.sessionFor('a.md', 0, 'x');
+		registry.rename('a.md', 'b.md');
+		await displaced.settled();
+		expect(displaced.state.kind).toBe('stopped');
+		expect(registry.sessionFor('b.md', 0, 'x')).toBe(moving);
 	});
 });
