@@ -126,6 +126,19 @@ describe('startRun', () => {
 		});
 	});
 
+	it('reports a command that cannot be run, with the reason', async () => {
+		const { run } = begin('x', { key: 'x', command: `"${tempRoot}" {file}`, extension: 'x' });
+		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+	});
+
+	it('accepts input, end of input and stop on a run that never started', async () => {
+		const { run } = begin('x', { key: 'x', command: '  ', extension: 'x' });
+		await run.result;
+		run.writeInput('a');
+		run.closeInput();
+		await expect(run.stop()).resolves.toBeUndefined();
+	});
+
 	it('stops an endless loop', async () => {
 		const { run } = begin('while (true) {}');
 		await new Promise((resolve) => setTimeout(resolve, 300));
