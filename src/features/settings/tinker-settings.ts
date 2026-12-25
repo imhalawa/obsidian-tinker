@@ -44,6 +44,17 @@ function wholeNumber(value: unknown, minimum: number, fallback: number): number 
 		: fallback;
 }
 
+/** A language needs a name, and the first language with a name wins when two share it. */
+function isUsableName(
+	entry: LanguageEntry,
+	position: number,
+	all: readonly LanguageEntry[],
+): boolean {
+	if (entry.key === '') return false;
+	const name = entry.key.toLowerCase();
+	return all.findIndex((other) => other.key.toLowerCase() === name) === position;
+}
+
 /** Turns whatever was saved into valid settings. Unknown data never throws. */
 export function parseSettings(data: unknown, platform: NodeJS.Platform): TinkerSettings {
 	const saved = isRecord(data) ? data : {};
@@ -51,6 +62,7 @@ export function parseSettings(data: unknown, platform: NodeJS.Platform): TinkerS
 		? saved['languages']
 				.map(parseLanguage)
 				.filter((entry): entry is LanguageEntry => entry !== null)
+				.filter((entry, position, all) => isUsableName(entry, position, all))
 		: defaultLanguages(platform);
 	return {
 		languages,
