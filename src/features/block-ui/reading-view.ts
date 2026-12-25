@@ -35,8 +35,10 @@ export function createReadingViewProcessor(
 					// The newest section text. Nothing when this block is gone or changed its language,
 					// so the old code never runs; Obsidian draws the section again soon.
 					getCode: () => {
-						const current = context.getSectionInfo(element) ?? section;
-						return codeInSection(current, block.position, block.language);
+						const current = context.getSectionInfo(element);
+						return current
+							? codeInSection(current, block.position, block.language)
+							: undefined;
 					},
 				},
 				element.ownerDocument,

@@ -71,6 +71,13 @@ describe('codeInSection', () => {
 		expect(codeInSection({ ...text, lineEnd: 2 }, 0, 'python')).toBe('new');
 	});
 
+	it('keeps section text that ends with two CRLFs or a blank line whole', () => {
+		const crlf = { text: '```python\r\nnew\r\n```\r\n\r\n', lineStart: 0, lineEnd: 2 };
+		expect(codeInSection(crlf, 0, 'python')).toBe('new');
+		const blank = { text: '```python\nnew\n```\n  \n', lineStart: 0, lineEnd: 2 };
+		expect(codeInSection(blank, 0, 'python')).toBe('new');
+	});
+
 	it('matches the language of a fence without regard to case', () => {
 		expect(codeInSection(part('```Python\nnew\n```'), 0, 'Python')).toBe('new');
 	});

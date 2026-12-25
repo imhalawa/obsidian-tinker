@@ -26,8 +26,7 @@ const normalized = (text: string) =>
  * it can hold the whole note, so it is cut down to the lines the section covers when it is longer.
  */
 export function sectionLines(section: Section): string {
-	let text = section.text;
-	while (text.endsWith('\n')) text = text.slice(0, -1);
+	const text = section.text.trimEnd();
 	const lines = text.split('\n');
 	const span = section.lineEnd - section.lineStart + 1;
 	return lines.length > span
