@@ -1,0 +1,31 @@
+// The only file in src that may contain a regular expression.
+// Every pattern has a name that says what it matches. Prefer plain string code when it is as clear.
+
+const escapeCharacter = String.fromCharCode(27);
+
+/** Color and cursor codes a program prints, including one cut off at the end of a chunk. */
+export const terminalEscapeCode = new RegExp(
+	`${escapeCharacter}(?:\\[[0-?]*[ -/]*[@-~]|[@-Z\\\\-_]|\\[[0-?]*[ -/]*$|\\[?$)`,
+	'g',
+);
+
+/** The opening line of a fenced block: indent or quote markers, three or more fence characters, the rest. */
+export const openingFenceLine = /^((?:[ \t]|>[ \t]?)*)(`{3,}|~{3,})([^\r]*)$/;
+
+/** Block quote markers at the start of a line. */
+export const leadingQuoteMarkers = /^(>\s?)+/;
+
+/** One run of white space characters. */
+export const whitespaceRun = /\s+/;
+
+/** A single white space character. */
+export const whitespaceCharacter = /\s/;
+
+/** A language name that would break a fence: white space or a fence character. */
+export const fenceBreakingCharacter = /[\s`~]/;
+
+/** A settings key such as `languages.0.command`. */
+export const languageSettingKey = /^languages\.(\d+)\.(\w+)$/;
+
+/** A file extension without the dot, such as `java` or `c++`. */
+export const fileExtension = /^[A-Za-z0-9_+-]+$/;
