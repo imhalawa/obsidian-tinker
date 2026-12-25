@@ -19,5 +19,6 @@ export function findLanguage(
 	fenceWord: string,
 ): LanguageEntry | undefined {
 	const word = fenceWord.toLowerCase();
+	if (word === '') return undefined;
 	return languages.find((entry) => entry.key.toLowerCase() === word);
 }

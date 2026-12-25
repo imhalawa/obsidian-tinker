@@ -2,7 +2,7 @@
 	"id": "tinker",
 	"name": "Tinker",
 	"version": "0.1.0",
-	"minAppVersion": "1.13.0",
+	"minAppVersion": "1.13.1",
 	"description": "Run code blocks in your notes, with a terminal under each block.",
 	"author": "imhalawa",
 	"authorUrl": "https://github.com/imhalawa",
