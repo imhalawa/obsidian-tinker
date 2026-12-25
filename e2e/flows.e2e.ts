@@ -10,7 +10,7 @@ beforeAll(async () => {
 	await page.addNodeLanguage();
 });
 afterAll(async () => {
-	await app.stop();
+	await app?.stop();
 });
 
 const fence = (language: string, code: string) => '```' + language + '\n' + code + '\n```\n';
@@ -97,7 +97,12 @@ describe('flows in the editing view', () => {
 		await page.waitForBars(1);
 		await page.press('Run');
 		await page.waitForOutput('remember me');
+		await page.waitForStatus('Finished, exit 0');
 		await page.closeNotes();
+		// Turning the plugin off and on drops every session, so the output can only come from the
+		// saved data.
+		await app.disablePlugin();
+		await app.enablePlugin();
 		await page.openNote('again.md', '');
 		await page.waitForBars(1);
 		expect(await page.output()).toContain('remember me');
@@ -132,11 +137,21 @@ describe('flows in the editing view', () => {
 	});
 
 	it('survives turning the plugin off and on with a note open', async () => {
-		await page.openNote('toggle.md', fence('node', 'setInterval(() => {}, 1000)'));
+		await page.openNote(
+			'toggle.md',
+			fence('node', 'console.log(process.pid); setInterval(() => {}, 1000)'),
+		);
 		await page.waitForBars(1);
 		await page.press('Run');
 		await page.waitForStatus('Running');
+		await waitFor('the process id', async () =>
+			/^\d+$/.test((await page.output()).trim()) ? true : null,
+		);
+		const pid = Number((await page.output()).trim());
 		await app.disablePlugin();
+		await waitFor('the program to end', async () =>
+			(await page.processAlive(pid)) ? null : true,
+		);
 		await app.enablePlugin();
 		await page.waitForBars(1);
 		expect(await page.status()).not.toContain('Running');

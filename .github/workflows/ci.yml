@@ -79,6 +79,8 @@ jobs:
             - run: npm run test:e2e
             - name: Keep the screenshots
               if: always()
+              # The account's artifact storage can be full; that must not fail a green run.
+              continue-on-error: true
               uses: actions/upload-artifact@v6
               with:
                   name: screenshots
