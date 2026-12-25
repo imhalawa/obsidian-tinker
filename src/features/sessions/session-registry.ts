@@ -117,6 +117,14 @@ export class SessionRegistry {
 		}
 	}
 
+	/** Stops one block if it has a session. Never creates one. */
+	stop(path: string, index: number): void {
+		this.slots
+			.get(keyOf(path, index))
+			?.session.stop()
+			.catch(() => undefined);
+	}
+
 	/** Stops every running program but keeps the sessions and their output. */
 	stopAll(): void {
 		for (const slot of this.slots.values()) {
