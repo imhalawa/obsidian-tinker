@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout } from 'node:timers';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { isFileExtension } from '../../text';
@@ -22,17 +23,14 @@ function failedToStart(
 export function startRun(request: RunRequest, listeners: RunListeners): RunHandle {
 	let workDirectory = '';
 	const removeWorkDirectory = () => {
-		try {
-			if (workDirectory !== '')
-				rmSync(workDirectory, {
-					recursive: true,
-					force: true,
-					maxRetries: 5,
-					retryDelay: 100,
-				});
-		} catch {
-			// A file may still be open on Windows. The operating system cleans the temp folder.
-		}
+		if (workDirectory === '') return;
+		// Not awaited, so a locked file on Windows never blocks the window. Retries wait for the handle.
+		void rm(workDirectory, {
+			recursive: true,
+			force: true,
+			maxRetries: 5,
+			retryDelay: 100,
+		}).catch(() => undefined);
 	};
 	const programName = request.entry.command;
 	const filePath = (): string => join(workDirectory, `block.${request.entry.extension}`);
@@ -41,7 +39,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 			workDirectory,
 			failedToStart(
 				'invalid-command',
-				`The file extension "${request.entry.extension}" is not valid. Use letters and digits only.`,
+				`The file extension "${request.entry.extension}" is not valid`,
 				programName,
 			),
 		);

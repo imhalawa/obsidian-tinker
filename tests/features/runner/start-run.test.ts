@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { LanguageEntry } from '../../../src/features/language-map';
 import { isAlive } from '../../support/is-alive';
 import { startRun, type RunResult } from '../../../src/features/runner';
@@ -230,7 +230,7 @@ describe('startRun', () => {
 		const folder = run.workDirectory;
 		expect(existsSync(folder)).toBe(true);
 		await run.result;
-		expect(existsSync(folder)).toBe(false);
+		await vi.waitFor(() => expect(existsSync(folder)).toBe(false));
 	});
 
 	it('runs in the working directory it was given', async () => {
