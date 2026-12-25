@@ -110,7 +110,7 @@ export default class TinkerPlugin extends Plugin {
 
 	onunload(): void {
 		this.unloaded = true;
-		this.registry?.disposeAll();
+		void this.registry?.disposeAll();
 	}
 
 	/** Saves the settings. Redraws the bars only when the set of languages changed. */

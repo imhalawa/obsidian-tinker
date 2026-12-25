@@ -36,12 +36,11 @@ export class SessionRegistry {
 	sessionFor(path: string, index: number, code: string): BlockSession {
 		const existing = this.slots.get(keyOf(path, index));
 		if (existing) return existing.session;
-		const settings = this.dependencies.getSettings();
 		const session = new BlockSession({
 			start: (request, listeners) => this.dependencies.start(request, listeners),
 			scheduler: this.dependencies.scheduler,
-			waitingAfterMilliseconds: settings.waitingMilliseconds,
-			maxLines: settings.maxOutputLines,
+			waitingAfterMilliseconds: () => this.dependencies.getSettings().waitingMilliseconds,
+			maxLines: () => this.dependencies.getSettings().maxOutputLines,
 		});
 		const saved = this.dependencies.store.find(path, index, hashCode(code));
 		if (saved) {
@@ -86,14 +85,19 @@ export class SessionRegistry {
 
 	/** Handles a renamed note or folder. */
 	rename(oldPath: string, newPath: string): void {
+		// Whatever was at the new path is replaced: its programs stop and its saved output goes.
+		for (const [key, slot] of [...this.slots]) {
+			if (!isInside(slot.path, newPath) || isInside(slot.path, oldPath)) continue;
+			slot.session.dispose();
+			this.slots.delete(key);
+		}
+		this.dependencies.store.removeNote(newPath);
 		this.dependencies.store.rename(oldPath, newPath);
 		for (const [key, slot] of [...this.slots]) {
 			if (!isInside(slot.path, oldPath)) continue;
 			this.slots.delete(key);
 			const path = newPath + slot.path.slice(oldPath.length);
-			const target = keyOf(path, slot.index);
-			this.slots.get(target)?.session.dispose();
-			this.slots.set(target, { ...slot, path });
+			this.slots.set(keyOf(path, slot.index), { ...slot, path });
 		}
 		this.dependencies.persist();
 	}
@@ -109,11 +113,26 @@ export class SessionRegistry {
 		this.dependencies.persist();
 	}
 
-	/** Stops programs that belong to notes that are not open in any pane any more. */
+	/**
+	 * Stops programs that belong to notes that are not open in any pane any more, and lets go of
+	 * the sessions of those notes once their output is saved. Saved output brings them back.
+	 */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
-		for (const slot of this.slots.values()) {
-			if (!openPaths.has(slot.path) && slot.session.state.kind === 'running')
-				slot.session.stop().catch(() => undefined);
+		for (const [key, slot] of [...this.slots]) {
+			if (openPaths.has(slot.path)) continue;
+			const forget = () => {
+				if (this.slots.get(key) === slot) {
+					slot.session.dispose();
+					this.slots.delete(key);
+				}
+			};
+			if (slot.session.state.kind !== 'running') forget();
+			else {
+				slot.session
+					.stop()
+					.then(() => slot.session.settled())
+					.then(forget, forget);
+			}
 		}
 	}
 
@@ -137,9 +156,14 @@ export class SessionRegistry {
 			.length;
 	}
 
-	disposeAll(): void {
-		for (const slot of this.slots.values()) slot.session.dispose();
-		this.slots.clear();
+	/** Stops everything. Slots stay until each stopped run has been saved. */
+	disposeAll(): Promise<void> {
+		const settled: Promise<void>[] = [];
+		for (const slot of this.slots.values()) {
+			if (slot.session.state.kind === 'running') settled.push(slot.session.settled());
+			slot.session.dispose();
+		}
+		return Promise.allSettled(settled).then(() => this.slots.clear());
 	}
 
 	private saveResult(session: BlockSession, code: string): void {

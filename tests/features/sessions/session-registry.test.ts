@@ -156,11 +156,11 @@ describe('SessionRegistry', () => {
 		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
 	});
 
-	it('stops every running program when disposed', () => {
+	it('stops every running program when disposed', async () => {
 		const { registry } = setup();
 		registry.run('a.md', 0, 'java', 'x');
 		registry.run('b.md', 0, 'java', 'x');
-		registry.disposeAll();
+		await registry.disposeAll();
 		expect(registry.runningCount()).toBe(0);
 	});
 
@@ -208,7 +208,7 @@ describe('SessionRegistry', () => {
 		const { registry } = setup();
 		registry.run('a.md', 0, 'java', 'x');
 		const session = registry.sessionFor('a.md', 0, 'x');
-		registry.disposeAll();
+		await registry.disposeAll();
 		await session.settled();
 		expect(session.state.kind).toBe('stopped');
 	});
@@ -272,5 +272,52 @@ describe('SessionRegistry', () => {
 		expect(session.state.kind).toBe('stopped');
 		registry.stop('b.md', 3);
 		expect(registry.runningCount()).toBe(0);
+	});
+
+	it('saves the output of a run that unloading stopped', async () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		started[0]?.listeners.onOutput('stdout', 'before unload\n');
+		await registry.disposeAll();
+		expect(store.find('a.md', 0, hashCode('x'))?.entry.lines).toEqual([
+			{ stream: 'stdout', text: 'before unload' },
+		]);
+	});
+
+	it('removes the sessions and saved output of a note that a rename replaces', async () => {
+		const { registry, store } = setup();
+		store.save('b.md', 3, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
+		registry.run('b.md', 1, 'java', 'x');
+		const replaced = registry.sessionFor('b.md', 1, 'x');
+		registry.sessionFor('a.md', 0, 'x');
+		registry.rename('a.md', 'b.md');
+		await replaced.settled();
+		expect(replaced.state.kind).toBe('stopped');
+		expect(store.find('b.md', 3, 'h')).toBeNull();
+	});
+
+	it('lets go of finished sessions of closed notes and brings their output back later', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, {
+			codeHash: hashCode('x'),
+			exitCode: 0,
+			durationMs: 1,
+			savedAt: 1,
+			lines: [{ stream: 'stdout', text: 'kept' }],
+		});
+		const first = registry.sessionFor('a.md', 0, 'x');
+		registry.stopClosedNotes(new Set());
+		const second = registry.sessionFor('a.md', 0, 'x');
+		expect(second).not.toBe(first);
+		expect(second.log.lines().map((line) => line.text)).toEqual(['kept']);
+	});
+
+	it('reads the output limit from the current settings for blocks that already exist', () => {
+		const { registry, settings } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		settings.maxOutputLines = 7;
+		session.clear();
+		session.log.write('stdout', 'a\n'.repeat(20));
+		expect(session.log.lines()).toHaveLength(7);
 	});
 });
