@@ -206,7 +206,7 @@ describe('run bar', () => {
 	});
 
 	it('offers Clear when there is output and not while running', async () => {
-		const { button, print, end, calls, cleared } = setup();
+		const { button, print, end, calls, surfaceCount } = setup();
 		expect(button('Clear')).toBeNull();
 		button('Run')?.click();
 		print('x\n');
@@ -214,7 +214,9 @@ describe('run bar', () => {
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
 		button('Clear')?.click();
 		expect(calls.clear).toBe(1);
-		expect(cleared()).toBeGreaterThan(0);
+		button('Run')?.click();
+		// The terminal is built again, so it uses the current limits from the settings.
+		expect(surfaceCount()).toBe(2);
 	});
 
 	it('marks the input line when the program seems to wait for input', () => {

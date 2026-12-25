@@ -132,7 +132,9 @@ export function createRunBar(context: RunBarContext): RunBar {
 			ensureSurface().write('input', `${event.text}\n`);
 		} else if (event.kind === 'cleared') {
 			hasOutput = false;
-			surface?.clear();
+			// A new surface picks up the current limits from the settings.
+			surface?.dispose();
+			surface = null;
 			terminalRegion.hidden = true;
 		} else if (event.kind === 'state' && event.state.kind === 'running') {
 			field.disabled = false;
