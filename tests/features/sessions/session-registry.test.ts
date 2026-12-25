@@ -252,4 +252,25 @@ describe('SessionRegistry', () => {
 		registry.clear('a.md', 0);
 		expect(store.find('a.md', 0, 'h')).not.toBeNull();
 	});
+
+	it('stops all programs and keeps the sessions', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stopAll();
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+	});
+
+	it('stops one block without creating a session for a block that never ran', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stop('a.md', 0);
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+		registry.stop('b.md', 3);
+		expect(registry.runningCount()).toBe(0);
+	});
 });

@@ -20,7 +20,6 @@ export default defineConfig({
 				'src/obsidian-adapter/**',
 				'src/features/block-ui/editor-extension.ts',
 				'src/features/block-ui/reading-view.ts',
-				'src/features/commands/block-commands.ts',
 				'src/features/first-run/first-run-modal.ts',
 				'src/features/settings/settings-tab.ts',
 			],
