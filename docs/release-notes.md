@@ -1,4 +1,4 @@
-# Tinker 0.1.0 (pre-release)
+# Tinker (pre-release)
 
 Run the code blocks in your notes, with a terminal under each block. Desktop only.
 

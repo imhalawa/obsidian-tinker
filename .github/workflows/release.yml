@@ -3,7 +3,7 @@ name: Release
 # A tag such as 0.1.0 publishes a pre-release with the three files Obsidian needs.
 on:
     push:
-        tags: ['[0-9]+.[0-9]+.[0-9]+*']
+        tags: ['*.*.*']
 
 permissions:
     contents: write
