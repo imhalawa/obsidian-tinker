@@ -1,4 +1,5 @@
 import { isWhitespace } from '../../text';
+
 /**
  * Splits a command into arguments the way a person reads it: spaces separate, quotes group.
  * Nothing else is special, so `;`, `|`, `$` and backticks stay plain text. No shell ever sees the result.

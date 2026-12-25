@@ -57,4 +57,26 @@ describe('findOnPath', () => {
 			findOnPath('', { pathVariable: '/a', platform: 'linux', isFile: () => true }),
 		).toBeNull();
 	});
+
+	it('on Windows finds npm.cmd and not the extensionless script', () => {
+		expect(
+			findOnPath('npm', {
+				pathVariable: 'C:\\n',
+				platform: 'win32',
+				pathExtensions: '.EXE;.CMD',
+				isFile: exists(['C:\\n\\npm', 'C:\\n\\npm.CMD']),
+			}),
+		).toBe('C:\\n\\npm.CMD');
+	});
+
+	it('on Windows accepts a name that already has an extension', () => {
+		expect(
+			findOnPath('tool.exe', {
+				pathVariable: 'C:\\n',
+				platform: 'win32',
+				pathExtensions: '.EXE;.CMD',
+				isFile: exists(['C:\\n\\tool.exe']),
+			}),
+		).toBe('C:\\n\\tool.exe');
+	});
 });

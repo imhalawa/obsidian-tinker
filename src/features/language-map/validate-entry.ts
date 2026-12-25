@@ -19,13 +19,17 @@ export function validateEntry(entry: LanguageEntry, otherKeys: readonly string[]
 	else if (otherKeys.some((key) => key.toLowerCase() === entry.key.toLowerCase()))
 		problems.push('Another language already uses this name.');
 
-	if (entry.command.trim() === '') problems.push('Give a command to run.');
-	else if (hasUnclosedQuote(entry.command)) problems.push('The command has an unclosed quote.');
+	if (hasUnclosedQuote(entry.command)) problems.push('The command has an unclosed quote.');
+	else {
+		const [program] = splitCommand(entry.command);
+		if (program === undefined || program === '') problems.push('Give a command to run.');
+		else if (program.includes('{file}')) problems.push('The command cannot start with {file}.');
+	}
 
 	if (!isFileExtension(entry.extension))
 		problems.push('Write the extension without a dot, like java.');
 
-	if (entry.serverCommand && hasUnclosedQuote(entry.serverCommand))
+	if (entry.serverCommand?.trim() && hasUnclosedQuote(entry.serverCommand))
 		problems.push('The language server command has an unclosed quote.');
 	return problems;
 }

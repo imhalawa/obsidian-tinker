@@ -12,9 +12,13 @@ export function findOnPath(program: string, options: FindOnPathOptions): string 
 	const windows = options.platform === 'win32';
 	const separator = windows ? ';' : ':';
 	const folderSeparator = windows ? '\\' : '/';
-	const extensions = windows
-		? ['', ...(options.pathExtensions ?? '.COM;.EXE;.BAT;.CMD').split(';')]
-		: [''];
+	const windowsExtensions = (options.pathExtensions ?? '.COM;.EXE;.BAT;.CMD')
+		.split(';')
+		.filter((extension) => extension !== '');
+	const hasExtension = windowsExtensions.some((extension) =>
+		program.toLowerCase().endsWith(extension.toLowerCase()),
+	);
+	const extensions = windows ? (hasExtension ? [''] : windowsExtensions) : [''];
 	const hasFolder = program.includes('/') || (windows && program.includes('\\'));
 	const folders = hasFolder
 		? ['']

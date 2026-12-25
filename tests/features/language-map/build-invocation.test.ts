@@ -32,4 +32,10 @@ describe('buildInvocation', () => {
 			'The command is empty',
 		);
 	});
+
+	it('fails for an empty program', () => {
+		expect(() => buildInvocation({ ...java, command: '"" x' }, '/a')).toThrowError(
+			'The command is empty',
+		);
+	});
 });

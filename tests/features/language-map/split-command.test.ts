@@ -29,4 +29,8 @@ describe('splitCommand', () => {
 	it.each([['x "abc'], ["x 'abc"]])('rejects an unclosed quote in %s', (command) => {
 		expect(() => splitCommand(command)).toThrowError('Unclosed quote');
 	});
+
+	it('keeps a backslash literal in single quotes, so a Windows folder can end with one', () => {
+		expect(splitCommand("'C:\\Tools\\' {file}")).toEqual(['C:\\Tools\\', '{file}']);
+	});
 });

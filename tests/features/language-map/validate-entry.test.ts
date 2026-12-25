@@ -46,4 +46,18 @@ describe('validateEntry', () => {
 			'The language server command has an unclosed quote.',
 		]);
 	});
+
+	it.each([['""'], ["'' {file}"]])('rejects the empty program in %s', (command) => {
+		expect(validateEntry({ ...valid, command }, [])).toEqual(['Give a command to run.']);
+	});
+
+	it('rejects {file} as the program', () => {
+		expect(validateEntry({ ...valid, command: '{file} x' }, [])).toEqual([
+			'The command cannot start with {file}.',
+		]);
+	});
+
+	it('treats a blank server command as unset', () => {
+		expect(validateEntry({ ...valid, serverCommand: '   ' }, [])).toEqual([]);
+	});
 });
