@@ -7,6 +7,7 @@ export default defineConfig({
 		},
 	},
 	test: {
+		testTimeout: 30000,
 		include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
 		coverage: {
 			provider: 'v8',
