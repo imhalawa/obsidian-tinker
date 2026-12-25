@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import { OutputLog } from '../../../src/features/output-log';
+
+describe('OutputLog', () => {
+	it('starts empty', () => {
+		const log = new OutputLog(10);
+		expect(log.lines()).toEqual([]);
+		expect(log.droppedLines).toBe(0);
+	});
+
+	it('keeps whole lines from one chunk', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'a\nb\n');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'a' },
+			{ stream: 'stdout', text: 'b' },
+		]);
+	});
+
+	it('joins a line that arrives in pieces', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'hel');
+		log.write('stdout', 'lo wor');
+		log.write('stdout', 'ld\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'hello world' }]);
+	});
+
+	it('shows the unfinished last line, as a prompt without a newline', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'name? ');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'name? ' }]);
+		expect(log.endsWithPartialLine()).toBe(true);
+	});
+
+	it('does not report a partial line after a newline', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'done\n');
+		expect(log.endsWithPartialLine()).toBe(false);
+	});
+
+	it('treats a windows line ending as one break', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'a\r\nb\r');
+		log.write('stdout', '\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['a', 'b']);
+	});
+
+	it('keeps lines of each stream apart so pieces do not mix', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'out-1 ');
+		log.write('stderr', 'err-1\n');
+		log.write('stdout', 'out-2\n');
+		expect(log.lines()).toEqual([
+			{ stream: 'stderr', text: 'err-1' },
+			{ stream: 'stdout', text: 'out-1 out-2' },
+		]);
+	});
+
+	it('keeps an empty line', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'a\n\nb\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['a', '', 'b']);
+	});
+
+	it('drops the oldest lines past the limit and counts them', () => {
+		const log = new OutputLog(3);
+		log.write('stdout', '1\n2\n3\n4\n5\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['3', '4', '5']);
+		expect(log.droppedLines).toBe(2);
+	});
+
+	it('survives a million lines within the limit', () => {
+		const log = new OutputLog(5000);
+		const chunk = 'x\n'.repeat(100000);
+		for (let index = 0; index < 10; index++) log.write('stdout', chunk);
+		expect(log.lines()).toHaveLength(5000);
+		expect(log.droppedLines).toBe(1000000 - 5000);
+	});
+
+	it('records typed input as its own kind of line', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'name? ');
+		log.writeInput('Mo');
+		log.write('stdout', 'hi Mo\n');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'name? ' },
+			{ stream: 'input', text: 'Mo' },
+			{ stream: 'stdout', text: 'hi Mo' },
+		]);
+	});
+
+	it('gives the text of the last bytes for saving, cut at a line start', () => {
+		const log = new OutputLog(100);
+		log.write('stdout', 'aaaa\nbbbb\ncccc\n');
+		expect(log.tailText(10)).toBe('bbbb\ncccc');
+	});
+
+	it('gives all text when it fits the byte limit', () => {
+		const log = new OutputLog(100);
+		log.write('stdout', 'a\nb\n');
+		expect(log.tailText(1000)).toBe('a\nb');
+	});
+});
