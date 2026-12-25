@@ -22,6 +22,18 @@ const normalized = (text: string) =>
 	text.split('\n').map(withoutTrailingCarriageReturn).join('\n').trimEnd();
 
 /**
+ * The lines of the section. Obsidian documents `text` as the text of the section, but in practice
+ * it can hold the whole note, so it is cut down to the lines the section covers when it is longer.
+ */
+export function sectionLines(section: Section): string {
+	const lines = section.text.split('\n');
+	const span = section.lineEnd - section.lineStart + 1;
+	return lines.length > span
+		? lines.slice(section.lineStart, section.lineEnd + 1).join('\n')
+		: section.text;
+}
+
+/**
  * The runnable blocks of one section of reading view.
  * Gives nothing when the note no longer matches the section, because the numbers would be wrong.
  * Obsidian draws the section again when the note changes.
@@ -35,7 +47,7 @@ export function blocksInSection(
 		.split('\n')
 		.slice(section.lineStart, section.lineEnd + 1)
 		.join('\n');
-	if (normalized(covered) !== normalized(section.text)) return [];
+	if (normalized(covered) !== normalized(sectionLines(section))) return [];
 	const inside = findFences(note)
 		.map((fence, index) => ({ fence, index }))
 		.filter(
@@ -48,6 +60,11 @@ export function blocksInSection(
 }
 
 /** The current code of a block, read from the section text of the moment. */
-export function codeInSection(sectionText: string, position: number): string | undefined {
-	return findFences(sectionText)[position]?.body;
+export function codeInSection(
+	section: Section,
+	position: number,
+	language: string,
+): string | undefined {
+	const fence = findFences(sectionLines(section))[position];
+	return fence?.language === language ? fence.body : undefined;
 }

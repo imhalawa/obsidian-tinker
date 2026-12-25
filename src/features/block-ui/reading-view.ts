@@ -15,11 +15,15 @@ export function createReadingViewProcessor(
 		const section = context.getSectionInfo(element);
 		if (!section) return;
 		const bars: { dispose(): void }[] = [];
+		let unloaded = false;
 		const child = new MarkdownRenderChild(element);
-		child.onunload = () => bars.forEach((bar) => bar.dispose());
+		child.onunload = () => {
+			unloaded = true;
+			bars.forEach((bar) => bar.dispose());
+		};
 		context.addChild(child);
 		const note = await readNote(context.sourcePath).catch(() => null);
-		if (note === null || !element.isConnected) return;
+		if (note === null || unloaded || !element.isConnected) return;
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
 		for (const block of blocks) {
 			const bar = createBarForBlock(
@@ -28,11 +32,12 @@ export function createReadingViewProcessor(
 					path: context.sourcePath,
 					index: block.index,
 					language: block.language,
-					getCode: () =>
-						codeInSection(
-							context.getSectionInfo(element)?.text ?? section.text,
-							block.position,
-						) ?? block.code,
+					// The newest section text. When the section no longer has this block, the code from
+					// the time of drawing stays, and Obsidian draws the section again soon.
+					getCode: () => {
+						const current = context.getSectionInfo(element) ?? section;
+						return codeInSection(current, block.position, block.language) ?? block.code;
+					},
 				},
 				element.ownerDocument,
 			);

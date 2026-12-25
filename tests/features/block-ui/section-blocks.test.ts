@@ -55,8 +55,26 @@ describe('blocksInSection', () => {
 });
 
 describe('codeInSection', () => {
+	const part = (text: string) => ({ text, lineStart: 0, lineEnd: text.split('\n').length - 1 });
+
 	it('reads the current code of a block of the section', () => {
-		expect(codeInSection('```python\nnew\n```', 0)).toBe('new');
-		expect(codeInSection('```python\nnew\n```', 1)).toBeUndefined();
+		expect(codeInSection(part('```python\nnew\n```'), 0, 'python')).toBe('new');
+		expect(codeInSection(part('```python\nnew\n```'), 1, 'python')).toBeUndefined();
+	});
+
+	it('gives nothing when the block at that place is another language now', () => {
+		expect(codeInSection(part('```go\nx\n```'), 0, 'python')).toBeUndefined();
+	});
+
+	it('cuts a section down when the text holds the whole note', () => {
+		const whole = { text: note, lineStart: 6, lineEnd: 8 };
+		expect(codeInSection(whole, 0, 'text')).toBe('x');
+	});
+});
+
+describe('blocksInSection with a whole note as the section text', () => {
+	it('finds the block when text holds the whole note', () => {
+		const whole = { text: note, lineStart: 2, lineEnd: 4 };
+		expect(blocksInSection(note, whole, languages)).toHaveLength(1);
 	});
 });
