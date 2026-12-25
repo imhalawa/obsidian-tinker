@@ -18,9 +18,10 @@ jobs:
             - name: Fail on tracked files that are ignored or larger than 1 MB
               run: |
                   ignored=$(git ls-files -ci --exclude-standard)
-                  large=$(git ls-files -z | xargs -0 -r du -k | awk '$1 > 1024 {print $2}')
+                  large=$(git ls-files -z | xargs -0 -r stat -c '%s %n' | awk '$1 > 1048576' | cut -d' ' -f2-)
                   if [ -n "$ignored$large" ]; then
                       printf 'Ignored files:\n%s\nLarge files:\n%s\n' "$ignored" "$large"
+                      echo 'Fix: git rm --cached <file> and add it to .gitignore.'
                       exit 1
                   fi
 

@@ -34,9 +34,3 @@ reports
 
 # generated
 styles.css
-
-# Tinker
-coverage
-styles.css
-.e2e-cache
-.env.local
