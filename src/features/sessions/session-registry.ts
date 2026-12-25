@@ -19,16 +19,23 @@ export type RunOutcome = { kind: 'started' } | { kind: 'unknown-language'; langu
 
 const keyOf = (path: string, index: number) => `${path}\u0000${index}`;
 
+const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
+interface Slot {
+	session: BlockSession;
+	path: string;
+	index: number;
+}
+
 /** One session per block of a note, created when first seen and kept until the note goes away. */
 export class SessionRegistry {
-	private readonly sessions = new Map<string, BlockSession>();
+	private readonly slots = new Map<string, Slot>();
 
 	constructor(private readonly dependencies: SessionRegistryDependencies) {}
 
 	sessionFor(path: string, index: number, code: string): BlockSession {
-		const key = keyOf(path, index);
-		const existing = this.sessions.get(key);
-		if (existing) return existing;
+		const existing = this.slots.get(keyOf(path, index));
+		if (existing) return existing.session;
 		const settings = this.dependencies.getSettings();
 		const session = new BlockSession({
 			start: (request, listeners) => this.dependencies.start(request, listeners),
@@ -45,7 +52,7 @@ export class SessionRegistry {
 				durationMs: saved.entry.durationMs,
 			});
 		}
-		this.sessions.set(key, session);
+		this.slots.set(keyOf(path, index), { session, path, index });
 		return session;
 	}
 
@@ -65,32 +72,38 @@ export class SessionRegistry {
 			workingDirectory: this.dependencies.workingDirectory(),
 			tempRoot: this.dependencies.tempRoot,
 		});
-		void session.settled().then(() => this.saveResult(path, index, code, session));
+		void session.settled().then(() => this.saveResult(session, code));
 		return { kind: 'started' };
 	}
 
 	clear(path: string, index: number): void {
-		this.sessions.get(keyOf(path, index))?.clear();
+		const slot = this.slots.get(keyOf(path, index));
+		if (slot?.session.state.kind === 'running') return;
+		slot?.session.clear();
 		this.dependencies.store.forget(path, index);
 		this.dependencies.persist();
 	}
 
+	/** Handles a renamed note or folder. */
 	rename(oldPath: string, newPath: string): void {
 		this.dependencies.store.rename(oldPath, newPath);
-		for (const [key, session] of [...this.sessions]) {
-			const [path = '', index = ''] = key.split('\u0000');
-			if (path !== oldPath) continue;
-			this.sessions.delete(key);
-			this.sessions.set(keyOf(newPath, Number(index)), session);
+		for (const [key, slot] of [...this.slots]) {
+			if (!isInside(slot.path, oldPath)) continue;
+			this.slots.delete(key);
+			const path = newPath + slot.path.slice(oldPath.length);
+			const target = keyOf(path, slot.index);
+			this.slots.get(target)?.session.dispose();
+			this.slots.set(target, { ...slot, path });
 		}
 		this.dependencies.persist();
 	}
 
+	/** Handles a deleted note or folder. */
 	removeNote(path: string): void {
-		for (const [key, session] of [...this.sessions]) {
-			if (key.split('\u0000')[0] !== path) continue;
-			session.dispose();
-			this.sessions.delete(key);
+		for (const [key, slot] of [...this.slots]) {
+			if (!isInside(slot.path, path)) continue;
+			slot.session.dispose();
+			this.slots.delete(key);
 		}
 		this.dependencies.store.removeNote(path);
 		this.dependencies.persist();
@@ -98,27 +111,29 @@ export class SessionRegistry {
 
 	/** Stops programs that belong to notes that are not open in any pane any more. */
 	stopClosedNotes(openPaths: ReadonlySet<string>): void {
-		for (const [key, session] of this.sessions) {
-			const path = key.split('\u0000')[0] ?? '';
-			if (!openPaths.has(path) && session.state.kind === 'running') void session.stop();
+		for (const slot of this.slots.values()) {
+			if (!openPaths.has(slot.path) && slot.session.state.kind === 'running')
+				slot.session.stop().catch(() => undefined);
 		}
 	}
 
 	runningCount(): number {
-		return [...this.sessions.values()].filter((session) => session.state.kind === 'running')
+		return [...this.slots.values()].filter((slot) => slot.session.state.kind === 'running')
 			.length;
 	}
 
 	disposeAll(): void {
-		for (const session of this.sessions.values()) session.dispose();
-		this.sessions.clear();
+		for (const slot of this.slots.values()) slot.session.dispose();
+		this.slots.clear();
 	}
 
-	private saveResult(path: string, index: number, code: string, session: BlockSession): void {
+	private saveResult(session: BlockSession, code: string): void {
+		const slot = [...this.slots.values()].find((candidate) => candidate.session === session);
+		if (!slot) return;
 		const { state } = session;
 		if (state.kind !== 'finished' && state.kind !== 'failed' && state.kind !== 'stopped')
 			return;
-		this.dependencies.store.save(path, index, {
+		this.dependencies.store.save(slot.path, slot.index, {
 			codeHash: hashCode(code),
 			exitCode: state.kind === 'stopped' ? null : state.exitCode,
 			...(state.kind === 'failed' && state.signal ? { signal: state.signal } : {}),

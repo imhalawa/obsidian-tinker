@@ -194,4 +194,62 @@ describe('SessionRegistry', () => {
 			signal: 'SIGSEGV',
 		});
 	});
+
+	it('does not save the output of a run that ends after its note was deleted', async () => {
+		const { registry, store } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.removeNote('a.md');
+		await session.settled();
+		expect(store.find('a.md', 0, hashCode('x'))).toBeNull();
+	});
+
+	it('actually stops programs when disposed', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.disposeAll();
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+	});
+
+	it('saves a run that ends after its note was renamed under the new name', async () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.rename('a.md', 'b.md');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		await registry.sessionFor('b.md', 0, 'x').settled();
+		expect(store.find('b.md', 0, hashCode('x'))).not.toBeNull();
+		expect(store.find('a.md', 0, hashCode('x'))).toBeNull();
+	});
+
+	it('moves and stops the sessions of notes inside a renamed or deleted folder', async () => {
+		const { registry } = setup();
+		registry.run('dir/a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('dir/a.md', 0, 'x');
+		registry.rename('dir', 'other');
+		expect(registry.sessionFor('other/a.md', 0, 'x')).toBe(session);
+		registry.removeNote('other');
+		await session.settled();
+		expect(session.state.kind).toBe('stopped');
+		expect(registry.runningCount()).toBe(0);
+	});
+
+	it('stops the session that a rename replaces', async () => {
+		const { registry } = setup();
+		registry.run('b.md', 0, 'java', 'x');
+		const old = registry.sessionFor('b.md', 0, 'x');
+		registry.sessionFor('a.md', 0, 'x');
+		registry.rename('a.md', 'b.md');
+		await old.settled();
+		expect(old.state.kind).toBe('stopped');
+	});
+
+	it('does not clear a block while it runs', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, { codeHash: 'h', exitCode: 0, durationMs: 1, savedAt: 1, lines: [] });
+		registry.run('a.md', 0, 'java', 'x');
+		registry.clear('a.md', 0);
+		expect(store.find('a.md', 0, 'h')).not.toBeNull();
+	});
 });
