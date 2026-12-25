@@ -13,6 +13,9 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6
+              with:
+                  # The tag's code runs below; only the publish step gets a token.
+                  persist-credentials: false
             - uses: actions/setup-node@v6
               with:
                   node-version: 24.x
