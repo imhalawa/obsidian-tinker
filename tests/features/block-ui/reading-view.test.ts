@@ -67,13 +67,21 @@ describe('createReadingViewProcessor', () => {
 		expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
 	});
 
-	it('runs the newest code of the block', async () => {
+	it('runs the code the bar was drawn for', async () => {
+		const { process, context, requested } = setup();
+		const element = document.createElement('div');
+		await process(element, context);
+		element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(requested).toEqual(['print(1)']);
+	});
+
+	it('runs nothing when the block at that place changed', async () => {
 		const { process, context, requested, setSection } = setup();
 		const element = document.createElement('div');
 		await process(element, context);
 		setSection({ text: '```python\nprint(2)\n```', lineStart: 2, lineEnd: 4 });
 		element.querySelector<HTMLButtonElement>('button')?.click();
-		expect(requested).toEqual(['print(2)']);
+		expect(requested).toEqual([]);
 	});
 
 	it('runs nothing when the section is gone', async () => {
