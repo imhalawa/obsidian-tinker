@@ -130,7 +130,7 @@ export class SessionRegistry {
 	 * no bar shows and that have saved output are let go once settled; saved output brings them
 	 * back. Memory stays bounded this way.
 	 */
-	stopClosedNotes(openPaths: ReadonlySet<string>): void {
+	stopClosedNotes(openPaths: ReadonlySet<string>, stopRunning = true): void {
 		for (const slot of [...this.slots.values()]) {
 			if (openPaths.has(slot.path) || slot.holds > 0) continue;
 			const { session } = slot;
@@ -138,6 +138,7 @@ export class SessionRegistry {
 				this.letGo(slot);
 				continue;
 			}
+			if (!stopRunning) continue;
 			// One stop for each run, however often the notes are checked.
 			if (slot.releasingRun === slot.runs) continue;
 			const run = slot.runs;

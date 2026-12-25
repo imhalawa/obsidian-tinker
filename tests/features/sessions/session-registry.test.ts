@@ -443,4 +443,11 @@ describe('SessionRegistry', () => {
 		registry.stopClosedNotes(new Set());
 		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
 	});
+
+	it('leaves running programs alone when only idle sessions are to be let go', () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set(), false);
+		expect(stops()).toBe(0);
+	});
 });

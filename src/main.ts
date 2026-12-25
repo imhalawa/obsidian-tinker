@@ -23,7 +23,7 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
-	private readonly directory = new BarDirectory(() => this.releaseClosedNotes());
+	private readonly directory = new BarDirectory(() => this.releaseClosedNotes(false));
 	private readonly editorExtensions: Extension[] = [];
 	private bars: BarDependencies | null = null;
 	private unloaded = false;
@@ -36,7 +36,7 @@ export default class TinkerPlugin extends Plugin {
 		async () => {
 			this.settings.noticeAccepted = true;
 			// Unread data is never overwritten on its own; the answer then holds for this session only.
-			if (!this.dataUnreadable) await this.saveAll();
+			if (!this.dataUnreadable && !this.unloaded) await this.saveAll();
 		},
 		() => new Notice('Tinker could not save your answer. It will ask again next time.'),
 	);
@@ -96,7 +96,9 @@ export default class TinkerPlugin extends Plugin {
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
-		this.registerEvent(this.app.workspace.on('layout-change', () => this.releaseClosedNotes()));
+		this.registerEvent(
+			this.app.workspace.on('layout-change', () => this.releaseClosedNotes(true)),
+		);
 		this.registerEvent(
 			this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) =>
 				registry.rename(oldPath, file.path),
@@ -117,12 +119,12 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	/** Stops the programs of notes that are no longer open and lets go of sessions nobody shows. */
-	private releaseClosedNotes(): void {
+	private releaseClosedNotes(stopRunning: boolean): void {
 		const open = new Set<string>();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (leaf.view instanceof MarkdownView && leaf.view.file) open.add(leaf.view.file.path);
 		});
-		this.registry?.stopClosedNotes(open);
+		this.registry?.stopClosedNotes(open, stopRunning);
 	}
 
 	/** Saves the settings. Redraws the bars only when the set of languages changed. */
