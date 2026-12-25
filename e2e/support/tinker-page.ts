@@ -1,0 +1,143 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { ObsidianApp, waitFor } from './obsidian-app';
+
+// Only the bars of the note in the most recent tab, so notes in other tabs do not count.
+const BARS = 'app.workspace.getMostRecentLeaf().view.containerEl.querySelectorAll(".tinker-bar")';
+
+/** Helpers that drive Tinker's own elements. They only touch what the plugin created. */
+export class TinkerPage {
+	constructor(readonly app: ObsidianApp) {}
+
+	/** Adds a language that runs on any machine that has Node, so tests do not need a JDK. */
+	async addNodeLanguage(): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.noticeAccepted = true;
+			plugin.settings.languages.push(${JSON.stringify({ key: 'node', command: `"${process.execPath.replace(/\\/g, '/')}" {file}`, extension: 'js' })});
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	async addLanguage(entry: { key: string; command: string; extension: string }): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.languages.push(${JSON.stringify(entry)});
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	pluginLoaded(): Promise<boolean> {
+		return this.app.evaluate('!!app.plugins.plugins.tinker');
+	}
+
+	languageKeys(): Promise<string[]> {
+		return this.app.evaluate('app.plugins.plugins.tinker.settings.languages.map((l) => l.key)');
+	}
+
+	commandIds(prefix: string): Promise<string[]> {
+		return this.app.evaluate(
+			`Object.keys(app.commands.commands).filter((id) => id.startsWith(${JSON.stringify(prefix)}))`,
+		);
+	}
+
+	async closeNotes(): Promise<void> {
+		await this.app.evaluate('(app.workspace.detachLeavesOfType("markdown"), true)');
+	}
+
+	processAlive(pid: number): Promise<boolean> {
+		return this.app.evaluate(
+			`(() => { try { process.kill(${pid}, 0); return true; } catch { return false; } })()`,
+		);
+	}
+
+	fileExists(path: string): Promise<boolean> {
+		return this.app.evaluate(`require("fs").existsSync(${JSON.stringify(path)})`);
+	}
+
+	/** Creates a note and opens it in the editing view. */
+	async openNote(path: string, text: string): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const existing = app.vault.getAbstractFileByPath(${JSON.stringify(path)});
+			const file = existing ?? await app.vault.create(${JSON.stringify(path)}, ${JSON.stringify(text)});
+			const leaf = app.workspace.getLeaf(true);
+			await leaf.openFile(file);
+			app.workspace.setActiveLeaf(leaf, { focus: true });
+			return true;
+		})()`);
+	}
+
+	async setReadingView(reading: boolean): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const leaf = app.workspace.getMostRecentLeaf();
+			const state = leaf.getViewState();
+			state.state.mode = ${reading ? '"preview"' : '"source"'};
+			await leaf.setViewState(state);
+			return true;
+		})()`);
+	}
+
+	async waitForBars(count: number): Promise<void> {
+		await waitFor(`${count} run bar(s)`, async () =>
+			(await this.app.evaluate<number>(`${BARS}.length`)) === count ? true : null,
+		);
+	}
+
+	/** Clicks the button with this text in the nth bar. */
+	async press(label: string, bar = 0): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const bars = ${BARS};
+			const button = [...bars[${bar}].querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(label)} && !b.hidden);
+			if (!button) throw new Error("No visible button " + ${JSON.stringify(label)});
+			button.click();
+			return true;
+		})()`);
+	}
+
+	async status(bar = 0): Promise<string> {
+		return this.app.evaluate<string>(
+			`${BARS}[${bar}].querySelector("[role=status]").textContent`,
+		);
+	}
+
+	async waitForStatus(expected: string, bar = 0): Promise<void> {
+		await waitFor(
+			`status "${expected}"`,
+			async () => ((await this.status(bar)).includes(expected) ? true : null),
+			160,
+		);
+	}
+
+	async output(bar = 0): Promise<string> {
+		return this.app.evaluate<string>(
+			`(() => { const log = ${BARS}[${bar}].querySelector(".tinker-output"); return log ? [...log.querySelectorAll(".tinker-line")].map((l) => l.textContent).join("\\n") : ""; })()`,
+		);
+	}
+
+	async waitForOutput(text: string, bar = 0): Promise<void> {
+		await waitFor(
+			`output "${text}"`,
+			async () => ((await this.output(bar)).includes(text) ? true : null),
+			160,
+		);
+	}
+
+	async type(line: string, bar = 0): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const field = ${BARS}[${bar}].querySelector("input");
+			field.value = ${JSON.stringify(line)};
+			field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+			return true;
+		})()`);
+	}
+
+	/** Saves a screenshot under docs/screenshots in the current theme. */
+	async shoot(name: string, theme: 'light' | 'dark'): Promise<void> {
+		await this.app.setTheme(theme);
+		const path = `docs/screenshots/${name}-${theme}.png`;
+		mkdirSync(dirname(path), { recursive: true });
+		await this.app.screenshot(path);
+	}
+}
