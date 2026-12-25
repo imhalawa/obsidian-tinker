@@ -127,4 +127,50 @@ describe('DOM output surface', () => {
 		surface.write('stdout', 'x\n'.repeat(50000));
 		expect(lines()).toHaveLength(500);
 	});
+
+	it('hides a color code that is split across two chunks', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'a\u001b[3');
+		surface.write('stdout', '1mred\u001b[0m\n');
+		expect(lines()).toEqual(['ared']);
+	});
+
+	it('cuts a line without a newline at the length limit', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abc');
+		surface.write('stdout', 'defgh');
+		surface.write('stdout', 'ijk');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
+	});
+
+	it('keeps a pending carriage return when typed input is echoed', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'Progress 10%\r');
+		surface.write('input', 'x');
+		surface.write('stdout', 'Progress 20%');
+		expect(lines()).toEqual(['Progress 20%']);
+	});
+
+	it('says how many lines were dropped, also when one write holds more than fit', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3 });
+		surface.write('stdout', 'a\nb\nc\nd\ne\nf\ng\n');
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'4 earlier lines dropped',
+		);
+		expect(
+			[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent),
+		).toEqual(['e', 'f', 'g']);
+	});
+
+	it('clears everything including a half-written escape code', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'a\u001b[');
+		surface.clear();
+		surface.write('stdout', 'b\n');
+		expect(lines()).toEqual(['b']);
+	});
 });

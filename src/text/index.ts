@@ -4,6 +4,7 @@ import {
 	languageSettingKey,
 	openingFenceLine,
 	terminalEscapeCode,
+	unfinishedEscapeCode,
 	whitespaceCharacter,
 	whitespaceRun,
 } from './patterns';
@@ -33,6 +34,13 @@ export function firstWord(text: string): string {
  */
 export function stripAnsi(text: string): string {
 	return text.replace(terminalEscapeCode, '');
+}
+
+/** Splits off a color or cursor code that is cut off at the end, so the next chunk can finish it. */
+export function splitUnfinishedEscape(text: string): { complete: string; unfinished: string } {
+	const match = unfinishedEscapeCode.exec(text);
+	if (!match) return { complete: text, unfinished: '' };
+	return { complete: text.slice(0, match.index), unfinished: match[0] };
 }
 
 export interface OpeningFence {

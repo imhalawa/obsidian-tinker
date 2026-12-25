@@ -9,6 +9,9 @@ export const terminalEscapeCode = new RegExp(
 	'g',
 );
 
+/** The start of a color or cursor code that is cut off at the end of a chunk. */
+export const unfinishedEscapeCode = new RegExp(`${escapeCharacter}(?:\\[[0-?]*[ -/]*)?$`);
+
 /** The opening line of a fenced block: indent or quote markers, three or more fence characters, the rest. */
 export const openingFenceLine = /^((?:[ \t]|>[ \t]?)*)(`{3,}|~{3,})([^\r]*)$/;
 
