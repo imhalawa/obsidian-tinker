@@ -16,4 +16,4 @@ paths:
 - Real Obsidian tests (e2e) cover every flow in the design. Each takes screenshots in light and dark.
 - Always cover: a program that waits for input; an endless loop and a deadlock, both stopped with Stop; many threads printing at once; very large output; a compile error; a missing command; closing the note while a program runs; turning the plugin off and on with a note open; a note that tries to change the command.
 - Never skip, disable or focus a test. Lint rejects it. Never weaken a test to pass.
-- Locally run the tests of the touched feature. CI runs everything.
+- While working, run the tests of the touched feature. Before each commit, run the full check. CI runs everything.

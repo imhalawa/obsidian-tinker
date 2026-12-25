@@ -19,8 +19,8 @@ Never skip, weaken or delete a test to get a green build.
 ## Small changes and commits
 
 - One purpose per change. Split bigger work into steps that each work alone.
-- Commit each step when its check passes. Push only when the owner asks, or when the task rules say so.
-- Conventional Commits: `fix(runner): kill the whole process tree`. No Claude attribution lines.
+- Commit each step when its check passes. Push the task branch freely. Merge only when its pull request has a green CI run.
+- Conventional Commits: `fix(runner): kill the whole process tree (TNKR-9)`. No Claude attribution lines.
 - Commit a test with its code. Commit refactoring separately.
 - Start each task on a branch from the latest default branch.
 - Before you open a pull request, get a cold review: a fresh Sonnet subagent that has not seen your work runs the code-review skill at `high` on the branch's diff against the default branch. Give it the story and the diff, not your view. It lists the changed files first and checks each belongs to the story. Fix what is right, note why you skip the rest. Keep findings out of the description.

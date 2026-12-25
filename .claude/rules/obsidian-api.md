@@ -1,7 +1,7 @@
 ---
 paths:
     - 'src/**/*.ts'
-    - 'styles.css'
+    - 'src/**/*.css'
     - 'manifest.json'
 ---
 

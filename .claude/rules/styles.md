@@ -1,7 +1,7 @@
 ---
 paths:
     - '**/*.css'
-    - 'src/**/ui/**'
+    - 'src/**/*ui/**'
 ---
 
 # Styles
