@@ -154,8 +154,11 @@ export class SessionRegistry {
 
 	/** A bar shows this block, under the name it was created with or the current one. */
 	private isShown(slot: Slot): boolean {
-		const { isShown } = this.dependencies;
-		return isShown(slot.path, slot.index) || isShown(slot.barPath, slot.index);
+		const { dependencies } = this;
+		return (
+			dependencies.isShown(slot.path, slot.index) ||
+			dependencies.isShown(slot.barPath, slot.index)
+		);
 	}
 
 	/** Saves what running programs printed so far, as stopped runs, for an unload that cannot wait. */
