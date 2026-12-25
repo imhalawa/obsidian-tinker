@@ -22,8 +22,9 @@ export function createReadingViewProcessor(
 			bars.forEach((bar) => bar.dispose());
 		};
 		context.addChild(child);
+		// The element may not be in the page yet when this resumes, so only its unload counts.
 		const note = await readNote(context.sourcePath).catch(() => null);
-		if (note === null || unloaded || !element.isConnected) return;
+		if (note === null || unloaded) return;
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
 		for (const block of blocks) {
 			const bar = createBarForBlock(
