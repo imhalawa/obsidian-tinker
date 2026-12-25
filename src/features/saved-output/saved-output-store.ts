@@ -3,6 +3,8 @@ import type { LogLine, LogStream } from '../output-log';
 export interface SavedEntry {
 	codeHash: string;
 	exitCode: number | null;
+	/** The signal that ended the program, when it did not exit by itself. */
+	signal?: string;
 	durationMs: number;
 	savedAt: number;
 	lines: LogLine[];
@@ -60,7 +62,7 @@ function parseLine(value: unknown): LogLine | null {
 
 function parseEntry(value: unknown): SavedEntry | null {
 	if (!isRecord(value)) return null;
-	const { codeHash, exitCode, durationMs, savedAt, lines } = value;
+	const { codeHash, exitCode, signal, durationMs, savedAt, lines } = value;
 	if (
 		typeof codeHash !== 'string' ||
 		typeof durationMs !== 'number' ||
@@ -68,6 +70,7 @@ function parseEntry(value: unknown): SavedEntry | null {
 	)
 		return null;
 	if (exitCode !== null && typeof exitCode !== 'number') return null;
+	if (signal !== undefined && typeof signal !== 'string') return null;
 	if (!Array.isArray(lines)) return null;
 	const parsed: LogLine[] = [];
 	for (const value of lines) {
@@ -75,7 +78,14 @@ function parseEntry(value: unknown): SavedEntry | null {
 		if (line === null) return null;
 		parsed.push(line);
 	}
-	return { codeHash, exitCode, durationMs, savedAt, lines: parsed };
+	return {
+		codeHash,
+		exitCode,
+		...(signal === undefined ? {} : { signal }),
+		durationMs,
+		savedAt,
+		lines: parsed,
+	};
 }
 
 /** What each block printed last time, kept by note path and block number. Pure data, no files. */

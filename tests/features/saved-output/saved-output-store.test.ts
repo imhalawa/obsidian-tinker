@@ -213,6 +213,17 @@ describe('SavedOutputStore', () => {
 		expect(loaded.find('a.md', 0, 'h1')?.entry.lines.length).toBeLessThan(10);
 	});
 
+	it('keeps a signal and drops an entry whose signal is not text', () => {
+		const good = { ...entry('x'), signal: 'SIGSEGV' };
+		const bad = { ...entry('x'), signal: 9 };
+		const loaded = SavedOutputStore.fromData({
+			version: 1,
+			notes: { 'a.md': { '0': good, '1': bad } },
+		});
+		expect(loaded.find('a.md', 0, 'h1')?.entry.signal).toBe('SIGSEGV');
+		expect(loaded.find('a.md', 1, 'h1')).toBeNull();
+	});
+
 	it('survives a round trip through json', () => {
 		const store = new SavedOutputStore();
 		store.save('a.md', 0, entry('x'));
