@@ -1,1 +1,42 @@
 /* Tinker styles. Every class starts with tinker-. */
+
+.tinker-terminal {
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+}
+
+.tinker-output {
+	--tinker-terminal-lines: 16;
+	max-height: calc(var(--tinker-terminal-lines) * 1.4em + var(--size-4-3));
+	overflow: auto;
+	padding: var(--size-4-1) var(--size-4-2);
+	font-family: var(--font-monospace);
+	font-size: var(--font-smaller);
+	line-height: 1.4;
+	white-space: pre-wrap;
+	word-break: break-word;
+	user-select: text;
+}
+
+.tinker-output:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 1px;
+}
+
+.tinker-line {
+	min-height: 1.4em;
+}
+
+.tinker-stderr {
+	color: var(--text-error);
+}
+
+.tinker-input-echo {
+	color: var(--text-accent);
+}
+
+.tinker-dropped {
+	color: var(--text-faint);
+	font-style: italic;
+}

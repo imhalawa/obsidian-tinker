@@ -1,0 +1,150 @@
+import type { OutputSurface } from './output-surface';
+import { normalizeNewlines, splitUnfinishedEscape, stripAnsi } from '../../text';
+
+export interface DomSurfaceOptions {
+	maxLines: number;
+	/** Longest line shown. The rest of a longer line is cut, so one endless line cannot fill memory. */
+	maxLineLength?: number;
+}
+
+export { stripAnsi };
+
+type Stream = 'stdout' | 'stderr' | 'input';
+
+interface OpenLine {
+	element: HTMLElement;
+	stream: Stream;
+	length: number;
+}
+
+const defaultMaxLineLength = 20_000;
+const compactAfter = 1000;
+
+/** Shows program output as lines of text in an element the plugin owns. */
+export function createDomSurface(
+	container: HTMLElement,
+	options: DomSurfaceOptions,
+): OutputSurface {
+	const document = container.ownerDocument;
+	const maxLineLength = options.maxLineLength ?? defaultMaxLineLength;
+	const root = document.createElement('div');
+	root.className = 'tinker-output';
+	root.setAttribute('role', 'log');
+	root.setAttribute('tabindex', '0');
+	root.setAttribute('aria-live', 'off');
+	container.append(root);
+
+	let shown: HTMLElement[] = [];
+	let first = 0;
+	let dropped = 0;
+	let notice: HTMLElement | null = null;
+	let open: OpenLine | null = null;
+	let returnPending = false;
+	const unfinishedEscape: Record<Stream, string> = { stdout: '', stderr: '', input: '' };
+
+	const newLine = (): HTMLElement => {
+		const element = document.createElement('div');
+		element.className = 'tinker-line';
+		root.append(element);
+		shown.push(element);
+		return element;
+	};
+
+	const showDropped = () => {
+		if (dropped === 0) return;
+		if (!notice) {
+			notice = document.createElement('div');
+			notice.className = 'tinker-dropped';
+			root.prepend(notice);
+		}
+		notice.textContent = `${dropped} earlier line${dropped === 1 ? '' : 's'} dropped`;
+	};
+
+	const trim = () => {
+		while (shown.length - first > options.maxLines) {
+			const oldest = shown[first];
+			first++;
+			dropped++;
+			if (oldest === open?.element) open = null;
+			oldest?.remove();
+		}
+		if (first > compactAfter) {
+			shown = shown.slice(first);
+			first = 0;
+		}
+		showDropped();
+	};
+
+	const append = (stream: Stream, text: string) => {
+		if (open && open.stream !== stream && stream !== 'input') open = null;
+		const line = open ?? { element: newLine(), stream, length: 0 };
+		open = line;
+		if (text === '') return;
+		if (returnPending && stream !== 'input') {
+			line.element.textContent = '';
+			line.length = 0;
+		}
+		if (stream !== 'input') returnPending = false;
+		const room = maxLineLength - line.length;
+		if (room <= 0) return;
+		const cut = text.length > room;
+		const span = document.createElement('span');
+		span.className =
+			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
+		span.textContent = cut ? `${text.slice(0, room)}…` : text;
+		line.element.append(span);
+		line.length += cut ? maxLineLength : text.length;
+	};
+
+	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
+
+	return {
+		write(stream, rawText) {
+			const follow = stickToBottom();
+			const { complete, unfinished } = splitUnfinishedEscape(
+				unfinishedEscape[stream] + rawText,
+			);
+			unfinishedEscape[stream] = unfinished;
+			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
+			const worthKeeping = options.maxLines + 1;
+			if (pieces.length > worthKeeping) {
+				dropped += pieces.length - worthKeeping;
+				pieces = pieces.slice(pieces.length - worthKeeping);
+				open = null;
+				returnPending = false;
+			}
+			pieces.forEach((piece, index) => {
+				const isLast = index === pieces.length - 1;
+				if (piece === '' && isLast) return;
+				piece.split('\r').forEach((part, partIndex) => {
+					if (partIndex > 0) returnPending = true;
+					append(stream, part);
+				});
+				if (!isLast) {
+					open = null;
+					returnPending = false;
+				}
+			});
+			trim();
+			if (follow) root.scrollTop = root.scrollHeight;
+		},
+		clear() {
+			root.textContent = '';
+			shown = [];
+			first = 0;
+			dropped = 0;
+			notice = null;
+			open = null;
+			returnPending = false;
+			unfinishedEscape.stdout = '';
+			unfinishedEscape.stderr = '';
+			unfinishedEscape.input = '';
+		},
+		focus() {
+			root.focus();
+		},
+		dispose() {
+			root.remove();
+		},
+	};
+}

@@ -7,6 +7,7 @@ import {
 	normalizeNewlines,
 	parseLanguageSettingKey,
 	parseOpeningFenceLine,
+	splitUnfinishedEscape,
 	stripAnsi,
 	withoutTrailingCarriageReturn,
 } from '../../src/text';
@@ -52,5 +53,14 @@ describe('text helpers', () => {
 			field: 'command',
 		});
 		expect(parseLanguageSettingKey('other')).toBeNull();
+	});
+
+	it.each([
+		['plain text', 'abc', 'abc', ''],
+		['a finished code', 'a\u001b[31m', 'a\u001b[31m', ''],
+		['a bare escape at the end', 'a\u001b', 'a', '\u001b'],
+		['a half code at the end', 'a\u001b[3', 'a', '\u001b[3'],
+	])('splits the unfinished escape of %s', (_name, text, complete, unfinished) => {
+		expect(splitUnfinishedEscape(text)).toEqual({ complete, unfinished });
 	});
 });
