@@ -26,11 +26,13 @@ const normalized = (text: string) =>
  * it can hold the whole note, so it is cut down to the lines the section covers when it is longer.
  */
 export function sectionLines(section: Section): string {
-	const lines = section.text.split('\n');
+	let text = section.text;
+	while (text.endsWith('\n')) text = text.slice(0, -1);
+	const lines = text.split('\n');
 	const span = section.lineEnd - section.lineStart + 1;
 	return lines.length > span
 		? lines.slice(section.lineStart, section.lineEnd + 1).join('\n')
-		: section.text;
+		: text;
 }
 
 /**
@@ -66,5 +68,5 @@ export function codeInSection(
 	language: string,
 ): string | undefined {
 	const fence = findFences(sectionLines(section))[position];
-	return fence?.language === language ? fence.body : undefined;
+	return fence?.language.toLowerCase() === language.toLowerCase() ? fence.body : undefined;
 }

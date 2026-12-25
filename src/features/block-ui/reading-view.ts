@@ -32,11 +32,11 @@ export function createReadingViewProcessor(
 					path: context.sourcePath,
 					index: block.index,
 					language: block.language,
-					// The newest section text. When the section no longer has this block, the code from
-					// the time of drawing stays, and Obsidian draws the section again soon.
+					// The newest section text. Nothing when this block is gone or changed its language,
+					// so the old code never runs; Obsidian draws the section again soon.
 					getCode: () => {
 						const current = context.getSectionInfo(element) ?? section;
-						return codeInSection(current, block.position, block.language) ?? block.code;
+						return codeInSection(current, block.position, block.language);
 					},
 				},
 				element.ownerDocument,

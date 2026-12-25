@@ -66,6 +66,15 @@ describe('codeInSection', () => {
 		expect(codeInSection(part('```go\nx\n```'), 0, 'python')).toBeUndefined();
 	});
 
+	it('keeps section text that ends with a newline whole', () => {
+		const text = part('```python\nnew\n```\n');
+		expect(codeInSection({ ...text, lineEnd: 2 }, 0, 'python')).toBe('new');
+	});
+
+	it('matches the language of a fence without regard to case', () => {
+		expect(codeInSection(part('```Python\nnew\n```'), 0, 'Python')).toBe('new');
+	});
+
 	it('cuts a section down when the text holds the whole note', () => {
 		const whole = { text: note, lineStart: 6, lineEnd: 8 };
 		expect(codeInSection(whole, 0, 'text')).toBe('x');
