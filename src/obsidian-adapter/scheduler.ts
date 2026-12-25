@@ -1,6 +1,6 @@
 import type { Scheduler } from '../features/block-session';
 
-/** Timers of the window Obsidian runs in, so they also work in popout windows. */
+/** Timers of the main window. They keep running while a note is open in a popout window. */
 export const windowScheduler: Scheduler = {
 	now: () => Date.now(),
 	setTimer: (task, delayMilliseconds) => window.setTimeout(task, delayMilliseconds),

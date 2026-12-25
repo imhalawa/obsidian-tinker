@@ -9,7 +9,8 @@ import {
 	type BarDependencies,
 } from './features/block-ui';
 import { registerBlockCommands } from './features/commands';
-import { askFirstRun } from './features/first-run';
+import { askFirstRun, createAskOnce } from './features/first-run';
+import { findLanguage } from './features/language-map';
 import { startRun } from './features/runner';
 import { SavedOutputStore } from './features/saved-output';
 import { SessionRegistry } from './features/sessions';
@@ -24,7 +25,18 @@ export default class TinkerPlugin extends Plugin {
 	private registry: SessionRegistry | null = null;
 	private readonly directory = new BarDirectory();
 	private readonly editorExtensions: Extension[] = [];
-	private firstRunQuestion: Promise<boolean> | null = null;
+	private bars: BarDependencies | null = null;
+	private unloaded = false;
+	private languageSignature = '';
+	private readonly askOnce = createAskOnce(
+		() => this.settings.noticeAccepted,
+		() => askFirstRun(this.app),
+		async () => {
+			this.settings.noticeAccepted = true;
+			await this.saveAll();
+		},
+		() => new Notice('Tinker could not save your answer. It will ask again next time.'),
+	);
 
 	async onload(): Promise<void> {
 		const raw: unknown = await this.loadData().catch(() => {
@@ -42,7 +54,7 @@ export default class TinkerPlugin extends Plugin {
 			tempRoot: join(tmpdir(), 'tinker'),
 			workingDirectory: () => vaultFolder(this.app),
 			store: this.store,
-			persist: () => void this.saveAll(),
+			persist: () => void this.saveAll().catch(() => this.warnNotSaved()),
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,
@@ -56,6 +68,8 @@ export default class TinkerPlugin extends Plugin {
 			requestRun: (path, index, language, code) =>
 				void this.requestRun(registry, path, index, language, code),
 		};
+		this.bars = dependencies;
+		this.languageSignature = this.signature();
 		this.editorExtensions.push(createEditorExtension(dependencies));
 		this.registerEditorExtension(this.editorExtensions);
 		this.registerMarkdownPostProcessor(
@@ -95,25 +109,28 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.unloaded = true;
 		this.registry?.disposeAll();
 	}
 
-	/** Saves the settings and redraws the bars, which depend on the language map. */
+	/** Saves the settings. Redraws the bars only when the set of languages changed. */
 	async saveSettings(): Promise<void> {
 		await this.saveAll();
-		const registry = this.registry;
-		if (!registry) return;
+		const { bars } = this;
+		const signature = this.signature();
+		if (!bars || signature === this.languageSignature) return;
+		this.languageSignature = signature;
 		this.editorExtensions.length = 0;
-		this.editorExtensions.push(
-			createEditorExtension({
-				registry,
-				directory: this.directory,
-				getSettings: () => this.settings,
-				requestRun: (path, index, language, code) =>
-					void this.requestRun(registry, path, index, language, code),
-			}),
-		);
+		this.editorExtensions.push(createEditorExtension(bars));
 		this.app.workspace.updateOptions();
+	}
+
+	private signature(): string {
+		return this.settings.languages.map((entry) => entry.key).join('\n');
+	}
+
+	private warnNotSaved(): void {
+		new Notice('Tinker could not save its data.');
 	}
 
 	private async saveAll(): Promise<void> {
@@ -127,20 +144,11 @@ export default class TinkerPlugin extends Plugin {
 		language: string,
 		code: string,
 	): Promise<void> {
-		if (!this.settings.noticeAccepted && !(await this.askOnce())) return;
+		if (!findLanguage(this.settings.languages, language)) {
+			new Notice(`Tinker has no command for "${language}". Add one in Settings, Tinker.`);
+			return;
+		}
+		if (!(await this.askOnce()) || this.unloaded) return;
 		registry.run(path, index, language, code);
-	}
-
-	/** Shows the first-run notice once, even when Run is pressed twice. */
-	private askOnce(): Promise<boolean> {
-		this.firstRunQuestion ??= askFirstRun(this.app).then(async (accepted) => {
-			this.firstRunQuestion = null;
-			if (accepted) {
-				this.settings.noticeAccepted = true;
-				await this.saveAll();
-			}
-			return accepted;
-		});
-		return this.firstRunQuestion;
 	}
 }
