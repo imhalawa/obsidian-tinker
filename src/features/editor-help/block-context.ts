@@ -46,7 +46,9 @@ export function blockContext(
 	const bodyLine = cursorLine - fence.openLine - 1;
 	const prefixWidth = bodyPrefixWidths(noteLines, fence)[bodyLine] ?? 0;
 	const lineLength = bodyLines[bodyLine]?.length ?? 0;
-	const character = Math.min(Math.max(cursor - lineStart - prefixWidth, 0), lineLength);
+	// A cursor inside the removed list indent or quote marker is not in the code.
+	if (cursor - lineStart < prefixWidth) return null;
+	const character = Math.min(cursor - lineStart - prefixWidth, lineLength);
 	const lineOffset = bodyLines.slice(0, bodyLine).reduce((sum, line) => sum + line.length + 1, 0);
 	const offsetInBlock = lineOffset + character;
 	const wordLength = offsetInBlock - wordStartBefore(fence.body, offsetInBlock);

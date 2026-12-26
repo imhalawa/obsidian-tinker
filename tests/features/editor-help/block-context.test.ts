@@ -81,12 +81,21 @@ describe('blockContext', () => {
 		});
 	});
 
-	it('moves a cursor inside the removed indent to the start of the code', () => {
+	it('gives nothing when the cursor is inside the removed list indent', () => {
 		const text = ['- ```python', '  ab', '  ```'].join('\n');
-		const offset = text.indexOf('ab') - 1;
-		expect(blockContext(text, offset, languages)).toMatchObject({
+		expect(blockContext(text, text.indexOf('ab') - 1, languages)).toBeNull();
+	});
+
+	it('gives nothing when the cursor is inside the quote marker', () => {
+		const text = ['> ```python', '> ab', '> ```'].join('\n');
+		expect(blockContext(text, text.indexOf('> ab') + 1, languages)).toBeNull();
+	});
+
+	it('still completes with the cursor at the start of the code after a quote marker', () => {
+		const text = ['> ```python', '> ab', '> ```'].join('\n');
+		expect(blockContext(text, text.indexOf('ab'), languages)).toMatchObject({
 			offsetInBlock: 0,
-			wordFrom: offset,
+			wordFrom: text.indexOf('ab'),
 		});
 	});
 
