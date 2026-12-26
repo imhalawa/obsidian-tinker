@@ -190,6 +190,17 @@ export class ObsidianApp {
 		this.process.kill('SIGKILL');
 		this.display?.kill('SIGKILL');
 		await exited;
-		rmSync(this.workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+		// Electron's helper processes can still write for a moment after the main process is gone.
+		// A temporary folder left behind is no reason to fail a test run.
+		try {
+			rmSync(this.workspace, {
+				recursive: true,
+				force: true,
+				maxRetries: 30,
+				retryDelay: 200,
+			});
+		} catch {
+			// Left for the system to clean up.
+		}
 	}
 }
