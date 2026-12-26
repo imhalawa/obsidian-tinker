@@ -86,8 +86,9 @@ export function createErrorMarks(language: string) {
 			}
 			return next;
 		},
+		// Outer, so the highlighter's token elements sit inside one underline and do not cut it up.
 		provide: (self) =>
-			EditorView.decorations.from(self, ({ errors }) =>
+			EditorView.outerDecorations.from(self, ({ errors }) =>
 				Decoration.set(
 					errors.map((mark) => underline.range(mark.from, mark.to)),
 					true,
