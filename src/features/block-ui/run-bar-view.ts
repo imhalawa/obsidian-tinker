@@ -11,6 +11,8 @@ export interface RunBarContext {
 	/** Says what the block is, for screen readers: "block 2, java". */
 	blockLabel: string;
 	isOlderCode(): boolean;
+	/** Shows a tooltip on hover. Called again with new words when a button is renamed. */
+	setTooltip(element: HTMLElement, text: string): void;
 	onRun(): void;
 	onClear(): void;
 	createSurface(container: HTMLElement): OutputSurface;
@@ -66,6 +68,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		button.append(createIcon(context.document, icon));
 		const rename = (label: string) => {
 			button.setAttribute('aria-label', label);
+			context.setTooltip(button, label);
 		};
 		rename(name);
 		return { button, rename };
@@ -161,16 +164,22 @@ export function createRunBar(context: RunBarContext): RunBar {
 		showDraft();
 	});
 
-	// After a drag the output holds focus. Typing and Ctrl+C there still reach the program.
+	// After a drag, or a Tab, the output holds focus. The program's keys still reach it from there.
 	terminalRegion.addEventListener('keydown', (event) => {
-		if (event.target === field || field.disabled) return;
+		if (event.target === field) return;
 		const selecting = context.document.getSelection()?.isCollapsed === false;
-		if (event.key === 'c' && event.ctrlKey) {
-			if (!selecting) {
+		if (event.ctrlKey && event.key === 'c') {
+			if (session.state.kind === 'running' && !selecting) {
 				event.preventDefault();
 				void stop();
 			}
-		} else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+		} else if (event.ctrlKey && event.key === 'd') {
+			if (session.inputOpen) {
+				event.preventDefault();
+				session.endInput();
+				render();
+			}
+		} else if (!field.disabled && !event.ctrlKey && !event.metaKey && !event.altKey) {
 			if (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace')
 				field.focus();
 		}

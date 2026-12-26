@@ -7,6 +7,8 @@ export interface BarDependencies {
 	registry: SessionRegistry;
 	directory: BarDirectory;
 	getSettings(): TinkerSettings;
+	/** Shows a tooltip on hover. Called again with new words when a button is renamed. */
+	setTooltip(element: HTMLElement, text: string): void;
 	/** Asks for the first-run notice when needed, then runs. */
 	requestRun(path: string, index: number, language: string, code: string): void;
 }
