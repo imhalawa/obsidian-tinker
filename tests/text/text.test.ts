@@ -7,6 +7,7 @@ import {
 	normalizeNewlines,
 	parseLanguageSettingKey,
 	parseOpeningFenceLine,
+	skipEscapeRest,
 	splitUnfinishedEscape,
 	stripAnsi,
 	withoutTrailingCarriageReturn,
@@ -26,6 +27,13 @@ describe('text helpers', () => {
 		expect(firstWord('java  title')).toBe('java');
 		expect(firstWord('')).toBe('');
 		expect(firstWord('  java')).toBe('java');
+	});
+	it.each([
+		['the rest with its final character', '11m text', ' text', true],
+		['a rest that has no end yet', '111', '', false],
+		['a text that is not part of a code', '\nabc', '\nabc', true],
+	])('skips %s', (_name, text, rest, finished) => {
+		expect(skipEscapeRest(text)).toEqual({ rest, finished });
 	});
 	it('strips color codes', () => {
 		expect(stripAnsi('\u001b[31mred\u001b[0m')).toBe('red');
