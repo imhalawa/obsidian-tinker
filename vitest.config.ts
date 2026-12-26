@@ -8,6 +8,8 @@ export default defineConfig({
 	},
 	test: {
 		testTimeout: 30000,
+		// A Java driver can take a while to start on a busy Windows runner.
+		hookTimeout: 60000,
 		include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
 		coverage: {
 			provider: 'v8',
