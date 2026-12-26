@@ -3,6 +3,7 @@ import type { JavaHelp } from '../java-help';
 import type { Completion, TextEdit } from '../lsp';
 import { textForBlock } from './block-text';
 import type { AddedLines, CompletionItem, CompletionSource } from './completion-source';
+import { endsAfterDot } from './java-code';
 import { keywordsByLanguage } from './keywords';
 import { wordStartBefore } from './words-source';
 
@@ -49,11 +50,12 @@ function popupItem(found: Completion, blockStart: number): CompletionItem[] {
 export function createJavaSource(java: Pick<JavaHelp, 'complete'>): CompletionSource {
 	return {
 		async complete({ language, blockText, offsetInBlock, earlierBlocks, explicit }) {
-			if (language !== 'java') return null;
+			if (language.toLowerCase() !== 'java') return null;
 			const wordStart = wordStartBefore(blockText, offsetInBlock);
 			const typed = blockText.slice(wordStart, offsetInBlock);
 			const before = blockText.slice(0, wordStart);
-			if (typed === '' && !explicit && !before.endsWith('.')) return null;
+			const afterDot = endsAfterDot(before);
+			if (typed === '' && !explicit && !(afterDot && before.endsWith('.'))) return null;
 
 			const blocks = [...earlierBlocks, blockText].map((body) => ({ body }));
 			const { text, startLines } = textForBlock(blocks, earlierBlocks.length);
@@ -71,7 +73,7 @@ export function createJavaSource(java: Pick<JavaHelp, 'complete'>): CompletionSo
 				.filter((item) => item.label !== typed || item.addedLines);
 			if (items.length === 0) return null;
 			// After a dot only a member can stand.
-			if (!before.trimEnd().endsWith('.')) {
+			if (!afterDot) {
 				const lower = typed.toLowerCase();
 				for (const label of keywordsByLanguage['java'] ?? []) {
 					if (label !== typed && label.startsWith(lower))

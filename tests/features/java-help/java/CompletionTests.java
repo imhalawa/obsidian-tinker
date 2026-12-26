@@ -129,6 +129,13 @@ public class CompletionTests {
 				"import java.util.Arr|");
 		noImport("adds no import inside an import line", "Arrays", "import java.util.Arr|;\nclass A {}");
 
+		offers("offers names after a comment that ends in a dot", List.of("counter"), List.of(),
+				"int counter = 0;\n// Count it.\ncou|");
+		offers("completes a member before a line comment", List.of("toUpperCase"), List.of(),
+				"String s = \"a\";\ns.| // shout\nIO.println(s);");
+		offers("completes a member before a block comment", List.of("toUpperCase"), List.of(),
+				"String s = \"a\";\ns.| /* shout */\nfoo();");
+
 		exactly("lists no names after the point of a number", List.of(), "int x = 0;\nx = 3.|");
 		exactly("lists nothing inside a string", List.of(), "String s = \"Math.|\";");
 		exactly("lists nothing inside a comment", List.of(), "int a = 1; // Mat|");

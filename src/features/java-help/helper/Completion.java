@@ -76,7 +76,7 @@ final class Completion {
 		String typed = note.substring(from, offset);
 
 		String after = note.substring(to);
-		String next = after.stripLeading();
+		String next = afterComments(after);
 		boolean separated = !next.isEmpty() && SEPARATORS.indexOf(next.charAt(0)) >= 0;
 		var search = Search.in(note.substring(0, from) + MARK + (separated ? "" : ";") + after, starts);
 		// Unfinished code may only be readable when what follows the cursor is left out.
@@ -84,6 +84,18 @@ final class Completion {
 			search = Search.in(note.substring(0, from) + MARK + closers(note.substring(block, from)), starts);
 		}
 		return search.path == null ? NOTHING : search.found(typed);
+	}
+
+	/** The code from its first character that is neither blank nor in a comment. */
+	private static String afterComments(String code) {
+		String rest = code.stripLeading();
+		while (rest.startsWith("//") || rest.startsWith("/*")) {
+			boolean line = rest.startsWith("//");
+			int end = line ? rest.indexOf('\n') : rest.indexOf("*/", 2);
+			if (end < 0) return "";
+			rest = rest.substring(end + (line ? 1 : 2)).stripLeading();
+		}
+		return rest;
 	}
 
 	/** The brackets that are open at the end of the code, closed, with the `;` a statement needs. */
@@ -199,9 +211,13 @@ final class Completion {
 		}
 
 		private boolean followsDot() {
-			int at = joined.note().indexOf(MARK, joined.currentStart()) - 1;
-			while (at >= 0 && Character.isWhitespace(joined.note().charAt(at))) at--;
-			return at >= 0 && joined.note().charAt(at) == '.';
+			int mark = joined.note().indexOf(MARK, joined.currentStart());
+			var last = new char[1];
+			Code.walk(joined.note().substring(0, mark), joined.currentStart(), (at, next) -> {
+				if (!Character.isWhitespace(next)) last[0] = next;
+				return true;
+			});
+			return last[0] == '.';
 		}
 
 		private boolean matches(CharSequence name) {
