@@ -64,6 +64,24 @@ describe('block completion keys', () => {
 		expect(view.state.doc.toString()).toContain('\ntotal\n```');
 	});
 
+	it('offers and accepts a word when the cursor is in the middle of another word', async () => {
+		const text = '```python\ntotal = 1\ntotalx\n```';
+		const view = viewAt(text, text.indexOf('totalx') + 3);
+		await openList(view);
+		expect(completionStatus(view.state)).toBe('active');
+		expect(press(view, 'Tab')).toBe(true);
+		expect(view.state.doc.toString()).toBe('```python\ntotal = 1\ntotal\n```');
+	});
+
+	it('offers nothing with the cursor right after a quote marker', async () => {
+		const text = '> ```python\n> ab\n> abc\n> ```';
+		const view = viewAt(text, text.indexOf('> ab\n') + 1);
+		startCompletion(view);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(completionStatus(view.state)).toBeNull();
+		expect(view.state.doc.toString()).toBe(text);
+	});
+
 	it('does nothing on Tab or Enter outside a block', () => {
 		const text = 'plain\n' + inBlock;
 		const view = viewAt(text, 5);

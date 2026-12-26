@@ -85,7 +85,9 @@ export function blockCompletion(getSettings: () => BlockCompletionSettings): Ext
 			boost: item.rank,
 		}));
 		// No validFor: CodeMirror then asks again when the prefix changes, longer or shorter.
-		return { from: wordFrom, to: wordTo, options };
+		// filter: false, because the source already filtered. CodeMirror would match the options
+		// against the whole word, also the part after the cursor, and drop a good match.
+		return { from: wordFrom, to: wordTo, options, filter: false };
 	}
 
 	const blockKeys = Prec.highest(
