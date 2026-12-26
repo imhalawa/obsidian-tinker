@@ -5,6 +5,10 @@
 	--tinker-pad: var(--size-4-3);
 }
 
+.tinker-bar-slot {
+	padding-top: var(--size-4-1);
+}
+
 .tinker-bar {
 	margin: 0 0 var(--size-4-3);
 	color: var(--text-normal);
@@ -285,7 +289,14 @@
 }
 
 .cm-line.tinker-code-line.tinker-code-line.tinker-code-line.tinker-code-nowrap {
+	box-sizing: border-box;
+	min-width: calc(var(--tinker-pad) * 2 + var(--tinker-code-width, 0ch));
 	white-space: pre;
+}
+
+/* The gutter takes room only on lines that show a number. */
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line.tinker-code-nowrap[data-tinker-line] {
+	min-width: calc(var(--tinker-gutter) + var(--tinker-pad) * 2 + var(--tinker-code-width, 0ch));
 }
 
 /* Colors a program asks for. The 16 standard colors follow the theme; others come from a property. */
