@@ -494,6 +494,48 @@ describe('Python driver: output of child processes and raw writes', () => {
 	}, 10000);
 });
 
+describe('Python driver: child processes and the protocol input', () => {
+	it('gives a child that reads stdin an end of file at once', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; print(repr(sys.stdin.read()))'])",
+		);
+		expect(joinedOut(messages)).toBe("''\n");
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+	});
+
+	it('does not let a child eat the next run message', async () => {
+		const driver = await startReady();
+		await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdin.read()'])",
+		);
+		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('still reads input() after a child read stdin', async () => {
+		const driver = await startReady();
+		await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdin.read()'])",
+		);
+		const since = driver.messages.length;
+		driver.send({ type: 'run', id: 'ask', code: 'input()' });
+		await driver.waitFor((message) => message.type === 'need-input', since);
+		driver.send({ type: 'input', text: 'Ada' });
+		const value = await driver.waitFor((message) => message.type === 'value', since);
+		expect(value).toEqual({ type: 'value', bundle: { 'text/plain': "'Ada'" } });
+	});
+
+	it('gives the code an empty file at descriptor 0', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('import os\nos.read(0, 10)');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': "b''" }]);
+	});
+});
+
 describe('Python driver: input', () => {
 	it('asks Tinker for a line and returns it from input()', async () => {
 		const driver = await startReady();

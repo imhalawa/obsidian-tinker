@@ -123,10 +123,12 @@ class FdCapture:
     extensions and sys.__stdout__. Without this it would share the protocol
     pipe and could glue itself onto a JSON line.
 
-    `start` keeps the protocol pipe on duplicates of the descriptors, so
-    nothing the user runs can write to it. The duplicates are not inheritable,
-    so child processes never get them. Descriptors 1 and 2 then point at a
-    new pipe. A daemon thread reads it and passes the text on as stdout.
+    `start` keeps the protocol pipes on duplicates of descriptors 0, 1 and 2,
+    so nothing the user runs can write to or read from them. The duplicates
+    are not inheritable, so child processes never get them. Descriptor 0 then
+    points at the null device, so a child that reads stdin gets an end of file
+    and cannot eat a protocol message. Descriptors 1 and 2 point at a new
+    pipe. A daemon thread reads it and passes the text on as stdout.
     The two streams cannot be told apart on this pipe.
 
     Limits. A raw `os.write` next to a `print` can still be reordered: the
@@ -150,15 +152,19 @@ class FdCapture:
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
     def start(self):
-        """Returns the protocol sink and the notes file. Call `attach` next."""
+        """Returns the protocol source, sink and the notes file. Call `attach` next."""
         for stream in (sys.__stdout__, sys.__stderr__):
             self.flush_stream(stream)
+        source = os.fdopen(os.dup(0), "rb")
         sink = os.fdopen(os.dup(1), "wb")
         notes = os.fdopen(os.dup(2), "w", encoding="utf-8", errors="replace")
         self.reader_fd, self.writer_fd = os.pipe()
         os.dup2(self.writer_fd, 1)
         os.dup2(self.writer_fd, 2)
-        return sink, notes
+        empty_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(empty_fd, 0)
+        os.close(empty_fd)
+        return source, sink, notes
 
     def attach(self, output):
         self.output = output
@@ -619,8 +625,8 @@ def main():
     ):
         sys.path[0] = ""
     capture = FdCapture()
-    sink, notes = capture.start()
-    protocol = Protocol(sys.stdin.buffer, sink, notes)
+    source, sink, notes = capture.start()
+    protocol = Protocol(source, sink, notes)
     session = Session(protocol, capture)
     capture.attach(session.output)
     try:
