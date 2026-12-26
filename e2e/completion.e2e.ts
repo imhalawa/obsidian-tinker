@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ObsidianApp } from './support/obsidian-app';
+import { ObsidianApp, waitFor } from './support/obsidian-app';
 import { TinkerPage } from './support/tinker-page';
 
 let app: ObsidianApp;
@@ -43,6 +43,33 @@ describe('code completion', () => {
 		expect(await page.line(5)).toBe('');
 		expect(await page.line(6)).toBe('```');
 		expect(await page.completions()).toEqual([]);
+	});
+
+	// Needs a JDK 25 or newer on PATH, as Java help itself does.
+	it('lists the members of a value after a dot, as Java knows them', async () => {
+		await page.openNote(
+			'complete-member.md',
+			'# Java\n\n```java\nString hello = "hi";\n\n```\n',
+		);
+		await page.waitForBars(1);
+		await page.setCursor(4, 0);
+		await app.insertText('hello');
+		// Java starts with the first typing and gives nothing until then, so ask again.
+		await waitFor('Java to list the members', async () => {
+			await app.insertText('.');
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			if ((await page.completions()).includes('length')) return true;
+			await page.pressKeys('Backspace');
+			return null;
+		});
+		await app.insertText('toUpp');
+		await page.waitForCompletion('toUpperCase');
+		expect(await page.completionSources()).toEqual([expect.stringMatching(/^Java \d+$/)]);
+		await page.shoot('java-completion', 'light');
+		await page.shoot('java-completion', 'dark');
+		await page.waitForCompletion('toUpperCase');
+		await app.press('Tab');
+		expect(await page.line(4)).toBe('hello.toUpperCase');
 	});
 
 	it('shows no completion outside code blocks', async () => {

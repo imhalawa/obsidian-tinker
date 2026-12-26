@@ -113,6 +113,13 @@ export class TinkerPage {
 		);
 	}
 
+	/** The names of the sources shown above the completions. */
+	completionSources(): Promise<string[]> {
+		return this.app.evaluate(
+			'[...activeDocument.querySelectorAll(".cm-tooltip-autocomplete completion-section")].map((s) => s.textContent)',
+		);
+	}
+
 	async waitForCompletion(label: string): Promise<void> {
 		await waitFor(`the completion "${label}"`, async () =>
 			(await this.completions()).includes(label) ? true : null,
