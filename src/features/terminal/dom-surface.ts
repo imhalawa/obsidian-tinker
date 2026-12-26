@@ -42,6 +42,9 @@ function escapeEnd(text: string, start: number): number {
 	for (let index = start + 2; index < text.length; index++) {
 		const code = text.charCodeAt(index);
 		if (code >= 0x40 && code <= 0x7e) return index + 1;
+		// Only parameter and intermediate characters belong to a code. A line break or any other
+		// control character ends it unfinished and stays in the text.
+		if (code < 0x20 || code > 0x3f) return index;
 	}
 	return text.length;
 }

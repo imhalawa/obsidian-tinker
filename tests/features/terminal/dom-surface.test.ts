@@ -555,6 +555,12 @@ describe('capping lines', () => {
 		expect(colored?.className).toContain('tinker-fg');
 	});
 
+	it('keeps a carriage return update after an unfinished code on a capped line', () => {
+		const { container, surface } = make(5);
+		surface.write('stdout', `${'a'.repeat(50)}${esc}[12\r100%\n`);
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('100%');
+	});
+
 	it('keeps a carriage return update after a long stretch of text', () => {
 		const { container, surface } = make(5);
 		surface.write('stdout', `${'a'.repeat(5000)}\r100%\n`);

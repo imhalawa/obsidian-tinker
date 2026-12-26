@@ -64,6 +64,23 @@ describe('OutputLog colors in odd input', () => {
 	});
 });
 
+describe('OutputLog colors kept with a line', () => {
+	const esc = String.fromCharCode(27);
+
+	it('does not count the saved color prefix against the line limit', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${esc}[31m${'a'.repeat(10)}\n`);
+		expect(log.lines()[0]?.text).toBe(`${esc}[31m${'a'.repeat(10)}`);
+	});
+
+	it('tells the colors the stream ends in, also after a cut line', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${esc}[31m${'a'.repeat(30)}\n`);
+		expect(log.endingStyleCodes('stdout')).toBe(`${esc}[31m`);
+		expect(log.endingStyleCodes('stderr')).toBe('');
+	});
+});
+
 describe('OutputLog', () => {
 	it('starts empty', () => {
 		const log = new OutputLog(10);

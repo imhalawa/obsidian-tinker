@@ -27,6 +27,8 @@ interface PendingLine {
 	dropped: boolean;
 	/** The colors in force where the line began. They are saved with its text. */
 	start: AnsiStyle;
+	/** How many characters at the start of `text` are color codes. They do not count toward the limit. */
+	lead: number;
 }
 
 const ellipsis = '…';
@@ -37,6 +39,24 @@ const longestUnfinishedEscape = 64;
 
 /** A huge chunk is split in steps of this many lines, so old lines are dropped as it goes. */
 const evictEvery = 2_000;
+
+/** How many characters at the start of the text are color codes such as `ESC[31m`. */
+function leadingCodes(text: string): number {
+	let end = 0;
+	while (text[end] === escapeCharacter && text[end + 1] === '[') {
+		let index = end + 2;
+		while (index < text.length && ((text[index] ?? '') === ';' || isDigit(text, index)))
+			index++;
+		if (text[index] !== 'm') break;
+		end = index + 1;
+	}
+	return end;
+}
+
+function isDigit(text: string, index: number): boolean {
+	const code = text.charCodeAt(index);
+	return code >= 48 && code <= 57;
+}
 
 function isLowSurrogate(text: string, index: number): boolean {
 	const code = text.charCodeAt(index);
@@ -72,6 +92,7 @@ const emptyPending = (): PendingLine => ({
 	order: 0,
 	dropped: false,
 	start: {},
+	lead: 0,
 });
 
 /**
@@ -161,6 +182,11 @@ export class OutputLog {
 		this.evict();
 	}
 
+	/** The code that sets the colors a stream ends in, or '' when it ends plain. */
+	endingStyleCodes(stream: ProgramStream): string {
+		return styleCodes(this.running[stream]);
+	}
+
 	/** Returns the text as the log keeps it, which may be clipped. */
 	writeInput(text: string): string {
 		this.flushPending();
@@ -206,15 +232,25 @@ export class OutputLog {
 	}
 
 	private clip(text: string, start: AnsiStyle = {}): string {
-		return text.length > this.maxLineLength
-			? this.closed(`${firstCharactersOf(text, this.maxLineLength)}${ellipsis}`, start)
+		// The color codes a saved line starts with are not part of what the limit counts.
+		const lead = leadingCodes(text);
+		return text.length - lead > this.maxLineLength
+			? this.closed(
+					`${text.slice(0, lead)}${firstCharactersOf(text.slice(lead), this.maxLineLength)}${ellipsis}`,
+					start,
+				)
 			: text;
 	}
 
 	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
 	private join(line: PendingLine, text: string, style: AnsiStyle): void {
 		if (line.cut || line.dropped || text === '') return;
-		const room = this.maxLineLength - line.text.length;
+		if (line.text === '') {
+			line.lead = leadingCodes(text);
+			line.text = text.slice(0, line.lead);
+			text = text.slice(line.lead);
+		}
+		const room = this.maxLineLength - (line.text.length - line.lead);
 		if (text.length <= room) {
 			line.text += text;
 		} else {
