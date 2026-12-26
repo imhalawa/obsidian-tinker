@@ -9,3 +9,5 @@ export { createLspClient, parsePublishedDiagnostics } from './client';
 export type { Diagnostic, LspClient, PublishedDiagnostics } from './client';
 export { parseCompletions } from './client';
 export type { Completion, TextEdit } from './client';
+export { parseHover, parseSignatureHelp } from './client';
+export type { Hover, SignatureHelp } from './client';
