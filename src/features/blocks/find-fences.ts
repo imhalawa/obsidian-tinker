@@ -152,6 +152,14 @@ function spacesAfterMarker(prefix: Remainder): number {
 	return columnsOf(gap, prefix.column + columnsOf(markers, prefix.column));
 }
 
+/** The part of an opening prefix after its last quote marker. List markers before it are skipped. */
+function afterLastQuote(prefix: string): Remainder {
+	const last = prefix.lastIndexOf('>');
+	if (last < 0) return { text: prefix, column: 0 };
+	const column = columnsOf(prefix.slice(0, last + 1), 0);
+	return withoutQuote({ text: prefix.slice(last), column: column - 1 }) ?? { text: '', column };
+}
+
 function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const opening = parseOpeningFenceLine(line);
 	if (!opening) return null;
@@ -159,7 +167,7 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
 	const quoteDepth = [...prefix].filter((character) => character === '>').length;
-	const afterQuotes = withoutQuotes(prefix, quoteDepth) ?? { text: '', column: 0 };
+	const afterQuotes = afterLastQuote(prefix);
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
 	const hasListMarker = afterQuotes.text.trim() !== '';
 	if (hasListMarker && spacesAfterMarker(afterQuotes) > maxListGap) return null;

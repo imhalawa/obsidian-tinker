@@ -267,4 +267,21 @@ describe('findFences', () => {
 		const note = ['> - item', '>', '>     ```python', '>     print(1)', '>     ```'].join('\n');
 		expect(findFences(note)).toHaveLength(1);
 	});
+
+	it('finds a fence opened in a quote on a list marker line', () => {
+		const note = ['- > ```python', '  > print(1)', '  > ```'].join('\n');
+		expect(findFences(note)).toMatchObject([
+			{ language: 'python', body: 'print(1)', openLine: 0, closeLine: 2, prefix: '- > ' },
+		]);
+	});
+
+	it('finds a fence in a quote inside a list item', () => {
+		const note = ['- item', '  > ```python', '  > print(1)', '  > ```'].join('\n');
+		expect(findFences(note)).toMatchObject([{ body: 'print(1)', openLine: 1, closeLine: 3 }]);
+	});
+
+	it('strips a list marker that follows a quote inside a list item', () => {
+		const note = ['- > - ```python', '  >   print(1)', '  >   ```'].join('\n');
+		expect(findFences(note)).toMatchObject([{ body: 'print(1)', openLine: 0, closeLine: 2 }]);
+	});
 });
