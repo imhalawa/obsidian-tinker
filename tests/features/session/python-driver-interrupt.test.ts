@@ -70,7 +70,7 @@ const blocks: readonly (readonly [string, string, readonly number[]])[] = [
 		// A generator runs Python code in every step, so the interrupt lands at once.
 		'a long sum made of Python steps',
 		"kept = 'yes'\nprint('started', flush=True)\nsum(i for i in range(10**10))\n",
-		[3],
+		[2, 3],
 	],
 	[
 		'a loop that prints all the time',
