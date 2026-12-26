@@ -129,6 +129,7 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 		let stopRequested = false;
 		let cancelledByUser = false;
 		let sawError = false;
+		const sessionIsUp = () => listeners.onSessionStarting?.(false);
 		let lineOpen = false;
 		let resolveResult: (result: RunResult) => void = () => undefined;
 		const result = new Promise<RunResult>((resolve) => (resolveResult = resolve));
@@ -224,12 +225,16 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 
 		const go = async () => {
 			for (let attempt = 0; attempt < 2; attempt++) {
+				listeners.onSessionStarting?.(true);
 				try {
 					managed = await options.manager().sessionFor(note, language);
 				} catch (error) {
+					if (stopRequested) return;
+					sessionIsUp();
 					return finish(failedToStart(error));
 				}
 				if (stopRequested) return;
+				sessionIsUp();
 				const queued = managed.queue.enqueue({ id: blockId, code: request.code, onEvent });
 				const outcome = await queued.outcome;
 				if (attempt === 0 && !stopRequested && refusedBeforeQueueing(outcome, queued)) {
@@ -241,6 +246,13 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 			}
 		};
 		void go();
+
+		/** The block has not reached the queue. It stops at once. A session that only it waited for is not started. */
+		const cancelStart = () => {
+			stopRequested = true;
+			finish({ kind: 'stopped', durationMs: elapsed() });
+			options.manager().cancelStart(note, language);
+		};
 
 		return {
 			workDirectory: '',
@@ -255,16 +267,13 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 			},
 			interrupt() {
 				if (run.phase === 'running') managed?.session.interrupt();
+				// Nothing runs yet, so an interrupt can only mean: give up the start.
+				else if (run.phase === 'starting') cancelStart();
 			},
 			async stop() {
 				if (run.phase === 'ended') return;
-				if (run.phase === 'starting') {
-					// The block has not reached the queue. It stops at once, and when the session
-					// is up the block is dropped. A session that only this block waited for ends.
-					stopRequested = true;
-					finish({ kind: 'stopped', durationMs: elapsed() });
-					options.manager().cancelStart(note, language);
-				} else if (run.phase === 'waiting') {
+				if (run.phase === 'starting') cancelStart();
+				else if (run.phase === 'waiting') {
 					cancelledByUser = true;
 					managed?.queue.cancelWaiting(blockId);
 				} else {

@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -431,17 +431,74 @@ describe('session manager: a session that is starting', () => {
 		expect(manager.sessions()).toEqual([{ note: 'a.md', language: 'python' }]);
 	});
 
-	it('ends the session of a block that gave up, once it is up', async () => {
+	it('drops the start of a block that gave up, before any driver runs', async () => {
 		const { checkPython, release } = slowStart();
 		const { manager, ended } = setup({ checkPython });
-		const pending = manager.sessionFor('a.md', 'python');
+		const pending = manager.sessionFor('a.md', 'python').catch((error: unknown) => error);
 		manager.cancelStart('a.md', 'python');
 		release();
-		const managed = await pending;
-		await managed.session.ended;
-		expect(managed.session.state).toBe('ended');
+		expect(await pending).toMatchObject({ reason: 'other' });
 		expect(manager.sessions()).toEqual([]);
-		expect(ended).toEqual(['a.md:python:stopped']);
+		expect(ended).toEqual([]);
+	});
+
+	it('kills a driver that is still starting when the block gave up', async () => {
+		const pidFile = join(tempRoot, 'slow-driver.pid');
+		const script = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => undefined, 1000)`;
+		const { manager, ended } = setup({
+			languages: [
+				{
+					key: 'python',
+					command: `${process.execPath} -e ${JSON.stringify(script)} {file}`,
+					extension: 'py',
+				},
+			],
+			checkPython: () =>
+				Promise.resolve({ status: 'ok', path: pythonCommand(), major: 3, minor: 13 }),
+		});
+		const pending = manager.sessionFor('a.md', 'python').catch((error: unknown) => error);
+		let pid = 0;
+		for (let turn = 0; turn < 200 && pid === 0; turn++) {
+			await new Promise((resolve) => setTimeout(resolve, 25));
+			pid = Number(existsSync(pidFile) ? readFileSync(pidFile, 'utf8') : 0);
+		}
+		expect(isAlive(pid)).toBe(true);
+		manager.cancelStart('a.md', 'python');
+		expect(await pending).toMatchObject({ reason: 'other' });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(isAlive(pid)).toBe(false);
+		expect(manager.sessions()).toEqual([]);
+		expect(ended).toEqual([]);
+	});
+
+	it('keeps the start going while another block still waits for it', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager, ended } = setup({ checkPython });
+		const first = manager.sessionFor('a.md', 'python');
+		const second = manager.sessionFor('a.md', 'python');
+		manager.cancelStart('a.md', 'python');
+		release();
+		const managed = await second;
+		expect(await first).toBe(managed);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(managed.session.state).toBe('idle');
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language: 'python' }]);
+		expect(ended).toEqual([]);
+		const run = await runQueued(managed, 'x = 41\nx + 1');
+		expect(plainValues(run.events)).toEqual(['42']);
+	});
+
+	it('gives a working session to a block that runs again at once after giving up', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager } = setup({ checkPython });
+		const first = manager.sessionFor('a.md', 'python').catch((error: unknown) => error);
+		manager.cancelStart('a.md', 'python');
+		const second = manager.sessionFor('a.md', 'python');
+		release();
+		expect(await first).toMatchObject({ reason: 'other' });
+		const managed = await second;
+		const run = await runQueued(managed, 'x = 41\nx + 1');
+		expect(plainValues(run.events)).toEqual(['42']);
 	});
 
 	it('leaves a session alone when its start was not given up on', async () => {
@@ -455,13 +512,13 @@ describe('session manager: a session that is starting', () => {
 	it('gives a new session to a block that comes after the start was given up on', async () => {
 		const { checkPython, release } = slowStart();
 		const { manager } = setup({ checkPython });
-		const first = manager.sessionFor('a.md', 'python');
+		const first = manager.sessionFor('a.md', 'python').catch((error: unknown) => error);
 		manager.cancelStart('a.md', 'python');
 		release();
-		const old = await first;
+		await first;
 		const next = await manager.sessionFor('a.md', 'python');
-		expect(next).not.toBe(old);
 		expect(next.session.state).toBe('idle');
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language: 'python' }]);
 	});
 
 	it('stops the session of a note that is still starting', async () => {

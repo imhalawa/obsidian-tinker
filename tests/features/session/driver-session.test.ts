@@ -69,6 +69,56 @@ describe('start', () => {
 		expect(error).toMatchObject({ reason: 'timeout' });
 	});
 
+	it('waits a full minute for a slow driver, and then says what to do', async () => {
+		const clock = new FakeScheduler();
+		let settled = false;
+		const pending = startDriverSession({
+			invocation: { program: process.execPath, args: ['-e', quietly] },
+			workingDirectory: process.cwd(),
+			label: 'Java',
+			listener: { onNotice: () => undefined },
+			scheduler: clock,
+		}).catch((error: unknown) => error);
+		void pending.then(() => (settled = true));
+		clock.advance(59_999);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(settled).toBe(false);
+		clock.advance(1);
+		const error = await pending;
+		expect((error as Error).message).toBe(
+			'The Java session did not become ready within 60 s. Check that Java starts in a terminal, then run the block again.',
+		);
+	});
+
+	it('stops a driver that is still starting when the start is aborted', async () => {
+		const abort = new AbortController();
+		const pending = startDriverSession({
+			invocation: { program: process.execPath, args: ['-e', quietly] },
+			workingDirectory: process.cwd(),
+			label: 'Test',
+			listener: { onNotice: () => undefined },
+			signal: abort.signal,
+		}).catch((error: unknown) => error);
+		abort.abort();
+		expect(await pending).toMatchObject({
+			reason: 'other',
+			message: 'The Test session was stopped while starting.',
+		});
+	});
+
+	it('stops a driver at once when the signal is already aborted', async () => {
+		const abort = new AbortController();
+		abort.abort();
+		const error = await startDriverSession({
+			invocation: { program: process.execPath, args: ['-e', quietly] },
+			workingDirectory: process.cwd(),
+			label: 'Test',
+			listener: { onNotice: () => undefined },
+			signal: abort.signal,
+		}).catch((reason: unknown) => reason);
+		expect(error).toMatchObject({ reason: 'other' });
+	});
+
 	it('reports a driver that exits at once, with the end of its error output', async () => {
 		const error = await startDriverSession({
 			invocation: {

@@ -17,6 +17,8 @@ export interface RunListeners {
 	onInputRequested?(): void;
 	/** Runs in a session only: the block did not stop after an interrupt. */
 	onInterruptIgnored?(): void;
+	/** Runs in a session only: the session of the block is starting (true), or is up (false). */
+	onSessionStarting?(starting: boolean): void;
 }
 
 export type RunResult =

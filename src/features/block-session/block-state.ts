@@ -10,6 +10,8 @@ export type BlockState =
 			waitingForInput: boolean;
 			/** The program kept running after an interrupt. Only Stop ends it. */
 			interruptIgnored?: boolean;
+			/** The session of the block is still starting, which can take a while. */
+			startingSession?: boolean;
 	  }
 	| {
 			kind: 'finished';

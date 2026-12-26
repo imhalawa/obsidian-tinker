@@ -52,8 +52,8 @@ export interface SessionManager {
 	stopIdleOutside(open: ReadonlySet<string>): Promise<void>;
 	stopAll(): Promise<void>;
 	/**
-	 * A block that waits for a session to start gave up. The session that is starting is ended
-	 * when it is up, unless a block used it meanwhile. Does nothing when no session is starting.
+	 * A block that waits for a session to start gave up. When no block waits for it any more, the
+	 * driver that is starting is killed and the start fails. Does nothing when no session is starting.
 	 */
 	cancelStart(note: string, languageKey: string): void;
 	/** Every session that runs now, and every one that is starting. */
@@ -76,6 +76,10 @@ interface Starting {
 	readonly promise: Promise<ManagedSession>;
 	/** True when a block that waited for this session gave up. */
 	cancelled: boolean;
+	/** Blocks that wait for this session and have not given up. */
+	waiting: number;
+	/** Kills the driver that is starting. Used when no block waits for it any more. */
+	readonly abort: AbortController;
 }
 
 const noListener: ManagerListener = {
@@ -87,6 +91,9 @@ const noListener: ManagerListener = {
 const keyOf = (note: string, language: SessionLanguage) => `${note}\u0000${language}`;
 
 const fileToken = '{file}';
+
+const stoppedWhileStarting = () =>
+	new SessionStartError('other', 'The session was stopped while starting.');
 
 /**
  * The program is the first word of the command. The words after it, without `{file}`, go before the
@@ -151,8 +158,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 		note: string,
 		language: SessionLanguage,
 		entry: LanguageEntry,
+		signal: AbortSignal,
 	): Promise<ManagedSession> {
 		await requireUsable(language, entry.command);
+		if (signal.aborted) throw stoppedWhileStarting();
 		const session = await startSessionProcess({
 			language,
 			...splitInvocation(entry.command),
@@ -160,6 +169,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			workingDirectory: options.workingDirectory(note),
 			tempRoot: options.tempRoot,
 			scheduler,
+			signal,
 			listener: { onNotice: (notice) => listener.onNotice(note, language, notice) },
 		});
 		let slot: Slot | undefined;
@@ -202,12 +212,21 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			return existing.gone.then(() => sessionFor(note, languageKey));
 		if (existing !== undefined) return Promise.resolve(existing.managed);
 		const pending = starting.get(key);
-		if (pending !== undefined) return pending.promise;
+		// A start that was given up on is being killed. A block that comes now needs a new one.
+		if (pending?.abort.signal.aborted)
+			return pending.promise.catch(() => undefined).then(() => sessionFor(note, languageKey));
+		if (pending !== undefined) {
+			pending.waiting += 1;
+			return pending.promise;
+		}
+		const abort = new AbortController();
 		const entryStarting: Starting = {
 			note,
 			language,
 			cancelled: false,
-			promise: create(note, language, entry)
+			waiting: 1,
+			abort,
+			promise: create(note, language, entry, abort.signal)
 				.then((managed) => {
 					// A block that waited gave up. Unless another block took the session, it is no use.
 					const slot = slots.get(key);
@@ -219,7 +238,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 						end(slot, 'stopped').catch(() => undefined);
 					return managed;
 				})
-				.finally(() => starting.delete(key)),
+				.finally(() => {
+					if (starting.get(key) === entryStarting) starting.delete(key);
+				}),
 		};
 		starting.set(key, entryStarting);
 		return entryStarting.promise;
@@ -272,7 +293,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			const language = sessionLanguageOf(languageKey);
 			const pending =
 				language === undefined ? undefined : starting.get(keyOf(note, language));
-			if (pending) pending.cancelled = true;
+			if (!pending) return;
+			pending.waiting -= 1;
+			// Another block still waits for this session, so it is theirs now.
+			if (pending.waiting > 0) return;
+			pending.cancelled = true;
+			// Nobody waits for it: it would only be ended once up, so it is not let up at all.
+			pending.abort.abort();
 		},
 		sessions: () => [
 			...[...slots.values()].map(({ managed }) => ({
