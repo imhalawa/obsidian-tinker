@@ -10,9 +10,26 @@ export interface WorkerLike {
 	terminate(): void;
 }
 
-/** Carries whole JSON strings to and from a Worker. A Worker error closes the transport. */
-export function createWorkerTransport(worker: WorkerLike): Transport {
+export interface WorkerTransportOptions {
+	/** Most characters held for a handler that is not installed yet. Past it the transport closes. */
+	maxBufferedChars?: number;
+}
+
+const defaultMaxBufferedChars = 16 * 1024 * 1024;
+
+/**
+ * Carries whole JSON strings to and from a Worker. A Worker error closes the transport.
+ * Messages that arrive before the message handler is set wait in order, up to a limit.
+ * Past the limit the transport closes, so the loss is never silent.
+ */
+export function createWorkerTransport(
+	worker: WorkerLike,
+	options: WorkerTransportOptions = {},
+): Transport {
+	const maxBufferedChars = options.maxBufferedChars ?? defaultMaxBufferedChars;
 	let messageHandler: ((message: string) => void) | undefined;
+	let buffered: string[] = [];
+	let bufferedChars = 0;
 	let closeHandler: (() => void) | undefined;
 	let closed = false;
 	let closeReported = false;
@@ -25,7 +42,19 @@ export function createWorkerTransport(worker: WorkerLike): Transport {
 
 	const onMessage = (event: Event) => {
 		const data: unknown = 'data' in event ? event.data : undefined;
-		if (typeof data === 'string') messageHandler?.(data);
+		if (typeof data !== 'string') return;
+		if (messageHandler) {
+			messageHandler(data);
+			return;
+		}
+		bufferedChars += data.length;
+		if (bufferedChars > maxBufferedChars) {
+			buffered = [];
+			bufferedChars = 0;
+			close();
+			return;
+		}
+		buffered.push(data);
 	};
 	const close = () => {
 		if (closed) return;
@@ -48,6 +77,10 @@ export function createWorkerTransport(worker: WorkerLike): Transport {
 		},
 		onMessage(handler) {
 			messageHandler = handler;
+			const waiting = buffered;
+			buffered = [];
+			bufferedChars = 0;
+			waiting.forEach((message) => handler(message));
 		},
 		onClose(handler) {
 			closeHandler = handler;

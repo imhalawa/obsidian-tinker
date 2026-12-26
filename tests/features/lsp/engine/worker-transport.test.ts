@@ -84,4 +84,36 @@ describe('createWorkerTransport', () => {
 		transport.onClose(() => (closes += 1));
 		expect(closes).toBe(1);
 	});
+
+	it('buffers messages that arrive before the handler and flushes them in order', () => {
+		const worker = new FakeWorker();
+		const transport = createWorkerTransport(worker);
+		worker.emit('message', { data: 'a' });
+		worker.emit('message', { data: 'b' });
+		const received: string[] = [];
+		transport.onMessage((message) => received.push(message));
+		worker.emit('message', { data: 'c' });
+		expect(received).toEqual(['a', 'b', 'c']);
+	});
+
+	it('closes the transport when the buffered messages pass the limit', () => {
+		const worker = new FakeWorker();
+		const transport = createWorkerTransport(worker, { maxBufferedChars: 4 });
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		worker.emit('message', { data: 'abc' });
+		worker.emit('message', { data: 'de' });
+		expect(closes).toBe(1);
+		expect(worker.terminated).toBe(1);
+	});
+
+	it('drops the buffer after an overflow', () => {
+		const worker = new FakeWorker();
+		const transport = createWorkerTransport(worker, { maxBufferedChars: 4 });
+		worker.emit('message', { data: 'abc' });
+		worker.emit('message', { data: 'de' });
+		const received: string[] = [];
+		transport.onMessage((message) => received.push(message));
+		expect(received).toEqual([]);
+	});
 });
