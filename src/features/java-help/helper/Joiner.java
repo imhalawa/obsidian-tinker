@@ -44,7 +44,7 @@ final class Joiner {
 	private static final String UNKNOWN = "$Unknown";
 	private static final String UNREPORTED = "compiler.err.unreported.exception.need.to.catch.or.throw";
 	private static final Pattern OWN_LOCATION = Pattern.compile("\\s*location:\\s+class \\$Tinker");
-	private static final Pattern IN_OWN_PLACE = Pattern.compile(" in (class \\$Tinker|method \\$\\w+\\(\\))(?![\\w.])");
+	private static final Pattern IN_OWN_PLACE = Pattern.compile(" in ((class )?\\$Tinker|method \\$\\w+\\(\\))(?![\\w.])");
 
 	/**
 	 * Characters `at` to `at + length` of the joined source. Copied ones come from the note at
