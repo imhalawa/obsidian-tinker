@@ -369,4 +369,34 @@ describe('findFences', () => {
 	it('closes an indented top-level fence only within three columns', () => {
 		expect(findFences('  ```js\nx\n     ```')).toEqual([]);
 	});
+
+	it('treats a quote marker after four columns as indented code', () => {
+		expect(findFences('    > ```js\n    > x\n    > ```')).toEqual([]);
+	});
+
+	it('accepts a quote marker after three columns', () => {
+		expect(findFences('   > ```js\n   > x\n   > ```')).toHaveLength(1);
+	});
+
+	it('does not close a quoted fence with an indented-code line', () => {
+		expect(findFences('> ```js\n> x\n    > ```')).toEqual([]);
+	});
+
+	it('ends a quoted fence at a body line indented four columns', () => {
+		expect(findFences('> ```js\n    > x\n> ```')).toEqual([]);
+	});
+
+	it('does not start a list from an indented-code quote line', () => {
+		const note = '    > - a\n>     ```js\n>     x\n>     ```';
+		expect(findFences(note)).toEqual([]);
+	});
+
+	it('measures a quote marker from the list item content', () => {
+		const note = '- > ```python\n    > x\n    > ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
+
+	it('ends a fence when a quote marker is four columns past the list item content', () => {
+		expect(findFences('- > ```python\n      > x\n      > ```')).toEqual([]);
+	});
 });

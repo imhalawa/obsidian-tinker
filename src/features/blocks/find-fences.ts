@@ -1,4 +1,5 @@
 import {
+	type ListMarker,
 	firstWord,
 	isHeadingOrBreak,
 	parseListMarkerLine,
@@ -27,6 +28,8 @@ interface OpenFence {
 	infoString: string;
 	/** How many `>` markers the opening line sits behind. */
 	quoteDepth: number;
+	/** The column where the container of each quote marker starts, which limits its indent. */
+	quoteBases: number[];
 	/** Columns between the quote markers and the fence. This much is removed from each body line. */
 	indent: number;
 	/** Columns the list item content starts at, or 0 outside a list. The closing fence is measured from here. */
@@ -47,6 +50,7 @@ interface ListItem {
 }
 
 const tabWidth = 4;
+const maxFenceIndent = 3;
 
 /** A piece of a line and the column where it starts, so tabs reach the right tab stop. */
 interface Remainder {
@@ -64,8 +68,11 @@ function columnsOf(text: string, startColumn: number): number {
 	return column - startColumn;
 }
 
-/** Removes one quote marker and the space after it, or returns null when there is none. */
-function withoutQuote(from: Remainder): Remainder | null {
+/**
+ * Removes one quote marker and the space after it, or returns null when there is none. The marker
+ * must sit within three columns of `base`, where its container starts. Further in is indented code.
+ */
+function withoutQuote(from: Remainder, base: number): Remainder | null {
 	let column = from.column;
 	let start = 0;
 	while (from.text.charAt(start) === ' ' || from.text.charAt(start) === '\t') {
@@ -73,6 +80,7 @@ function withoutQuote(from: Remainder): Remainder | null {
 		start++;
 	}
 	if (from.text.charAt(start) !== '>') return null;
+	if (column < base || column - base > maxFenceIndent) return null;
 	column++;
 	const text = from.text.slice(start + 1);
 	if (text.startsWith(' ')) return { text: text.slice(1), column: column + 1 };
@@ -83,10 +91,13 @@ function withoutQuote(from: Remainder): Remainder | null {
 	return { text, column };
 }
 
-/** Removes `depth` quote markers from the start of a line, or returns null when it has fewer. */
-function withoutQuotes(line: string, depth: number): Remainder | null {
+/** Removes the quote markers of a fence, each measured from its container start in `bases`. */
+function withoutQuotes(line: string, bases: number[]): Remainder | null {
 	let rest: Remainder | null = { text: line, column: 0 };
-	for (let marker = 0; marker < depth && rest; marker++) rest = withoutQuote(rest);
+	for (const base of bases) {
+		if (!rest) break;
+		rest = withoutQuote(rest, base);
+	}
 	return rest;
 }
 
@@ -111,18 +122,6 @@ function leadingColumns(from: Remainder): number {
 	return columnsOf(whitespace, from.column);
 }
 
-const maxFenceIndent = 3;
-
-function withoutAllQuotes(line: string): { depth: number; rest: Remainder } {
-	let depth = 0;
-	let rest: Remainder = { text: line, column: 0 };
-	for (let next = withoutQuote(rest); next; next = withoutQuote(rest)) {
-		rest = next;
-		depth++;
-	}
-	return { depth, rest };
-}
-
 /** The innermost item in the chain whose content starts at or before the column. */
 function enclosing(list: ListItem | null, column: number): ListItem | null {
 	for (let item = list; item; item = item.parent) {
@@ -131,9 +130,26 @@ function enclosing(list: ListItem | null, column: number): ListItem | null {
 	return null;
 }
 
+/** The column where the container of the next token starts: the item content, else the quote. */
+function containerStart(rest: Remainder, depth: number, list: ListItem | null): number {
+	if (list === null || list.quoteDepth !== depth) return rest.column;
+	return rest.column + (enclosing(list, leadingColumns(rest))?.contentIndent ?? 0);
+}
+
+function withoutAllQuotes(line: string, list: ListItem | null): { depth: number; rest: Remainder } {
+	let depth = 0;
+	let rest: Remainder = { text: line, column: 0 };
+	for (let next = withoutQuote(rest, containerStart(rest, 0, list)); next;) {
+		rest = next;
+		depth++;
+		next = withoutQuote(rest, containerStart(rest, depth, list));
+	}
+	return { depth, rest };
+}
+
 /** The list item that is open after a line that is not part of a fence. */
 function listAfter(list: ListItem | null, line: string): ListItem | null {
-	const { depth, rest } = withoutAllQuotes(line);
+	const { depth, rest } = withoutAllQuotes(line, list);
 	if (rest.text.trim() === '') {
 		// A blank line without the quote marker leaves the quote, and the list in it.
 		return list === null || depth < list.quoteDepth ? null : { ...list, lazy: false };
@@ -188,7 +204,41 @@ function afterLastQuote(prefix: string): Remainder {
 	const last = prefix.lastIndexOf('>');
 	if (last < 0) return { text: prefix, column: 0 };
 	const column = columnsOf(prefix.slice(0, last + 1), 0);
-	return withoutQuote({ text: prefix.slice(last), column: column - 1 }) ?? { text: '', column };
+	const quote = { text: prefix.slice(last), column: column - 1 };
+	return withoutQuote(quote, quote.column) ?? { text: '', column };
+}
+
+/** The text after a list marker and the white space behind it. */
+function afterMarker(from: Remainder, marker: ListMarker): Remainder {
+	const length = marker.indent.length + marker.marker.length + marker.spaces.length;
+	const column = from.column + columnsOf(from.text.slice(0, length), from.column);
+	return { text: from.text.slice(length), column };
+}
+
+/**
+ * The container start of each quote marker in an opening prefix, or null when a quote marker is
+ * indented four columns past its container, which makes the line indented code.
+ */
+function quoteStarts(prefix: string, list: ListItem | null): number[] | null {
+	const bases: number[] = [];
+	let rest: Remainder = { text: prefix, column: 0 };
+	// A marker fixes the container start for what follows it. Null means the list from earlier lines.
+	let fixed: number | null = null;
+	for (;;) {
+		const base = fixed ?? containerStart(rest, bases.length, list);
+		const quote = withoutQuote(rest, base);
+		if (quote) {
+			bases.push(base);
+			rest = quote;
+			fixed = null;
+			continue;
+		}
+		if (rest.text.trimStart().startsWith('>')) return null;
+		const marker = parseListMarkerLine(rest.text);
+		if (!marker) return bases;
+		rest = afterMarker(rest, marker);
+		fixed = rest.column;
+	}
 }
 
 function parseOpening(line: string, list: ListItem | null): OpenFence | null {
@@ -197,7 +247,9 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const { prefix, marker, rest } = opening;
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
-	const quoteDepth = [...prefix].filter((character) => character === '>').length;
+	const quoteBases = quoteStarts(prefix, list);
+	if (!quoteBases) return null;
+	const quoteDepth = quoteBases.length;
 	const afterQuotes = afterLastQuote(prefix);
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
 	const hasListMarker = parseListMarkerLine(afterQuotes.text) !== null;
@@ -211,7 +263,7 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const containerIndent = item?.contentIndent ?? 0;
 	if (hasListMarker && column - (container?.contentIndent ?? 0) > maxFenceIndent) return null;
 	if (!hasListMarker && indent - containerIndent > maxFenceIndent) return null;
-	return { marker, prefix, infoString, quoteDepth, indent, containerIndent, item };
+	return { marker, prefix, infoString, quoteDepth, quoteBases, indent, containerIndent, item };
 }
 
 function closes(open: OpenFence, rest: Remainder): boolean {
@@ -227,7 +279,7 @@ function leftItem(open: OpenFence, rest: Remainder): boolean {
 }
 
 function stripPrefix(line: string, open: OpenFence): string {
-	const rest = withoutQuotes(line, open.quoteDepth) ?? { text: line, column: 0 };
+	const rest = withoutQuotes(line, open.quoteBases) ?? { text: line, column: 0 };
 	return withoutIndent(rest, open.indent);
 }
 
@@ -241,7 +293,7 @@ function findClose(
 	open: OpenFence,
 ): { closeIndex: number | null; next: number } {
 	for (let index = from; index < lines.length; index++) {
-		const rest = withoutQuotes(lines[index] ?? '', open.quoteDepth);
+		const rest = withoutQuotes(lines[index] ?? '', open.quoteBases);
 		if (rest === null) return { closeIndex: null, next: index };
 		if (leftItem(open, rest)) return { closeIndex: null, next: index };
 		if (closes(open, rest)) return { closeIndex: index, next: index + 1 };
