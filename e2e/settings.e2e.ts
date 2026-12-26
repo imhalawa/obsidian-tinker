@@ -14,14 +14,13 @@ afterAll(async () => {
 });
 
 describe('the settings tab in real Obsidian', () => {
-	it('shows the language list and the block and output settings', async () => {
+	it('shows the languages and the block and output settings', async () => {
 		await page.openSettingsTab();
 		const names = await waitFor('the Tinker settings', async () => {
 			const found = await page.settingsRowNames();
 			return found.includes('Line numbers') ? found : null;
 		});
 		for (const name of [
-			'Add language',
 			'Line numbers',
 			'Wrap long lines',
 			'Lines kept per block',
