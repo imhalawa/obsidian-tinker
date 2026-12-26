@@ -1,6 +1,6 @@
 import type { EditorState, Extension } from '@codemirror/state';
 import { hoverTooltip, ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import type { JavaDocument, JavaErrors } from '../java-help';
+import type { JavaDocument, JavaHelp } from '../java-help';
 import type { BlockLocation, Diagnostic } from '../lsp';
 import { codeBlocks, textForBlock } from './block-text';
 import { createErrorMarks } from './error-marks';
@@ -11,7 +11,7 @@ import { isUserEdit } from './user-edit';
 export interface ErrorExtensionOptions {
 	/** The fence word of the blocks to check. */
 	language: string;
-	errors: Pick<JavaErrors, 'open'>;
+	errors: Pick<JavaHelp, 'open'>;
 	/** The path of the note in this editor, or undefined when it holds no note. */
 	notePath: (state: EditorState) => string | undefined;
 }

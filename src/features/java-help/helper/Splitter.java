@@ -183,8 +183,16 @@ final class Splitter {
 
 	/** JShell cannot cut a block that has a package line, so the line becomes spaces. */
 	private static String withoutPackage(String block) {
+		int after = afterPackage(block);
+		if (after == 0) return block;
 		int start = codeStart(block, 0);
-		if (!startsWithWord(block, start, "package")) return block;
+		return block.substring(0, start) + " ".repeat(after - start) + block.substring(after);
+	}
+
+	/** The offset after the `;` of a block's package line, or 0 when it has none. */
+	static int afterPackage(String block) {
+		int start = codeStart(block, 0);
+		if (!startsWithWord(block, start, "package")) return 0;
 		int end = start + "package".length();
 		for (;;) {
 			end = codeStart(block, end);
@@ -195,12 +203,11 @@ final class Splitter {
 		}
 		int semicolon = codeStart(block, end);
 		// Without its semicolon the line stays, so javac can say that one is missing.
-		if (semicolon >= block.length() || block.charAt(semicolon) != ';') return block;
-		return block.substring(0, start) + " ".repeat(semicolon + 1 - start) + block.substring(semicolon + 1);
+		return semicolon >= block.length() || block.charAt(semicolon) != ';' ? 0 : semicolon + 1;
 	}
 
 	/** The first offset from `from` that is not white space or a comment. */
-	private static int codeStart(String text, int from) {
+	static int codeStart(String text, int from) {
 		int at = from;
 		while (at < text.length()) {
 			if (Character.isWhitespace(text.charAt(at))) {

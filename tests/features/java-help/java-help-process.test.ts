@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	checkJava,
 	createJavaEngineHost,
-	createJavaErrors,
+	createJavaHelp,
 	nodeExec,
 } from '../../../src/features/java-help';
 import { findJava25 } from '../../support/find-java';
@@ -27,7 +27,7 @@ const until = async (condition: () => boolean, milliseconds = 60_000) => {
 describe('Java errors with the real helper', () => {
 	it('finds the error of the last block, sees it fixed and stops the helper', async () => {
 		const java = await findJava25();
-		const errors = createJavaErrors({
+		const errors = createJavaHelp({
 			command: () => `"${java}" {file}`,
 			check: (command) =>
 				checkJava({

@@ -30,6 +30,15 @@ export const languageSettingKey = /^languages\.(\d+)\.(\w+)$/;
 /** A file extension without the dot, such as `java` or `c++`. */
 export const fileExtension = /^[A-Za-z0-9_+-]+$/;
 
+/** A word being typed in code: letters, digits, `_` and `$`. May be empty. */
+export const typedWord = /^[\p{L}\p{N}_$]*$/u;
+
+/** One character of a name in code: a letter, digit or combining mark of any script, `_` or `$`. */
+export const nameCharacter = /^[\p{L}\p{M}\p{N}_$]$/u;
+
+/** A name that starts with a digit, which makes it a number. */
+export const startsWithDigit = /^\p{N}/u;
+
 /** One line break in any of the three common forms. */
 export const lineBreak = /\r\n|\r|\n/;
 

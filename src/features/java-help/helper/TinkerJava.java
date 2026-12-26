@@ -116,6 +116,8 @@ public class TinkerJava {
 		Object id = message.get("id");
 		if ("initialize".equals(method)) {
 			reply(id, capabilities());
+		} else if ("textDocument/completion".equals(method)) {
+			reply(id, completion(message.get("params")));
 		} else if ("shutdown".equals(method)) {
 			shutdownRequested = true;
 			reply(id, null);
@@ -125,13 +127,54 @@ public class TinkerJava {
 		return false;
 	}
 
+	/** What can be written at a place of an open text. Nothing for a request it cannot read. */
+	static Map<String, Object> completion(Object params) {
+		var items = new ArrayList<Map<String, Object>>();
+		try {
+			if (params instanceof Map<?, ?> values && values.get("textDocument") instanceof Map<?, ?> document
+					&& document.get("uri") instanceof String uri && values.get("position") instanceof Map<?, ?> position
+					&& position.get("line") instanceof BigDecimal line
+					&& position.get("character") instanceof BigDecimal character) {
+				var found = documents.complete(uri, line.intValue(), character.intValue());
+				for (var item : found.items()) items.add(toLsp(item, items.size(), found.importLine()));
+			}
+		} catch (RuntimeException | StackOverflowError | AssertionError failure) {
+			// javac and JShell can fail on half typed code. The next request reads it again.
+			System.err.println("Completion failed: " + failure);
+			items.clear();
+		}
+		var list = new LinkedHashMap<String, Object>();
+		// The client asks again as the person types on.
+		list.put("isIncomplete", true);
+		list.put("items", items);
+		return list;
+	}
+
+	/** Positions are in the text that was asked about, as LSP has them. */
+	private static Map<String, Object> toLsp(Completion.Item item, int order, int importLine) {
+		var result = new LinkedHashMap<String, Object>();
+		result.put("label", item.label());
+		result.put("kind", item.kind());
+		result.put("detail", item.detail());
+		// Clients sort by this text, which keeps the order found here.
+		result.put("sortText", String.format("%04d", order));
+		if (item.imported() != null) {
+			var at = Map.of("line", importLine, "character", 0);
+			result.put("additionalTextEdits", List.of(Map.of(
+					"range", Map.of("start", at, "end", at),
+					"newText", "import " + item.imported() + ";\n")));
+		}
+		return result;
+	}
+
 	/**
-	 * Only what has a handler is advertised. Beyond the lifecycle that is full text sync. Errors are
-	 * published after each change, for which LSP has no capability.
+	 * Only what has a handler is advertised. Beyond the lifecycle that is full text sync and
+	 * completion. Errors are published after each change, for which LSP has no capability.
 	 */
 	static Map<String, Object> capabilities() {
 		var capabilities = new LinkedHashMap<String, Object>();
 		capabilities.put("textDocumentSync", 1);
+		capabilities.put("completionProvider", Map.of("triggerCharacters", List.of(".")));
 		var result = new LinkedHashMap<String, Object>();
 		result.put("capabilities", capabilities);
 		return result;

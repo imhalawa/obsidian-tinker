@@ -21,11 +21,17 @@ function positionOf(value: unknown): Position | null {
 	return { line: value.line, character: value.character };
 }
 
+export function rangeOf(value: unknown): Range | null {
+	if (!isObject(value)) return null;
+	const start = positionOf(value.start);
+	const end = positionOf(value.end);
+	return start && end ? { start, end } : null;
+}
+
 function diagnosticOf(value: unknown): Diagnostic[] {
-	if (!isObject(value) || !isObject(value.range) || typeof value.message !== 'string') return [];
-	const start = positionOf(value.range.start);
-	const end = positionOf(value.range.end);
-	return start && end ? [{ range: { start, end }, message: value.message }] : [];
+	if (!isObject(value) || typeof value.message !== 'string') return [];
+	const range = rangeOf(value.range);
+	return range ? [{ range, message: value.message }] : [];
 }
 
 /** Reads the params of `textDocument/publishDiagnostics`, or null when they are not that. */

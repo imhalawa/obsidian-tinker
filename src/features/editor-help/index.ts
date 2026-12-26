@@ -1,2 +1,16 @@
 export { createErrorExtension } from './error-extension';
 export type { ErrorExtensionOptions } from './error-extension';
+export { blockCompletion } from './block-completion';
+export type { BlockCompletionSettings } from './block-completion';
+export { blockContext } from './block-context';
+export type { BlockContext } from './block-context';
+export { combineSources } from './combine-sources';
+export { createJavaSource } from './java-source';
+export type {
+	AddedLines,
+	CompletionAnswer,
+	CompletionItem,
+	CompletionRequest,
+	CompletionSource,
+} from './completion-source';
+export { wordsSource, wordStartBefore } from './words-source';
