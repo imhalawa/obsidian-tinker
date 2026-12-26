@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkJava, nodeExec } from '../../../src/features/java-help';
+import { isAlive } from '../../support/is-alive';
 
 // A stand-in for java: node prints a java-like banner on stderr, as java does.
 const standIn = `
@@ -48,15 +49,6 @@ describe('nodeExec', () => {
 	});
 });
 
-function isAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 describe('nodeExec timeout', () => {
 	it('rejects with a timeout error and kills the whole process tree', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'tinker-exec-'));
@@ -83,4 +75,35 @@ setTimeout(() => {}, 60000);
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+});
+
+describe('nodeExec leftovers', () => {
+	it.skipIf(process.platform === 'win32')(
+		'resolves soon after the program exits and kills a grandchild that holds the pipes',
+		async () => {
+			const dir = mkdtempSync(join(tmpdir(), 'tinker-exec-'));
+			const pidFile = join(dir, 'grandchild.pid');
+			const script = `
+const { spawn } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
+const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });
+writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+child.unref();
+`;
+			try {
+				const started = Date.now();
+				await nodeExec(process.execPath, ['-e', script], { timeoutMilliseconds: 20_000 });
+				expect(Date.now() - started).toBeLessThan(5000);
+				const grandchild = Number(readFileSync(pidFile, 'utf8'));
+				expect(grandchild).toBeGreaterThan(0);
+				const deadline = Date.now() + 5000;
+				while (isAlive(grandchild) && Date.now() < deadline) {
+					await new Promise((done) => setTimeout(done, 50));
+				}
+				expect(isAlive(grandchild)).toBe(false);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
 });
