@@ -2,13 +2,45 @@ import type { LogLine } from '../output-log';
 
 export type BlockState =
 	| { kind: 'idle' }
-	| { kind: 'running'; startedAt: number; waitingForInput: boolean }
-	| { kind: 'finished'; exitCode: number | null; signal: string | null; durationMs: number }
-	| { kind: 'failed'; exitCode: number | null; signal: string | null; durationMs: number }
-	| { kind: 'stopped'; durationMs: number }
+	/** In a session, queued behind the block that runs now. */
+	| { kind: 'waiting' }
+	| {
+			kind: 'running';
+			startedAt: number;
+			waitingForInput: boolean;
+			/** The program kept running after an interrupt. Only Stop ends it. */
+			interruptIgnored?: boolean;
+	  }
+	| {
+			kind: 'finished';
+			exitCode: number | null;
+			signal: string | null;
+			durationMs: number;
+			/** The count of runs in the session, for blocks that run in one. */
+			runNumber?: number;
+	  }
+	| {
+			kind: 'failed';
+			exitCode: number | null;
+			signal: string | null;
+			durationMs: number;
+			runNumber?: number;
+	  }
+	| {
+			kind: 'stopped';
+			durationMs: number;
+			/** The session ended with this block, so its variables are gone. */
+			variablesLost?: boolean;
+	  }
 	| {
 			kind: 'failed-to-start';
-			reason: 'command-not-found' | 'invalid-command' | 'working-directory-missing' | 'other';
+			/** `requirements`: the message says what to install. It is shown as it is. */
+			reason:
+				| 'command-not-found'
+				| 'invalid-command'
+				| 'working-directory-missing'
+				| 'requirements'
+				| 'other';
 			program: string;
 			message: string;
 	  };
