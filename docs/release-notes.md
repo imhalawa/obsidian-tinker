@@ -17,7 +17,7 @@ Run the code blocks in your notes, with a terminal under each block. Desktop onl
 | Python   | 3.10    | On Windows the command is `python`, on macOS and Linux `python3`.                                       |
 | Go       | 1.24    | Runs a single file with `go run`.                                                                       |
 
-Obsidian 1.13.1 or newer, on desktop. These versions are tested in CI on Linux and Windows.
+Obsidian 1.13.1 or newer, on desktop. The language versions are tested in CI on Linux and Windows. Obsidian itself is tested on Linux only.
 
 ## What works
 
