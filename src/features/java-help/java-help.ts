@@ -28,7 +28,7 @@ export interface JavaDocument<Request extends JavaText> {
 	close(): void;
 }
 
-export interface JavaErrors {
+export interface JavaHelp {
 	/** `onErrors` gets what is wrong in the latest text sent, together with that request. */
 	open<Request extends JavaText>(
 		onErrors: (diagnostics: Diagnostic[], request: Request) => void,
@@ -38,7 +38,7 @@ export interface JavaErrors {
 	dispose(): void;
 }
 
-export interface JavaErrorsOptions {
+export interface JavaHelpOptions {
 	/** The Java run command from the settings, or undefined without one. */
 	command: () => string | undefined;
 	check: (command: string) => Promise<JavaCheckResult>;
@@ -59,7 +59,7 @@ interface OpenDocument {
  * Keeps the Java helper told about the blocks being edited, and hands back what it finds. Java is
  * checked and started by the first check() only, so opening a note starts nothing.
  */
-export function createJavaErrors(options: JavaErrorsOptions): JavaErrors {
+export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 	const documents = new Map<string, OpenDocument>();
 	let disposed = false;
 	let opened = 0;

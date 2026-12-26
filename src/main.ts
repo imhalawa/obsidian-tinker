@@ -14,8 +14,8 @@ import { askFirstRun, createAskOnce } from './features/first-run';
 import {
 	checkConfiguredJava,
 	createJavaEngineHost,
-	createJavaErrors,
-	type JavaErrors,
+	createJavaHelp,
+	type JavaHelp,
 } from './features/java-help';
 import { findLanguage } from './features/language-map';
 import { startRun } from './features/runner';
@@ -34,7 +34,7 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
-	private javaErrors: JavaErrors | null = null;
+	private javaHelp: JavaHelp | null = null;
 	private readonly directory = new BarDirectory(
 		() => this.releaseClosedNotes(false),
 		(run) => this.runAfterRedraw(run),
@@ -124,7 +124,7 @@ export default class TinkerPlugin extends Plugin {
 				dependencies.requestRun(path, index, language, code),
 			notify: (message) => void new Notice(message),
 		});
-		this.addJavaErrors();
+		this.addJavaHelp();
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
 		this.registerEvent(
@@ -153,22 +153,22 @@ export default class TinkerPlugin extends Plugin {
 
 	/** Why there is no editor help for this language, or null. */
 	editorHelpStatus(language: string): string | null {
-		return language.toLowerCase() === 'java' ? (this.javaErrors?.status() ?? null) : null;
+		return language.toLowerCase() === 'java' ? (this.javaHelp?.status() ?? null) : null;
 	}
 
 	/** Underlines errors in Java blocks. Java starts on the first edit in one, not before. */
-	private addJavaErrors(): void {
-		const javaErrors = createJavaErrors({
+	private addJavaHelp(): void {
+		const javaHelp = createJavaHelp({
 			command: () => findLanguage(this.settings.languages, 'java')?.command,
 			check: checkConfiguredJava,
 			createHost: (java) =>
 				createJavaEngineHost({ java, tempRoot: join(tmpdir(), 'tinker') }),
 		});
-		this.javaErrors = javaErrors;
-		this.register(() => javaErrors.dispose());
+		this.javaHelp = javaHelp;
+		this.register(() => javaHelp.dispose());
 		const help = createErrorExtension({
 			language: 'java',
-			errors: javaErrors,
+			errors: javaHelp,
 			notePath: notePathOf,
 		});
 		this.registerEditorExtension(help.extension);

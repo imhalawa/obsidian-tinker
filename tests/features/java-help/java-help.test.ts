@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createJavaErrors, type JavaCheckResult } from '../../../src/features/java-help';
+import { createJavaHelp, type JavaCheckResult } from '../../../src/features/java-help';
 import { EngineUnavailableError, type EngineHost, type Transport } from '../../../src/features/lsp';
 
 interface Message {
@@ -63,7 +63,7 @@ function setup(
 	const hosts: { java: string; disposed: boolean }[] = [];
 	const helpers = [fakeHelper(options)];
 	let current = 0;
-	const errors = createJavaErrors({
+	const errors = createJavaHelp({
 		command: () => settings.command,
 		check: (command) => {
 			checked.push(command);
@@ -105,7 +105,7 @@ function uriOf(message: Message | undefined): string {
 	return (message?.params as { uri: string } | undefined)?.uri ?? '';
 }
 
-describe('createJavaErrors', () => {
+describe('createJavaHelp', () => {
 	it('neither checks Java nor starts it before a block is checked', async () => {
 		const { checked, hosts } = setup();
 		await settle();

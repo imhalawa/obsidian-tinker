@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { findOnPath } from '../language-map';
 import { checkJava, type JavaCheckResult } from './check-java';
-import { minimumJava } from './java-errors';
+import { minimumJava } from './java-help';
 import { nodeExec } from './node-exec';
 
 /** Asks the Java of this run command what it is, looking it up on this computer's PATH. */

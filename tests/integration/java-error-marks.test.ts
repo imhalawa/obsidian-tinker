@@ -8,7 +8,7 @@ import { createErrorExtension } from '../../src/features/editor-help';
 import {
 	checkConfiguredJava,
 	createJavaEngineHost,
-	createJavaErrors,
+	createJavaHelp,
 } from '../../src/features/java-help';
 import { findJava25 } from '../support/find-java';
 
@@ -33,7 +33,7 @@ const note = '- Java\n\n  ```java\n  String greeting = missing;\n  ```\n';
 describe('Java error marks', () => {
 	it('underlines a wrong line when it is edited, and not once it is fixed', async () => {
 		const java = await findJava25();
-		const errors = createJavaErrors({
+		const errors = createJavaHelp({
 			command: () => `"${java}" {file}`,
 			check: checkConfiguredJava,
 			createHost: (path) => createJavaEngineHost({ java: path, tempRoot }),
