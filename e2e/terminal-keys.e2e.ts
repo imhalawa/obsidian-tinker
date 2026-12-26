@@ -179,13 +179,13 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		await page.waitForStatus(sessionEnded);
 	});
 
-	it('stops the program on Ctrl+C in the output box', async () => {
+	it('interrupts the program on Ctrl+C in the output box and keeps the session', async () => {
 		await page.openNote('stop.md', fence('java', waiting));
 		await page.waitForBars(1);
 		await page.press('Run');
 		await page.waitForOutput('up');
 		await page.focusOutput();
 		await page.pressKeys('Ctrl+C');
-		await page.waitForStatus(sessionEnded);
+		await page.waitForStatus('Failed · exit 1');
 	});
 });
