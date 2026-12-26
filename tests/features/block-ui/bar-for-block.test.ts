@@ -11,10 +11,14 @@ import type { RunHandle, RunListeners, RunRequest } from '../../../src/features/
 import { SessionRegistry } from '../../../src/features/sessions';
 import { parseSettings } from '../../../src/features/settings';
 
-function setup() {
-	const settings = parseSettings({ terminalLines: 7 }, 'linux');
+function setup(saved: Record<string, unknown> = {}) {
+	const settings = parseSettings({ terminalLines: 7, ...saved }, 'linux');
 	const store = new SavedOutputStore();
 	const runs: string[] = [];
+	const latest: { listeners: RunListeners; finish: () => void } = {
+		listeners: { onOutput: () => undefined },
+		finish: () => undefined,
+	};
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
 		tempRoot: '/t',
@@ -22,12 +26,17 @@ function setup() {
 		store,
 		persist: () => undefined,
 		now: () => 1,
+		openPaths: () => new Set<string>(),
 		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
-		start: (request: RunRequest, _listeners: RunListeners): RunHandle => {
+		start: (request: RunRequest, listeners: RunListeners): RunHandle => {
 			runs.push(request.code);
+			latest.listeners = listeners;
 			return {
 				workDirectory: '/x',
-				result: new Promise(() => undefined),
+				result: new Promise((resolve) => {
+					latest.finish = () =>
+						resolve({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+				}),
 				writeInput: () => undefined,
 				closeInput: () => undefined,
 				stop: () => Promise.resolve(),
@@ -36,18 +45,34 @@ function setup() {
 	});
 	const directory = new BarDirectory();
 	const requested: string[] = [];
+	const listeners = new Set<() => void>();
 	const dependencies: BarDependencies = {
 		registry,
 		directory,
 		getSettings: () => settings,
 		setTooltip: () => undefined,
+		loadHighlighter: () => Promise.resolve(null),
+		onSettingsChange: (listener) => {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
 		holdKeys: () => () => undefined,
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
 		},
 	};
-	return { dependencies, registry, directory, store, requested, runs };
+	return {
+		dependencies,
+		registry,
+		directory,
+		store,
+		requested,
+		runs,
+		settings,
+		latest,
+		listeners,
+	};
 }
 
 const block = (code = 'x') => ({ path: 'a.md', index: 1, language: 'java', getCode: () => code });
@@ -77,6 +102,32 @@ describe('createBarForBlock', () => {
 		expect(region?.style.getPropertyValue('--tinker-terminal-lines')).toBe('7');
 		const css = readFileSync('src/styles/tinker.css', 'utf8');
 		expect(css).not.toMatch(/\.tinker-output\s*{[^}]*--tinker-terminal-lines\s*:/);
+	});
+
+	it('keeps lines whole in the output when wrapping is off', () => {
+		const { dependencies } = setup({ wrapLines: false });
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(bar.element.querySelector('.tinker-output.tinker-nowrap')).not.toBeNull();
+	});
+
+	it('follows the wrap setting when it changes, and stops listening when disposed', () => {
+		const { dependencies, settings, listeners } = setup({ wrapLines: true });
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		settings.wrapLines = false;
+		listeners.forEach((listener) => listener());
+		expect(bar.element.querySelector('.tinker-output.tinker-nowrap')).not.toBeNull();
+		bar.dispose();
+		expect(listeners.size).toBe(0);
+	});
+
+	it('names the language in the bar', () => {
+		const { dependencies } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		expect(bar.element.querySelector('.tinker-language')?.textContent).toBe('java');
 	});
 
 	it('registers with the directory and leaves it when disposed', () => {
@@ -118,6 +169,30 @@ describe('createBarForBlock', () => {
 		);
 		clear?.click();
 		expect(store.find('a.md', 1, hashCode('x'))).toBeNull();
+	});
+
+	it('uses the current output limit when the block runs again', async () => {
+		const { dependencies, registry, settings, latest } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		// The input line at the end is not output.
+		const shown = () =>
+			[...bar.element.querySelectorAll('.tinker-output > .tinker-line')].filter(
+				(line) => !line.querySelector('.tinker-draft'),
+			).length;
+		settings.maxOutputLines = 50;
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		latest.listeners.onOutput('stdout', 'a\n'.repeat(20));
+		expect(shown()).toBe(20);
+		latest.finish();
+		await registry.sessionFor('a.md', 1, 'x').settled();
+		settings.maxOutputLines = 3;
+		const runAgain = [...bar.element.querySelectorAll('button')].find(
+			(candidate) => candidate.getAttribute('aria-label') === 'Run again',
+		);
+		runAgain?.click();
+		latest.listeners.onOutput('stdout', 'b\n'.repeat(20));
+		expect(shown()).toBeLessThanOrEqual(4);
 	});
 
 	it('does not run anything when the block is gone from its section', () => {

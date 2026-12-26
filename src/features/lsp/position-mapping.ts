@@ -1,5 +1,5 @@
 import { withoutTrailingCarriageReturn } from '../../text';
-import type { BlockLocation, Position, Range } from './types';
+import type { BlockLocation, LinePrefix, Position, Range } from './types';
 
 function bodyLines(block: BlockLocation): string[] {
 	// A block with no physical body line has body '', the same as one blank line.
@@ -7,27 +7,43 @@ function bodyLines(block: BlockLocation): string[] {
 	return block.body.split('\n').map((line) => withoutTrailingCarriageReturn(line));
 }
 
-/**
- * How many characters were removed from the start of each physical body line. Lines can differ,
- * for example `> ` on the fence line but only `>` on a later quote line.
- */
-export function bodyPrefixWidths(
+/** The body line is the end of the note line, after any spaces the parser added. */
+function linePrefix(noteLine: string, bodyLine: string): LinePrefix {
+	// The parser replaces NUL, so compare the note line the same way.
+	const line = noteLine.replaceAll('\0', '\uFFFD');
+	let shared = 0;
+	// A tab is never a space, so this stops at a partly removed tab.
+	while (shared < bodyLine.length && line.at(-1 - shared) === bodyLine.at(-1 - shared)) {
+		shared += 1;
+	}
+	return { removed: noteLine.length - shared, padding: bodyLine.length - shared };
+}
+
+/** Compares each body line with its note line. Lines can differ, such as `> ` and `>` in one quote. */
+export function bodyPrefixes(
 	noteLines: readonly string[],
 	fence: Pick<BlockLocation, 'openLine' | 'closeLine' | 'body'>,
-): number[] {
+): LinePrefix[] {
 	const count = fence.closeLine - fence.openLine - 1;
 	if (count <= 0) return [];
 	const lines = fence.body.split('\n');
-	return Array.from({ length: count }, (_, index) => {
-		const noteLine = withoutTrailingCarriageReturn(noteLines[fence.openLine + 1 + index] ?? '');
-		const bodyLine = withoutTrailingCarriageReturn(lines[index] ?? '');
-		return noteLine.length - bodyLine.length;
-	});
+	return Array.from({ length: count }, (_, index) =>
+		linePrefix(
+			withoutTrailingCarriageReturn(noteLines[fence.openLine + 1 + index] ?? ''),
+			withoutTrailingCarriageReturn(lines[index] ?? ''),
+		),
+	);
+}
+
+/** The note character for a body character. The added spaces all stand on the removed tab. */
+function noteCharacter(character: number, prefix: LinePrefix | undefined): number {
+	const { removed, padding } = prefix ?? { removed: 0, padding: 0 };
+	return character < padding ? removed - 1 : removed + character - padding;
 }
 
 /** The note position where the block's code starts. */
 function blockStart(block: BlockLocation): Position {
-	return { line: block.openLine + 1, character: block.prefixWidths[0] ?? 0 };
+	return { line: block.openLine + 1, character: noteCharacter(0, block.prefixes[0]) };
 }
 
 function blockEnd(block: BlockLocation): Position {
@@ -35,7 +51,7 @@ function blockEnd(block: BlockLocation): Position {
 	const lastIndex = lines.length - 1;
 	return {
 		line: block.openLine + 1 + lastIndex,
-		character: (block.prefixWidths[lastIndex] ?? 0) + (lines[lastIndex] ?? '').length,
+		character: noteCharacter((lines[lastIndex] ?? '').length, block.prefixes[lastIndex]),
 	};
 }
 
@@ -51,10 +67,12 @@ export function noteToVirtual(
 	const bodyLine = position.line - block.openLine - 1;
 	const lineLength = bodyLines(block)[bodyLine]?.length;
 	if (bodyLine < 0 || lineLength === undefined) return null;
-	const character = Math.min(
-		Math.max(position.character - (block.prefixWidths[bodyLine] ?? 0), 0),
-		lineLength,
-	);
+	const { removed, padding } = block.prefixes[bodyLine] ?? { removed: 0, padding: 0 };
+	// Everything up to the removed characters, a partly removed tab included, is the line start.
+	const character =
+		position.character < removed
+			? 0
+			: Math.min(position.character - removed + padding, lineLength);
 	return { line: bodyLine + lineOffset, character };
 }
 
@@ -69,8 +87,20 @@ export function virtualToNote(
 	if (bodyLine < 0 || lineLength === undefined) return null;
 	return {
 		line: block.openLine + 1 + bodyLine,
-		character: (block.prefixWidths[bodyLine] ?? 0) + Math.min(position.character, lineLength),
+		character: noteCharacter(
+			Math.min(position.character, lineLength),
+			block.prefixes[bodyLine],
+		),
 	};
+}
+
+/** A range that ends among the added spaces covers the tab, so it ends after it. */
+function rangeEnd(position: Position, block: BlockLocation, lineOffset: number): Position {
+	const end = virtualToNote(position, block, lineOffset);
+	if (!end) return blockEnd(block);
+	const prefix = block.prefixes[position.line - lineOffset];
+	const insideTab = position.character > 0 && position.character < (prefix?.padding ?? 0);
+	return insideTab ? { line: end.line, character: end.character + 1 } : end;
 }
 
 /**
@@ -89,6 +119,9 @@ export function mapRangeToNote(
 	if (range.end.line < lineOffset || endsAtBlockStart) return null;
 	if (range.start.line >= lineOffset + bodyLineCount) return null;
 	const start = virtualToNote(range.start, block, lineOffset) ?? blockStart(block);
-	const end = virtualToNote(range.end, block, lineOffset) ?? blockEnd(block);
-	return { start, end };
+	const empty =
+		range.start.line === range.end.line && range.start.character === range.end.character;
+	// An empty range must stay empty, or an insertion there would replace the tab.
+	if (empty) return { start, end: start };
+	return { start, end: rangeEnd(range.end, block, lineOffset) };
 }

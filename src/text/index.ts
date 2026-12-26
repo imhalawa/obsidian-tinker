@@ -76,3 +76,6 @@ export function parseLanguageSettingKey(key: string): { position: number; field:
 export function isFileExtension(text: string): boolean {
 	return fileExtension.test(text);
 }
+
+export { applyColorCode, endStyle, parseAnsi, styleCodes } from './ansi';
+export type { AnsiColor, AnsiSegment, AnsiStyle } from './ansi';

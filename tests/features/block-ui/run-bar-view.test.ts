@@ -6,6 +6,7 @@ import { createRunBar, type RunBarContext } from '../../../src/features/block-ui
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 
 function setup(options: { olderCode?: boolean } = {}) {
+	let olderChecks = 0;
 	const written: string[] = [];
 	let cleared = 0;
 	let focused = 0;
@@ -64,8 +65,12 @@ function setup(options: { olderCode?: boolean } = {}) {
 	const context: RunBarContext = {
 		document,
 		session,
+		language: 'java',
 		blockLabel: 'block 2, java',
-		isOlderCode: () => options.olderCode ?? false,
+		isOlderCode: () => {
+			olderChecks++;
+			return options.olderCode ?? false;
+		},
 		setTooltip: (element, text) => {
 			tooltips.set(element, text);
 			tooltipCalls++;
@@ -114,6 +119,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		input,
 		status,
 		surfaceCount: () => surfaceCount,
+		olderChecks: () => olderChecks,
 		cleared: () => cleared,
 		fireTimer: () => timer?.(),
 		print: (text: string) => listeners.onOutput('stdout', text),
@@ -165,6 +171,16 @@ describe('run bar', () => {
 		print('a\n');
 		print('b\n');
 		expect(tooltipCalls()).toBe(before);
+	});
+
+	it('shows the color of cut lines when the output is shown again', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		first.session.log.write('stdout', `${String.fromCharCode(27)}[32mgreen\n`);
+		first.session.log.write('stdout', 'x\n'.repeat(150));
+		const before = first.written.length;
+		createRunBar({ ...first.context, session: first.session });
+		expect(first.written.slice(before)[0]).toBe('stdout:\u001b[32mx\n');
 	});
 
 	it('shows the terminal for a session that is already running', () => {
@@ -238,6 +254,15 @@ describe('run bar', () => {
 		expect(input()).toBeNull();
 	});
 
+	it('does not look for older code while a program prints', () => {
+		const { button, print, olderChecks } = setup();
+		button('Run')?.click();
+		const before = olderChecks();
+		for (let line = 0; line < 100; line++) print(`line ${line}\n`);
+		// Looking means reading the whole note again, so it must not happen for each chunk.
+		expect(olderChecks()).toBe(before);
+	});
+
 	it('shows older-code output with a warning', () => {
 		const bar = setup({ olderCode: true });
 		bar.session.restore({
@@ -269,6 +294,7 @@ describe('run bar', () => {
 		createRunBar({
 			document,
 			session,
+			language: 'x',
 			blockLabel: 'b',
 			isOlderCode: () => false,
 			setTooltip: () => undefined,
@@ -286,8 +312,76 @@ describe('run bar', () => {
 		expect(written).toEqual(['stdout:one\n', 'stderr:two\n']);
 	});
 
+	it('hands the colors of the stream to the terminal after showing saved output', () => {
+		const written: string[] = [];
+		const session = new BlockSession({
+			start: () => {
+				throw new Error('not used');
+			},
+			scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.restore({
+			lines: [{ stream: 'stdout', text: '\u001b[31mone' }],
+			exitCode: 0,
+			durationMs: 1,
+		});
+		createRunBar({
+			document,
+			session,
+			language: 'x',
+			blockLabel: 'b',
+			isOlderCode: () => false,
+			setTooltip: () => undefined,
+			onRun: () => undefined,
+			onClear: () => undefined,
+			holdKeys: () => () => undefined,
+			createSurface: () => ({
+				setDraft: () => undefined,
+				write: (stream, text) => written.push(`${stream}:${text}`),
+				clear: () => undefined,
+				focus: () => undefined,
+				dispose: () => undefined,
+			}),
+		});
+		expect(written.at(-1)).toBe('stdout:\u001b[0m\u001b[31m');
+	});
+
+	it('hands over a color code the stream has not finished', () => {
+		const written: string[] = [];
+		const session = new BlockSession({
+			start: () => {
+				throw new Error('not used');
+			},
+			scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.log.write('stdout', 'a\u001b[3');
+		createRunBar({
+			document,
+			session,
+			language: 'x',
+			blockLabel: 'b',
+			isOlderCode: () => false,
+			setTooltip: () => undefined,
+			onRun: () => undefined,
+			onClear: () => undefined,
+			holdKeys: () => () => undefined,
+			createSurface: () => ({
+				setDraft: () => undefined,
+				write: (stream, text) => written.push(`${stream}:${text}`),
+				clear: () => undefined,
+				focus: () => undefined,
+				dispose: () => undefined,
+			}),
+		});
+		expect(written.at(-1)).toBe('stdout:\u001b[3');
+	});
+
 	it('offers Clear when there is output and not while running', async () => {
-		const { button, print, end, calls, cleared } = setup();
+		const { button, print, end, calls, surfaceCount } = setup();
 		expect(button('Clear output')).toBeNull();
 		button('Run')?.click();
 		print('x\n');
@@ -295,7 +389,9 @@ describe('run bar', () => {
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
 		button('Clear output')?.click();
 		expect(calls.clear).toBe(1);
-		expect(cleared()).toBeGreaterThan(0);
+		button('Run')?.click();
+		// The terminal is built again, so it uses the current limits from the settings.
+		expect(surfaceCount()).toBe(2);
 	});
 
 	it('marks the terminal when the program seems to wait for input', () => {
@@ -749,6 +845,14 @@ describe('run bar', () => {
 			const { field, bar, keys } = running();
 			focusIn(field);
 			bar.dispose();
+			expect(keys).toEqual({ held: 1, released: 1 });
+		});
+
+		it('releases the keys when another view clears the output while it has focus', async () => {
+			const { field, session, end, keys } = running();
+			focusIn(field);
+			await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+			session.clear();
 			expect(keys).toEqual({ held: 1, released: 1 });
 		});
 
