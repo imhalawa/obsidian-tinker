@@ -50,6 +50,12 @@ describe('Python driver: running blocks', () => {
 		expect(valuesOf(messages)).toEqual([]);
 	});
 
+	it('imports from the working folder first, not from the driver folder', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('import sys\nsys.path[0]');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': "''" }]);
+	});
+
 	it('keeps the last value in an underscore', async () => {
 		const driver = await startReady();
 		await driver.run('5');
@@ -321,5 +327,94 @@ describe('Python driver: input', () => {
 			kind: 'EOFError',
 		});
 		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+	});
+});
+
+describe('Python driver: help', () => {
+	const defineAdd = 'def add(a, b):\n    """Add two numbers."""\n    return a + b\n';
+
+	it('answers name? with the signature and the docstring', async () => {
+		const driver = await startReady();
+		await driver.run(defineAdd);
+		const messages = await driver.run('add?');
+		const text = valuesOf(messages)[0]?.['text/plain'] ?? '';
+		expect(text).toContain('Signature: add(a, b)');
+		expect(text).toContain('Add two numbers.');
+		expect(text).not.toContain('return a + b');
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+	});
+
+	it('answers name?? with the source too', async () => {
+		const driver = await startReady();
+		await driver.run(defineAdd);
+		const text = valuesOf(await driver.run('add??'))[0]?.['text/plain'] ?? '';
+		expect(text).toContain('Add two numbers.');
+		expect(text).toContain('return a + b');
+	});
+
+	it('answers for a module member and for a value', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('import math\nx = 3\nmath.floor?');
+		expect(valuesOf(messages)[0]?.['text/plain']).toContain('floor');
+		const value = valuesOf(await driver.run('x?'))[0]?.['text/plain'] ?? '';
+		expect(value).toContain('Type: int');
+	});
+
+	it('runs the lines before the question first', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('y = 5\ny?');
+		expect(valuesOf(messages)[0]?.['text/plain']).toContain('Type: int');
+		expect(valuesOf(await driver.run('y'))).toEqual([{ 'text/plain': '5' }]);
+	});
+
+	it('reports an unknown name as an error on its own line', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('1\nmissing?');
+		expect(messages.find((message) => message.type === 'error')).toMatchObject({
+			kind: 'NameError',
+			line: 2,
+		});
+	});
+
+	it.each([
+		['a b?', 'SyntaxError'],
+		['x = 1?', 'SyntaxError'],
+		['  x?', 'IndentationError'],
+	])('keeps the syntax error for `%s`', async (code, kind) => {
+		const driver = await startReady();
+		const messages = await driver.run(code);
+		expect(messages.find((message) => message.type === 'error')).toMatchObject({ kind });
+	});
+});
+
+describe('Python driver: protocol', () => {
+	it('ignores lines that are not messages and says so on stderr', async () => {
+		const driver = await startReady();
+		driver.sendRaw('not json\n');
+		driver.sendRaw('[1, 2]\n');
+		driver.sendRaw('{"type": 5}\n');
+		driver.sendRaw('\n');
+		const messages = await driver.run('1 + 1');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '2' }]);
+		expect(driver.stderr().match(/ignored/g)).toHaveLength(3);
+	});
+
+	it('ignores a run without code and a message it does not know', async () => {
+		const driver = await startReady();
+		driver.sendRaw('{"type":"run","id":"a"}\n');
+		driver.sendRaw('{"type":"nope"}\n');
+		const messages = await driver.run('2');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '2' }]);
+		expect(driver.messages.filter((message) => message.type === 'done')).toHaveLength(1);
+		expect(driver.stderr().match(/ignored/g)).toHaveLength(2);
+	});
+
+	it('flushes output and ends with exit code 0 when Tinker closes the pipe', async () => {
+		const driver = await startReady();
+		await driver.run("import threading\nthreading.Timer(0.01, lambda: print('late')).start()");
+		driver.closeInput();
+		expect(await driver.exited).toBe(0);
+		expect(outputOf(driver.messages)).toContainEqual(['stdout', 'late\n']);
+		expect(driver.rejected).toEqual([]);
 	});
 });

@@ -10,10 +10,12 @@ Needs Python 3.10 or newer. Uses only the standard library.
 
 import ast
 import builtins
+import collections
 import inspect
 import io
 import json
 import linecache
+import os
 import sys
 import threading
 import time
@@ -196,13 +198,11 @@ class Session:
         self.runs = 0
         self.loop = None
         self.output = Output(protocol)
-        self.original_streams = (sys.stdin, sys.stdout, sys.stderr)
         sys.stdin = InputStream(self.read_input_line)
         sys.stdout = OutputStream(self.output, "stdout")
         sys.stderr = OutputStream(self.output, "stderr")
         builtins.input = self.input
         module = types.ModuleType("__main__")
-        self.driver_module = sys.modules.get("__main__")
         sys.modules["__main__"] = module
         self.namespace = module.__dict__
 
@@ -264,7 +264,8 @@ class Session:
     def execute(self, code, filename):
         # Tracebacks and inspect.getsource read the block from here.
         linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
-        statements, tail, hidden = split_block(code, filename)
+        plan = plan_block(code, filename)
+        statements, tail = plan.statements, plan.tail
         # Compile everything first, so a block that does not compile runs nothing.
         steps = []
         if statements.body:
@@ -275,7 +276,10 @@ class Session:
             value = self.event_loop().run_until_complete(self.run_steps_async(steps))
         else:
             value = self.run_steps(steps)
-        if tail is not None and value is not None and not hidden:
+        if plan.help is not None:
+            text = describe(plan.help.subject, value, plan.help.detailed)
+            self.send({"type": "value", "bundle": {"text/plain": clip(text)}})
+        elif tail is not None and value is not None and not plan.hidden:
             self.namespace["_"] = value
             self.send({"type": "value", "bundle": format_value(value)})
 
@@ -325,18 +329,68 @@ def has_trailing_semicolon(code):
     return last is not None and last.string == ";"
 
 
-def split_block(code, filename):
-    """Splits a block into statements and a last expression, as a REPL does.
+# `subject` is the text before the question mark, `detailed` is true for `??`.
+HelpRequest = collections.namedtuple("HelpRequest", "subject detailed")
 
-    Returns (module, expression or None, hide the value).
-    """
-    tree = ast.parse(code, filename)
+# What to run for a block. `tail` is the expression whose value is shown.
+# When `help` is set, `tail` is the thing to describe.
+Plan = collections.namedtuple("Plan", "statements tail hidden help")
+
+
+def plan_block(code, filename):
+    """Splits a block into statements and a last expression, as a REPL does."""
+    try:
+        tree = ast.parse(code, filename)
+    except SyntaxError:
+        planned = plan_help(code, filename)
+        if planned is None:
+            raise
+        return planned
     tail = None
     hidden = False
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         tail = ast.Expression(tree.body.pop().value)
         hidden = has_trailing_semicolon(code)
-    return tree, tail, hidden
+    return Plan(tree, tail, hidden, None)
+
+
+def plan_help(code, filename):
+    """Reads a block that ends with `name?` or `name??`. Returns None for any other block.
+
+    Only a block that is not valid Python gets here, so a valid block is never
+    read as anything but Python.
+    """
+    lines = code.rstrip().split("\n")
+    last = lines[-1]
+    marks = len(last) - len(last.rstrip("?"))
+    subject = last[: len(last) - marks].strip()
+    if marks not in (1, 2) or subject == "" or last[0].isspace():
+        return None
+    try:
+        head = ast.parse("\n".join(lines[:-1]), filename)
+        target = ast.parse(subject, filename, "eval")
+    except SyntaxError:
+        return None
+    # Keep the real line numbers, so an error points at the question.
+    ast.increment_lineno(target, len(lines) - 1)
+    return Plan(head, target, False, HelpRequest(subject, marks == 2))
+
+
+def describe(subject, value, detailed):
+    """The text for `subject?`: signature, type and docstring. `??` adds the source."""
+    parts = []
+    try:
+        parts.append("Signature: %s%s" % (subject, inspect.signature(value)))
+    except (TypeError, ValueError):
+        pass
+    parts.append("Type: %s" % type(value).__name__)
+    parts.append("Docstring:\n%s" % (inspect.getdoc(value) or "<no docstring>"))
+    if detailed:
+        try:
+            parts.append("Source:\n%s" % inspect.getsource(value).rstrip())
+        except (OSError, TypeError):
+            parts.append("Source: not available")
+    return "\n".join(parts)
 
 
 def describe_error(error, filename):
@@ -361,8 +415,16 @@ def describe_error(error, filename):
 
 
 def main():
+    # Imports in a block should find files in the working folder, as in a REPL.
+    here = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else None
+    if sys.path and here is not None and sys.path[0] == here:
+        sys.path[0] = ""
     protocol = Protocol(sys.stdin.buffer, sys.stdout.buffer, sys.stderr)
-    Session(protocol).serve()
+    try:
+        Session(protocol).serve()
+    except BrokenPipeError:
+        # Tinker went away. There is nobody left to tell.
+        pass
 
 
 if __name__ == "__main__":
