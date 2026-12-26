@@ -12,7 +12,7 @@ export type {
 	ToDriverMessage,
 } from './message-types';
 export { parseMessage } from './parse-message';
-export { sessionLanguageOf } from './session-language';
+export { canShare, sessionLanguageOf } from './session-language';
 export type { SessionLanguage } from './session-language';
 export { startDriverSession } from './driver-session';
 export type { DriverSessionOptions } from './driver-session';
@@ -41,3 +41,12 @@ export type { PythonCheckOptions, PythonCheckResult } from './check-python';
 export { minimumJavaMajor, minimumPython } from './minimum-versions';
 export { parsePythonVersion } from './parse-python-version';
 export type { PythonVersion } from './parse-python-version';
+export { createSessionManager } from './session-manager';
+export type {
+	EndReason,
+	ManagedSession,
+	ManagerListener,
+	SessionManager,
+	SessionManagerOptions,
+} from './session-manager';
+export type { RequirementChecks } from './session-requirements';

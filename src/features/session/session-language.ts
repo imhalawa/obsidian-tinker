@@ -7,3 +7,8 @@ export function sessionLanguageOf(key: string): SessionLanguage | undefined {
 	const lower = key.toLowerCase();
 	return sessionLanguages.find((language) => language === lower);
 }
+
+/** True when blocks of this language share one session per note. Other languages run standalone. */
+export function canShare(languageKey: string): boolean {
+	return sessionLanguageOf(languageKey) !== undefined;
+}

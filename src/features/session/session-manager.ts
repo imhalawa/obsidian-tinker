@@ -1,0 +1,210 @@
+import type { Scheduler } from '../block-session';
+import { findLanguage, splitCommand, type LanguageEntry } from '../language-map';
+import { createSessionQueue, type QueueState, type SessionQueue } from './session-queue';
+import { sessionLanguageOf, type SessionLanguage } from './session-language';
+import { findProblem, hostChecks, type RequirementChecks } from './session-requirements';
+import { startSessionProcess } from './session-process';
+import { SessionStartError, type DriverSession, type SessionNotice } from './session-types';
+
+export type EndReason = 'idle' | 'stopped' | 'restarted' | 'died';
+
+export interface ManagerListener {
+	onSessionEnded(note: string, language: SessionLanguage, reason: EndReason): void;
+	onNotice(note: string, language: SessionLanguage, notice: SessionNotice): void;
+	onQueueStateChange(
+		note: string,
+		language: SessionLanguage,
+		blockId: string,
+		state: QueueState,
+	): void;
+}
+
+export interface SessionManagerOptions {
+	/** The language map, read when a session starts. A note never reaches it. */
+	languages(): readonly LanguageEntry[];
+	workingDirectory(note: string): string;
+	scheduler: Scheduler;
+	listener?: ManagerListener;
+	/** Where the driver files go. Defaults to the system temp folder. */
+	tempRoot?: string;
+	/** How long an unused session stays. Defaults to 30 minutes. */
+	idleMilliseconds?: number;
+	/** The Java and Python checks. Tests replace them. */
+	checks?: Partial<RequirementChecks>;
+}
+
+export interface ManagedSession {
+	readonly note: string;
+	readonly language: SessionLanguage;
+	readonly session: DriverSession;
+	readonly queue: SessionQueue;
+}
+
+export interface SessionManager {
+	/** The session of a note and language. Starts it the first time. Rejects with a `SessionStartError`. */
+	sessionFor(note: string, languageKey: string): Promise<ManagedSession>;
+	/** Ends the session, with its variables, and starts a new one. */
+	restart(note: string, languageKey: string): Promise<ManagedSession>;
+	stopNote(note: string): Promise<void>;
+	stopAll(): Promise<void>;
+	/** Every session that runs now. */
+	sessions(): { note: string; language: SessionLanguage }[];
+}
+
+const thirtyMinutes = 30 * 60 * 1000;
+
+interface Slot {
+	readonly managed: ManagedSession;
+	endReason: EndReason | undefined;
+	idleTimer: unknown;
+	/** Resolves when the session is gone and the manager has forgotten it. */
+	readonly gone: Promise<void>;
+}
+
+const noListener: ManagerListener = {
+	onSessionEnded: () => undefined,
+	onNotice: () => undefined,
+	onQueueStateChange: () => undefined,
+};
+
+const keyOf = (note: string, language: SessionLanguage) => `${note}\u0000${language}`;
+
+function programOf(command: string): string {
+	try {
+		return splitCommand(command)[0] ?? '';
+	} catch {
+		return '';
+	}
+}
+
+/**
+ * One session per note and language, made when first needed. The program, its arguments and
+ * its environment come from the language map. Nothing in a note reaches them.
+ */
+export function createSessionManager(options: SessionManagerOptions): SessionManager {
+	const listener = options.listener ?? noListener;
+	const checks: RequirementChecks = {
+		checkJava: options.checks?.checkJava ?? hostChecks.checkJava,
+		checkPython: options.checks?.checkPython ?? hostChecks.checkPython,
+	};
+	const { scheduler } = options;
+	const slots = new Map<string, Slot>();
+	const starting = new Map<string, Promise<ManagedSession>>();
+	const checked = new Set<string>();
+
+	function unsupported(languageKey: string): SessionStartError {
+		return new SessionStartError(
+			'unsupported',
+			`Blocks in ${languageKey} do not share a session.`,
+		);
+	}
+
+	async function requireUsable(language: SessionLanguage, command: string): Promise<void> {
+		const key = `${language}\u0000${command}`;
+		if (checked.has(key)) return;
+		const problem = await findProblem(language, command, checks);
+		if (problem !== null) throw new SessionStartError('requirements', problem);
+		// Only a pass is remembered, so installing the program helps without a restart.
+		checked.add(key);
+	}
+
+	function armIdleTimer(slot: Slot): void {
+		scheduler.clearTimer(slot.idleTimer);
+		slot.idleTimer = scheduler.setTimer(
+			() => void end(slot, 'idle'),
+			options.idleMilliseconds ?? thirtyMinutes,
+		);
+	}
+
+	async function end(slot: Slot, reason: EndReason): Promise<void> {
+		slot.endReason ??= reason;
+		scheduler.clearTimer(slot.idleTimer);
+		await slot.managed.queue.stop();
+		await slot.gone;
+	}
+
+	async function create(
+		note: string,
+		language: SessionLanguage,
+		entry: LanguageEntry,
+	): Promise<ManagedSession> {
+		await requireUsable(language, entry.command);
+		const session = await startSessionProcess({
+			language,
+			program: programOf(entry.command),
+			env: entry.env,
+			workingDirectory: options.workingDirectory(note),
+			tempRoot: options.tempRoot,
+			scheduler,
+			listener: { onNotice: (notice) => listener.onNotice(note, language, notice) },
+		});
+		let slot: Slot | undefined;
+		const queue = createSessionQueue(session, {
+			onStateChange: (id, state) => {
+				if (slot !== undefined) {
+					if (state === 'running') scheduler.clearTimer(slot.idleTimer);
+					else if (state !== 'waiting' && !queue.busy()) armIdleTimer(slot);
+				}
+				listener.onQueueStateChange(note, language, id, state);
+			},
+		});
+		const managed: ManagedSession = { note, language, session, queue };
+		const created: Slot = {
+			managed,
+			endReason: undefined,
+			idleTimer: undefined,
+			gone: session.ended.then(() => {
+				scheduler.clearTimer(created.idleTimer);
+				if (slots.get(keyOf(note, language)) === created)
+					slots.delete(keyOf(note, language));
+				listener.onSessionEnded(note, language, created.endReason ?? 'died');
+			}),
+		};
+		slot = created;
+		slots.set(keyOf(note, language), created);
+		armIdleTimer(created);
+		return managed;
+	}
+
+	function sessionFor(note: string, languageKey: string): Promise<ManagedSession> {
+		const language = sessionLanguageOf(languageKey);
+		const entry = findLanguage(options.languages(), languageKey);
+		if (language === undefined || entry === undefined)
+			return Promise.reject(unsupported(languageKey));
+		const key = keyOf(note, language);
+		const existing = slots.get(key);
+		if (existing !== undefined) return Promise.resolve(existing.managed);
+		const pending = starting.get(key);
+		if (pending !== undefined) return pending;
+		const created = create(note, language, entry).finally(() => starting.delete(key));
+		starting.set(key, created);
+		return created;
+	}
+
+	async function restart(note: string, languageKey: string): Promise<ManagedSession> {
+		const language = sessionLanguageOf(languageKey);
+		if (language === undefined) throw unsupported(languageKey);
+		const key = keyOf(note, language);
+		await starting.get(key)?.catch(() => undefined);
+		const old = slots.get(key);
+		if (old !== undefined) await end(old, 'restarted');
+		return sessionFor(note, languageKey);
+	}
+
+	async function endWhere(matches: (slot: Slot) => boolean): Promise<void> {
+		await Promise.allSettled([...starting.values()]);
+		await Promise.all([...slots.values()].filter(matches).map((slot) => end(slot, 'stopped')));
+	}
+
+	return {
+		sessionFor,
+		restart,
+		stopNote: (note) => endWhere((slot) => slot.managed.note === note),
+		stopAll: () => endWhere(() => true),
+		sessions: () =>
+			[...slots.values()].map(({ managed }) => ({
+				note: managed.note,
+				language: managed.language,
+			})),
+	};
+}

@@ -1,4 +1,4 @@
-import type { DriverSession, RunEvent, RunOutcome } from '../../src/features/session';
+import type { DriverSession, RunEvent, RunOutcome, SessionQueue } from '../../src/features/session';
 
 export interface RunReport {
 	readonly events: RunEvent[];
@@ -62,3 +62,18 @@ export function beginBlock(session: DriverSession, code: string): RunningBlock {
 
 export const startedPrinting = (event: RunEvent) =>
 	event.type === 'out' && event.text.includes('started');
+
+/** Queues a block on a managed session and collects what it sent. */
+export async function runQueued(
+	managed: { readonly queue: SessionQueue },
+	code: string,
+): Promise<RunReport> {
+	counter += 1;
+	const events: RunEvent[] = [];
+	const run = managed.queue.enqueue({
+		id: `queued-${String(counter)}`,
+		code,
+		onEvent: (event) => events.push(event),
+	});
+	return { events, outcome: await run.outcome };
+}

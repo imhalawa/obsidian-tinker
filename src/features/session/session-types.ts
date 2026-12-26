@@ -40,7 +40,15 @@ export interface SessionListener {
 	onNotice(notice: SessionNotice): void;
 }
 
-export type StartFailure = 'command-not-found' | 'driver-crashed' | 'timeout' | 'other';
+export type StartFailure =
+	| 'command-not-found'
+	| 'driver-crashed'
+	| 'timeout'
+	/** Java or Python is missing or too old. The message says what to install. */
+	| 'requirements'
+	/** The language has no driver, or is not in the language map. */
+	| 'unsupported'
+	| 'other';
 
 /** The session could not start. The message says what to do. */
 export class SessionStartError extends Error {

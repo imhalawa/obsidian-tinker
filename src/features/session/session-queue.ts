@@ -28,6 +28,8 @@ export interface SessionQueue {
 	cancelAllWaiting(): void;
 	/** Queues every block. The first error, interrupt or end of the session takes the rest out. */
 	runAll(blocks: readonly QueueBlock[]): Promise<RunOutcome[]>;
+	/** True while a block runs or waits. */
+	busy(): boolean;
 	/** Takes the waiting blocks out, refuses new ones, and stops the session. */
 	stop(): Promise<void>;
 }
@@ -113,6 +115,7 @@ export function createSessionQueue(
 
 	return {
 		enqueue: (block) => add(block, undefined),
+		busy: () => running !== undefined || waiting.length > 0,
 		cancelWaiting(id) {
 			const entry = waiting.find((candidate) => candidate.block.id === id);
 			if (entry === undefined) return false;
