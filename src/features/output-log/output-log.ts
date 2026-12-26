@@ -19,6 +19,9 @@ interface PendingLine {
 
 const ellipsis = '…';
 
+/** A huge chunk is split in steps of this many lines, so old lines are dropped as it goes. */
+const evictEvery = 2_000;
+
 function isLowSurrogate(text: string, index: number): boolean {
 	const code = text.charCodeAt(index);
 	return code >= 0xdc00 && code <= 0xdfff;
@@ -77,9 +80,12 @@ export class OutputLog {
 		} else {
 			this.join(waiting, pieces[0] ?? '');
 			this.append({ stream, text: waiting.text });
-			for (const piece of pieces.slice(1)) this.append({ stream, text: this.clip(piece) });
 			this.pending[stream] = emptyPending();
 			this.join(this.pending[stream], last);
+			for (let index = 1; index < pieces.length; index++) {
+				this.append({ stream, text: this.clip(pieces[index] ?? '') });
+				if (index % evictEvery === 0) this.evict();
+			}
 		}
 		this.pending[stream].returnWaiting = endsWithReturn;
 		this.evict();
@@ -153,8 +159,10 @@ export class OutputLog {
 		}
 	}
 
-	private pendingCount(): number {
-		return [this.pending.stdout, this.pending.stderr].filter((line) => line.text !== '').length;
+	private countPending(): number {
+		return (
+			(this.pending.stdout.text === '' ? 0 : 1) + (this.pending.stderr.text === '' ? 0 : 1)
+		);
 	}
 
 	/**
@@ -162,18 +170,20 @@ export class OutputLog {
 	 * When finished lines are gone and pending ones still exceed it, a pending line is dropped.
 	 */
 	private evict(): void {
-		while (
-			this.completed.length - this.start > 0 &&
-			this.completed.length - this.start + this.pendingCount() > this.maxLines
-		) {
-			this.start++;
-			this.droppedLines++;
+		const pendingCount = this.countPending();
+		const room = Math.max(0, this.maxLines - pendingCount);
+		const excess = this.completed.length - this.start - room;
+		if (excess > 0) {
+			this.start += excess;
+			this.droppedLines += excess;
 		}
+		let stillPending = pendingCount;
 		for (const stream of ['stdout', 'stderr'] as const) {
-			if (this.pendingCount() <= this.maxLines) break;
+			if (stillPending <= this.maxLines) break;
 			if (this.pending[stream].text === '') continue;
 			this.pending[stream] = emptyPending();
 			this.droppedLines++;
+			stillPending--;
 		}
 		if (this.start > this.maxLines) {
 			this.completed.splice(0, this.start);

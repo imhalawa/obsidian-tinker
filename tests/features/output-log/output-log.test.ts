@@ -191,4 +191,18 @@ describe('OutputLog', () => {
 		expect(log.lines()).toHaveLength(1);
 		expect(log.droppedLines).toBe(1);
 	});
+
+	it('keeps only the newest lines of one very large chunk', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', 'x\n'.repeat(50_000));
+		expect(log.lines()).toHaveLength(5);
+		expect(log.droppedLines).toBe(49_995);
+	});
+
+	it('counts lines dropped from a large chunk that ends mid-line', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `${'x\n'.repeat(10_000)}tail`);
+		expect(log.lines().map((line) => line.text)).toEqual(['x', 'x', 'x', 'x', 'tail']);
+		expect(log.droppedLines).toBe(9_996);
+	});
 });
