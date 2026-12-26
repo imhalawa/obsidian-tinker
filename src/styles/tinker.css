@@ -670,3 +670,22 @@
 		white-space: pre-wrap;
 	}
 }
+
+/* Errors in a block: a wavy line, and the message on hover. */
+.tinker-error {
+	text-decoration-line: underline;
+	text-decoration-style: wavy;
+	text-decoration-color: var(--text-error);
+	text-decoration-skip-ink: none;
+}
+
+.tinker-error-tooltip {
+	max-width: 60ch;
+	padding: var(--size-4-2) var(--size-4-3);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
+	background: var(--background-primary);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+}
