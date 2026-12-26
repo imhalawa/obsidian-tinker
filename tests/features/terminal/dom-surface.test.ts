@@ -312,6 +312,15 @@ describe('DOM output surface', () => {
 	});
 
 	describe('draft', () => {
+		it('scrolls to the end when typing, even after the output was scrolled up', () => {
+			const { surface, container } = setup();
+			const output = container.querySelector('.tinker-output') as HTMLElement;
+			Object.defineProperty(output, 'scrollHeight', { value: 500, configurable: true });
+			output.scrollTop = 0;
+			surface.setDraft('x');
+			expect(output.scrollTop).toBe(500);
+		});
+
 		it('shows typed text on the open prompt line', () => {
 			const { surface, lines } = setup();
 			surface.write('stdout', 'name? ');
@@ -359,7 +368,7 @@ describe('DOM output surface', () => {
 			expect(container.querySelector('.tinker-caret')).not.toBeNull();
 		});
 
-		it('is not part of the text copied from the output', () => {
+		it('is hidden from screen readers, which read the input field', () => {
 			const { surface, container } = setup();
 			surface.write('stdout', 'p: ');
 			surface.setDraft('d');

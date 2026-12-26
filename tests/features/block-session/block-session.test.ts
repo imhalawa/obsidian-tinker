@@ -134,6 +134,15 @@ describe('BlockSession', () => {
 		expect(session.state).toMatchObject({ waitingForInput: false });
 	});
 
+	it('tells every listener when the input is ended', () => {
+		const { session, request } = setup();
+		const kinds: string[] = [];
+		session.subscribe((event) => kinds.push(event.kind));
+		session.run(request);
+		session.endInput();
+		expect(kinds).toContain('input-closed');
+	});
+
 	it('accepts input only while running and until the input is ended', async () => {
 		const { session, request } = setup();
 		expect(session.inputOpen).toBe(false);

@@ -93,6 +93,7 @@ export class BlockSession {
 		this.handle.closeInput();
 		this.cancelWaitingCheck();
 		this.setWaiting(false);
+		this.emit({ kind: 'input-closed' });
 	}
 
 	clear(): void {

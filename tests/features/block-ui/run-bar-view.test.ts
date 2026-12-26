@@ -331,6 +331,97 @@ describe('run bar', () => {
 		expect(input()).toBeNull();
 	});
 
+	it('says that input is closed after Ctrl+D', () => {
+		const { button, input, status } = setup();
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(status()).toBe('Running · input closed');
+	});
+
+	it('closes the input of a second bar for the same session', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		const second = createRunBar({ ...first.context, session: first.session });
+		document.body.append(second.element);
+		const other = second.element.querySelector<HTMLTextAreaElement>('textarea');
+		expect(other?.disabled).toBe(false);
+		key(first.input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(other?.disabled).toBe(true);
+	});
+
+	it.each(['Home', 'End', 'PageUp', 'PageDown'])(
+		'blocks %s, as the caret stays at the end',
+		(name) => {
+			const { button, input } = setup();
+			button('Run')?.click();
+			const event = new KeyboardEvent('keydown', {
+				key: name,
+				bubbles: true,
+				cancelable: true,
+			});
+			input()?.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(true);
+		},
+	);
+
+	it('blocks Ctrl+A, which would select text nobody can see', () => {
+		const { button, input } = setup();
+		button('Run')?.click();
+		const event = new KeyboardEvent('keydown', {
+			key: 'a',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		input()?.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+	});
+
+	it('forwards typing from the output to the input field', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		output.tabIndex = 0;
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+		expect(document.activeElement).toBe(input());
+	});
+
+	it('stops the program on Ctrl+C in the output when nothing is selected', () => {
+		const { button, bar, calls } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'c',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.stop).toBe(1);
+	});
+
+	it('does not render the bar again for each pasted line', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		let changes = 0;
+		new MutationObserver(() => changes++).observe(
+			bar.element.querySelector('.tinker-controls') as Node,
+			{
+				subtree: true,
+				childList: true,
+				characterData: true,
+				attributes: true,
+			},
+		);
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'a\nb\nc\n';
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(changes).toBe(0);
+	});
+
 	it('echoes the typed line in the terminal', () => {
 		const { button, input, written, print } = setup();
 		button('Run')?.click();

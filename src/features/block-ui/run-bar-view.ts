@@ -36,9 +36,22 @@ function create<K extends keyof HTMLElementTagNameMap>(
 	return element;
 }
 
-const caretKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+let hintCount = 0;
 
-/** The strip under a block: buttons, status words, terminal and input line. Plain DOM, no Obsidian. */
+const caretKeys = new Set([
+	'ArrowLeft',
+	'ArrowRight',
+	'ArrowUp',
+	'ArrowDown',
+	'Home',
+	'End',
+	'PageUp',
+	'PageDown',
+]);
+/** With Ctrl these move the caret or select all on some systems. The caret never moves here. */
+const caretLetters = new Set(['a', 'b', 'e', 'f', 'k', 'n', 'p', 'u']);
+
+/** The strip under a block: buttons, status words and the terminal you type into. Plain DOM, no Obsidian. */
 export function createRunBar(context: RunBarContext): RunBar {
 	const { session } = context;
 	const root = context.document.createElement('div');
@@ -81,6 +94,14 @@ export function createRunBar(context: RunBarContext): RunBar {
 	field.setAttribute('autocapitalize', 'off');
 	field.spellcheck = false;
 	field.setAttribute('aria-label', `Input for ${context.blockLabel}`);
+	const hint = create(
+		terminalRegion,
+		'span',
+		'tinker-visually-hidden',
+		'Type your input. Enter sends a line. Ctrl+D ends the input. Ctrl+C stops the program.',
+	);
+	hint.id = `tinker-hint-${hintCount++}`;
+	field.setAttribute('aria-describedby', hint.id);
 
 	let surface: OutputSurface | null = null;
 	let hasOutput = session.log.lines().length > 0;
@@ -120,7 +141,10 @@ export function createRunBar(context: RunBarContext): RunBar {
 		) {
 			event.preventDefault();
 			void stop();
-		} else if (caretKeys.has(event.key)) {
+		} else if (
+			caretKeys.has(event.key) ||
+			((event.ctrlKey || event.metaKey) && caretLetters.has(event.key.toLowerCase()))
+		) {
 			// The caret is always at the end of the line, so moving it would show nothing.
 			event.preventDefault();
 		}
@@ -135,6 +159,21 @@ export function createRunBar(context: RunBarContext): RunBar {
 			parts.slice(0, -1).forEach(sendLine);
 		}
 		showDraft();
+	});
+
+	// After a drag the output holds focus. Typing and Ctrl+C there still reach the program.
+	terminalRegion.addEventListener('keydown', (event) => {
+		if (event.target === field || field.disabled) return;
+		const selecting = context.document.getSelection()?.isCollapsed === false;
+		if (event.key === 'c' && event.ctrlKey) {
+			if (!selecting) {
+				event.preventDefault();
+				void stop();
+			}
+		} else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+			if (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace')
+				field.focus();
+		}
 	});
 
 	terminalRegion.addEventListener('mouseup', () => {
@@ -160,7 +199,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 			if (!open) field.value = '';
 			showDraft();
 		}
-		const text = describeState(state, context.isOlderCode());
+		const closed = running && !session.inputOpen ? ' · input closed' : '';
+		const text = describeState(state, context.isOlderCode()) + closed;
 		if (status.textContent !== text) status.textContent = text;
 		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';
 		status.classList.toggle('tinker-error', failed);
@@ -191,6 +231,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 		} else if (event.kind === 'input') {
 			hasOutput = true;
 			ensureSurface().write('input', `${event.text}\n`);
+			// Only the output changed. Pasting many lines must not render the bar for each one.
+			return;
 		} else if (event.kind === 'cleared') {
 			hasOutput = false;
 			surface?.clear();
