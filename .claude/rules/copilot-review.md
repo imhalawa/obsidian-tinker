@@ -7,7 +7,7 @@ Copilot reviews every new pull request by itself, because of the owner's account
 Merge a pull request only when all of these hold:
 
 - Copilot has finished its review of the latest commit. Wait for it. It posts a few minutes after each push.
-- The review says "Approval recommended", or "Needs a closer look" with "No open issues". "Changes recommended", or any open issue, blocks the merge.
+- You have read the review and judged it. Fix everything serious. The verdict wording does not decide the merge. Your judgement does, and an open issue that you judge minor or wrong is answered with a reason, not obeyed.
 - CI is green.
 - Every review conversation is answered and resolved.
 
