@@ -251,6 +251,43 @@ export class TinkerPage {
 		})()`);
 	}
 
+	/** Opens Obsidian's settings on the Tinker tab. The settings may open in their own window. */
+	async openSettingsTab(): Promise<void> {
+		await this.app.evaluate(`(() => {
+			app.setting.open();
+			app.setting.openTabById('tinker');
+			return true;
+		})()`);
+	}
+
+	async closeSettings(): Promise<void> {
+		await this.app.evaluate('(app.setting.close(), true)');
+	}
+
+	/** The names of the rows in the open Tinker settings tab, read in the window that holds it. */
+	settingsRowNames(): Promise<string[]> {
+		return this.app.evaluate(
+			`[...app.setting.activeTab.containerEl.querySelectorAll('.setting-item-name')].map((name) => name.textContent)`,
+		);
+	}
+
+	/** Whether long lines wrap, as saved in the plugin's settings. */
+	wrapLines(): Promise<boolean> {
+		return this.app.evaluate('app.plugins.plugins.tinker.settings.wrapLines');
+	}
+
+	/** Clicks the switch of the settings row with this name, as a person would. */
+	async clickSettingsToggle(name: string): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const rows = [...app.setting.activeTab.containerEl.querySelectorAll('.setting-item')];
+			const row = rows.find((item) => item.querySelector('.setting-item-name')?.textContent === ${JSON.stringify(name)});
+			const toggle = row?.querySelector('.checkbox-container');
+			if (!toggle) throw new Error('No switch for ' + ${JSON.stringify(name)});
+			toggle.click();
+			return true;
+		})()`);
+	}
+
 	/** Runs a script in the nth output box and returns what it gives back. */
 	outputProperty<T>(expression: string, bar = 0): Promise<T> {
 		return this.app.evaluate<T>(
