@@ -295,6 +295,26 @@ export class TinkerPage {
 		);
 	}
 
+	/** Turns line numbers on or off in the plugin's settings, as the settings tab does. */
+	async setLineNumbers(show: boolean): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.showLineNumbers = ${show};
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/**
+	 * Runs a script on the note on screen and returns what it gives back. `area` is the editor
+	 * in editing view and the rendered note in reading view.
+	 */
+	inView<T>(expression: string): Promise<T> {
+		return this.app.evaluate<T>(
+			`(() => { const view = app.workspace.getMostRecentLeaf().view; const area = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor"); return ${expression}; })()`,
+		);
+	}
+
 	/** Saves a screenshot under docs/screenshots in the current theme. */
 	async shoot(name: string, theme: 'light' | 'dark'): Promise<void> {
 		await this.app.setTheme(theme);
