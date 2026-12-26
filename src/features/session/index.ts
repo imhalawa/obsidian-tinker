@@ -28,3 +28,11 @@ export type {
 	SessionNotice,
 	StartFailure,
 } from './session-types';
+export { createSessionQueue } from './session-queue';
+export type {
+	QueueBlock,
+	QueueListener,
+	QueuedRun,
+	QueueState,
+	SessionQueue,
+} from './session-queue';

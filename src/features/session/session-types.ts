@@ -7,7 +7,12 @@ export type RunOutcome =
 	| { readonly kind: 'done'; readonly ok: boolean; readonly n?: number; readonly ms?: number }
 	/** The session ended while the block ran. */
 	| { readonly kind: 'session-ended'; readonly cause: 'died' | 'stopped' }
-	| { readonly kind: 'rejected'; readonly reason: 'busy' | 'ended' | 'too-large' };
+	| {
+			readonly kind: 'rejected';
+			readonly reason: 'busy' | 'ended' | 'too-large' | 'stopping';
+	  }
+	/** The block waited in the queue and was taken out before it ran. */
+	| { readonly kind: 'cancelled' };
 
 /** Something the session wants the user interface to know about, apart from one block's events. */
 export type SessionNotice =
