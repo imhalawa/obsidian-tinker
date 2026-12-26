@@ -231,6 +231,13 @@ function findClose(
 	return { closeIndex: null, next: lines.length };
 }
 
+/** The list that is open after a fence. A fence in a deeper quote keeps the list it is nested in. */
+function listAfterFence(list: ListItem | null, opening: OpenFence): ListItem | null {
+	if (opening.item) return { ...opening.item, lazy: false };
+	const nested = list !== null && opening.quoteDepth > list.quoteDepth;
+	return nested ? { ...list, lazy: false } : null;
+}
+
 /** Finds every closed fenced block in a note. Pure: reads text only. */
 export function findFences(note: string): Fence[] {
 	const lines = note.split('\n').map((line) => withoutTrailingCarriageReturn(line));
@@ -245,7 +252,7 @@ export function findFences(note: string): Fence[] {
 			index++;
 			continue;
 		}
-		list = opening.item && { ...opening.item, lazy: false };
+		list = listAfterFence(list, opening);
 		const { closeIndex, next } = findClose(lines, index + 1, opening);
 		if (closeIndex === null) {
 			index = next;

@@ -329,4 +329,18 @@ describe('findFences', () => {
 		].join('\n');
 		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'py']);
 	});
+
+	it('keeps the enclosing list after a fence in a quote inside an item', () => {
+		const note = [
+			'-   item',
+			'    > ~~~js',
+			'    > x',
+			'    > ~~~',
+			'',
+			'    ~~~python',
+			'    y',
+			'    ~~~',
+		].join('\n');
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'python']);
+	});
 });
