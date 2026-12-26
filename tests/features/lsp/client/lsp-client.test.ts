@@ -323,6 +323,57 @@ describe('LspClient with a manual transport', () => {
 		expect(sent).toEqual([]);
 	});
 
+	it('sends didOpen again when the first didOpen write failed', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		breakSend();
+		client.didOpen('file:///a', 'python', 'one');
+		fixSend();
+		client.didOpen('file:///a', 'python', 'two');
+		expect(sent).toMatchObject([
+			{
+				method: 'textDocument/didOpen',
+				params: { textDocument: { version: 1, text: 'two' } },
+			},
+		]);
+	});
+
+	it('keeps the old document when the close before a language change fails', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		breakSend();
+		client.didOpen('file:///a', 'ruby', 'two');
+		fixSend();
+		client.didChange('file:///a', 'three');
+		expect(sent).toHaveLength(2);
+		expect(sent[1]).toMatchObject({
+			method: 'textDocument/didChange',
+			params: { textDocument: { version: 2 } },
+		});
+	});
+
+	it('keeps the document open when the didClose write failed', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		breakSend();
+		client.didClose('file:///a');
+		fixSend();
+		client.didOpen('file:///a', 'python', 'two');
+		expect(sent[1]).toMatchObject({ method: 'textDocument/didChange' });
+	});
+
+	it('rejects initialize when the initialized notification cannot be written', async () => {
+		const { transport, sent, serverSays, breakSend } = manualTransport();
+		const client = createLspClient(transport);
+		const initializing = client.initialize();
+		const id = (sent[0] as { id: number }).id;
+		breakSend();
+		serverSays({ jsonrpc: '2.0', id, result: {} });
+		await expect(initializing).rejects.toThrow('write failed');
+	});
+
 	it('reopens a document at version 1 after it was closed', () => {
 		const { transport, sent } = manualTransport();
 		const client = createLspClient(transport);

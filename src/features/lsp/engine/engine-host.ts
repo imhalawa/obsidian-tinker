@@ -113,7 +113,8 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				}
 				if (running === undefined) {
 					// The engine closed while this call waited. Start again once.
-					if (retried) return transport;
+					if (retried)
+						throw new Error('The engine closed right after it started, twice.');
 					retried = true;
 				}
 				// Otherwise another caller already started a newer engine. Wait for that one.

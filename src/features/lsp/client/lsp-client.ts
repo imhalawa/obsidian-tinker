@@ -234,9 +234,16 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 		trySend(method, params);
 	}
 
+	/** State changes only after a successful write, so a failed write is retried as the same step. */
+	function closeDocument(uri: string): boolean {
+		if (!documents.has(uri)) return true;
+		const written = trySend('textDocument/didClose', { textDocument: { uri } });
+		if (written) documents.delete(uri);
+		return written;
+	}
+
 	function didClose(uri: string) {
-		if (!documents.delete(uri)) return;
-		notify('textDocument/didClose', { textDocument: { uri } });
+		closeDocument(uri);
 	}
 
 	function didChange(uri: string, text: string) {
@@ -256,9 +263,11 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 			didChange(uri, text);
 			return;
 		}
-		if (current) didClose(uri);
-		documents.set(uri, { version: 1, languageId });
-		notify('textDocument/didOpen', { textDocument: { uri, languageId, version: 1, text } });
+		if (current && !closeDocument(uri)) return;
+		const written = trySend('textDocument/didOpen', {
+			textDocument: { uri, languageId, version: 1, text },
+		});
+		if (written) documents.set(uri, { version: 1, languageId });
 	}
 
 	return {
@@ -279,7 +288,9 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 				rootUri: null,
 				capabilities: clientCapabilities,
 			});
-			notify('initialized', {});
+			// The server needs this to start work, so a failed write fails initialize.
+			if (shuttingDown || closed) throw new Error('connection closed');
+			send('initialized', {});
 			return result;
 		},
 		async shutdown() {

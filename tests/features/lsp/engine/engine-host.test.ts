@@ -240,9 +240,9 @@ describe('createEngineHost', () => {
 			idleMs: 1000,
 			timers: clock.timers,
 		});
-		await host.use();
+		await expect(host.use()).rejects.toThrow('closed right after');
 		clock.advance(1000);
-		// Only the second engine's own idle stop ran.
+		// No idle timer was armed for either closed engine.
 		expect(workers[0]?.terminated).toBe(1);
 		expect(workers[1]?.terminated).toBe(1);
 	});
