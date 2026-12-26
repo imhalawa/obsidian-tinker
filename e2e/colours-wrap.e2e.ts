@@ -52,7 +52,7 @@ describe.skipIf(!hasJava)('colours and long lines in the terminal box', () => {
 		await page.waitForSuccess();
 		expect(await page.output()).toContain('red plain');
 		const red = await page.outputProperty<string>(
-			'[...output.querySelectorAll(".tinker-line span")].filter((span) => span.className.includes("tinker-fg")).map((span) => span.textContent).join("|")',
+			'[...output.querySelectorAll(".tinker-line span")].filter((span) => span.className.includes("tinker-fg")).map((span) => span.textContent).join("")',
 		);
 		expect(red).toBe('red');
 		await page.shoot('java-colours', 'light');
@@ -71,5 +71,9 @@ describe.skipIf(!hasJava)('colours and long lines in the terminal box', () => {
 		);
 		await page.shoot('java-no-wrap', 'light');
 		await page.setWrapLines(true);
+		await waitForNoWrap(false);
+		expect(
+			await page.outputProperty<boolean>('output.scrollWidth <= output.clientWidth + 1'),
+		).toBe(true);
 	});
 });
