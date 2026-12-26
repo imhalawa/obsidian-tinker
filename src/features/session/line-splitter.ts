@@ -33,7 +33,11 @@ export function createLineSplitter(maxLength: number = MAX_MESSAGE_LENGTH): Line
 			let start = 0;
 			let newline = chunk.indexOf('\n', start);
 			while (newline !== -1) {
-				finish(pending + chunk.slice(start, newline), events);
+				// Check the length first so a huge dropped line is never joined into one string.
+				if (dropping || pending.length + (newline - start) > maxLength + 1) {
+					dropping = true;
+					finish('', events);
+				} else finish(pending + chunk.slice(start, newline), events);
 				pending = '';
 				start = newline + 1;
 				newline = chunk.indexOf('\n', start);

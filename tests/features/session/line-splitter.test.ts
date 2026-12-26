@@ -95,3 +95,13 @@ describe('end of stream', () => {
 		expect(splitter.end()).toEqual([{ kind: 'too-long' }]);
 	});
 });
+
+describe('oversized chunks', () => {
+	it('drops a long line without joining it with the pending text', () => {
+		const splitter = createLineSplitter(5);
+		splitter.push('123');
+		const events = splitter.push(`${'x'.repeat(65536)}\nok\n`);
+		expect(events).toEqual([{ kind: 'too-long' }, { kind: 'line', line: 'ok' }]);
+		expect(splitter.pendingLength()).toBe(0);
+	});
+});
