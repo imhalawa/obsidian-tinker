@@ -56,6 +56,7 @@ function manualTransport() {
 		sayRaw: (message: string) => deliver(message),
 		serverCloses: () => signalClose(),
 		breakSend: () => (sendFails = true),
+		fixSend: () => (sendFails = false),
 		closeCalls: () => closeCalls,
 	};
 }
@@ -322,6 +323,101 @@ describe('LspClient with a manual transport', () => {
 		expect(sent).toEqual([]);
 	});
 
+	it('sends didOpen again when the first didOpen write failed', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		breakSend();
+		client.didOpen('file:///a', 'python', 'one');
+		fixSend();
+		client.didOpen('file:///a', 'python', 'two');
+		expect(sent).toMatchObject([
+			{
+				method: 'textDocument/didOpen',
+				params: { textDocument: { version: 1, text: 'two' } },
+			},
+		]);
+	});
+
+	it('retries a failed didOpen with the latest text on the next didChange', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		breakSend();
+		client.didOpen('file:///a', 'python', 'one');
+		fixSend();
+		client.didChange('file:///a', 'two');
+		client.didChange('file:///a', 'three');
+		expect(sent).toMatchObject([
+			{
+				method: 'textDocument/didOpen',
+				params: { textDocument: { languageId: 'python', version: 1, text: 'two' } },
+			},
+			{
+				method: 'textDocument/didChange',
+				params: { textDocument: { version: 2 }, contentChanges: [{ text: 'three' }] },
+			},
+		]);
+	});
+
+	it('keeps the pending open while the retry also fails', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		breakSend();
+		client.didOpen('file:///a', 'python', 'one');
+		client.didChange('file:///a', 'two');
+		fixSend();
+		client.didChange('file:///a', 'three');
+		expect(sent).toMatchObject([
+			{ method: 'textDocument/didOpen', params: { textDocument: { text: 'three' } } },
+		]);
+	});
+
+	it('drops a pending open on didClose', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		breakSend();
+		client.didOpen('file:///a', 'python', 'one');
+		fixSend();
+		client.didClose('file:///a');
+		client.didChange('file:///a', 'two');
+		expect(sent).toEqual([]);
+	});
+
+	it('keeps the old document when the close before a language change fails', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		breakSend();
+		client.didOpen('file:///a', 'ruby', 'two');
+		fixSend();
+		client.didChange('file:///a', 'three');
+		expect(sent).toHaveLength(2);
+		expect(sent[1]).toMatchObject({
+			method: 'textDocument/didChange',
+			params: { textDocument: { version: 2 } },
+		});
+	});
+
+	it('keeps the document open when the didClose write failed', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		breakSend();
+		client.didClose('file:///a');
+		fixSend();
+		client.didOpen('file:///a', 'python', 'two');
+		expect(sent[1]).toMatchObject({ method: 'textDocument/didChange' });
+	});
+
+	it('rejects initialize when the initialized notification cannot be written', async () => {
+		const { transport, sent, serverSays, breakSend } = manualTransport();
+		const client = createLspClient(transport);
+		const initializing = client.initialize();
+		const id = (sent[0] as { id: number }).id;
+		breakSend();
+		serverSays({ jsonrpc: '2.0', id, result: {} });
+		await expect(initializing).rejects.toThrow('write failed');
+	});
+
 	it('reopens a document at version 1 after it was closed', () => {
 		const { transport, sent } = manualTransport();
 		const client = createLspClient(transport);
@@ -345,6 +441,30 @@ describe('LspClient with a manual transport', () => {
 		const { transport, sayRaw } = manualTransport();
 		createLspClient(transport);
 		expect(() => sayRaw(raw)).not.toThrow();
+	});
+
+	it('does not throw on didChange, notify or didClose after the transport closed', () => {
+		const { transport, sent, serverCloses } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		serverCloses();
+		sent.length = 0;
+		expect(() => client.didChange('file:///a', 'two')).not.toThrow();
+		expect(() => client.notify('x', null)).not.toThrow();
+		expect(() => client.didClose('file:///a')).not.toThrow();
+		expect(() => client.didOpen('file:///b', 'python', 'x')).not.toThrow();
+		expect(sent).toEqual([]);
+	});
+
+	it('keeps the document version when a didChange write fails', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		breakSend();
+		expect(() => client.didChange('file:///a', 'two')).not.toThrow();
+		fixSend();
+		client.didChange('file:///a', 'three');
+		expect(sent.at(-1)).toMatchObject({ params: { textDocument: { version: 2 } } });
 	});
 });
 

@@ -1,4 +1,5 @@
 import { clearTimeout, setTimeout } from 'node:timers';
+import { isObject, isResponse, type JsonObject } from './json-rpc';
 import type { Transport } from './transport';
 
 export interface ConfigurationItem {
@@ -62,12 +63,6 @@ interface PendingRequest {
 	timer: NodeJS.Timeout;
 }
 
-type JsonObject = Record<string, unknown>;
-
-function isObject(value: unknown): value is JsonObject {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isId(value: unknown): value is string | number {
 	return typeof value === 'string' || typeof value === 'number';
 }
@@ -84,10 +79,6 @@ function toLspError(error: unknown): LspError {
 		typeof error.code === 'number' ? error.code : undefined,
 		error.data,
 	);
-}
-
-function isResponse(message: JsonObject): boolean {
-	return 'result' in message !== 'error' in message;
 }
 
 function configurationItems(params: unknown): ConfigurationItem[] {
@@ -107,6 +98,8 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 	const pending = new Map<number, PendingRequest>();
 	const notificationHandlers = new Map<string, Set<(params: unknown) => void>>();
 	const documents = new Map<string, { version: number; languageId: string }>();
+	/** Opens whose write failed. The next didChange retries each one with the latest text. */
+	const pendingOpens = new Map<string, string>();
 	let nextId = 1;
 	let closed = false;
 	let shuttingDown = false;
@@ -218,23 +211,48 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 		write({ method, params });
 	}
 
+	/** Sends a notification. Returns false when it was not written: shutting down, closed or failed. */
+	function trySend(method: string, params: unknown): boolean {
+		if (shuttingDown || closed) return false;
+		try {
+			send(method, params);
+			return true;
+		} catch {
+			// The server can no longer be reached. Document sync is best effort.
+			return false;
+		}
+	}
+
 	function notify(method: string, params: unknown) {
-		if (!shuttingDown) send(method, params);
+		trySend(method, params);
+	}
+
+	/** State changes only after a successful write, so a failed write is retried as the same step. */
+	function closeDocument(uri: string): boolean {
+		if (!documents.has(uri)) return true;
+		const written = trySend('textDocument/didClose', { textDocument: { uri } });
+		if (written) documents.delete(uri);
+		return written;
 	}
 
 	function didClose(uri: string) {
-		if (!documents.delete(uri)) return;
-		notify('textDocument/didClose', { textDocument: { uri } });
+		pendingOpens.delete(uri);
+		closeDocument(uri);
 	}
 
 	function didChange(uri: string, text: string) {
 		const current = documents.get(uri);
-		if (!current) return;
-		current.version += 1;
-		notify('textDocument/didChange', {
-			textDocument: { uri, version: current.version },
+		if (!current) {
+			const languageId = pendingOpens.get(uri);
+			if (languageId !== undefined) openDocument(uri, languageId, text);
+			return;
+		}
+		const version = current.version + 1;
+		const written = trySend('textDocument/didChange', {
+			textDocument: { uri, version },
 			contentChanges: [{ text }],
 		});
+		if (written) current.version = version;
 	}
 
 	function didOpen(uri: string, languageId: string, text: string) {
@@ -243,9 +261,21 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 			didChange(uri, text);
 			return;
 		}
-		if (current) didClose(uri);
-		documents.set(uri, { version: 1, languageId });
-		notify('textDocument/didOpen', { textDocument: { uri, languageId, version: 1, text } });
+		if (current && !closeDocument(uri)) return;
+		openDocument(uri, languageId, text);
+	}
+
+	/** State changes only after a successful write. A failed open stays pending for a retry. */
+	function openDocument(uri: string, languageId: string, text: string) {
+		const written = trySend('textDocument/didOpen', {
+			textDocument: { uri, languageId, version: 1, text },
+		});
+		if (written) {
+			pendingOpens.delete(uri);
+			documents.set(uri, { version: 1, languageId });
+		} else {
+			pendingOpens.set(uri, languageId);
+		}
 	}
 
 	return {
@@ -266,7 +296,9 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 				rootUri: null,
 				capabilities: clientCapabilities,
 			});
-			notify('initialized', {});
+			// The server needs this to start work, so a failed write fails initialize.
+			if (shuttingDown || closed) throw new Error('connection closed');
+			send('initialized', {});
 			return result;
 		},
 		async shutdown() {
