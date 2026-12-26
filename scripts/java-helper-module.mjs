@@ -3,9 +3,13 @@ import { join } from 'node:path';
 
 export const javaHelperModuleName = 'tinker-java-helper';
 
+async function javaFileNames(directory) {
+	return (await readdir(directory)).filter((name) => name.endsWith('.java')).sort();
+}
+
 /** JavaScript text of the virtual module: the helper's files by name. Never copy them by hand. */
 export async function javaHelperModuleSource(directory) {
-	const names = (await readdir(directory)).filter((name) => name.endsWith('.java')).sort();
+	const names = await javaFileNames(directory);
 	const sources = {};
 	for (const name of names) sources[name] = await readFile(join(directory, name), 'utf8');
 	return `export const javaHelperSources = ${JSON.stringify(sources)};\n`;
@@ -24,6 +28,8 @@ export function javaHelperEsbuildPlugin(directory) {
 			build.onLoad({ filter: /.*/, namespace: javaHelperModuleName }, async () => ({
 				contents: await javaHelperModuleSource(directory),
 				loader: 'js',
+				// A watched folder reports added and removed files only, not edits.
+				watchFiles: (await javaFileNames(directory)).map((name) => join(directory, name)),
 				watchDirs: [directory],
 			}));
 		},

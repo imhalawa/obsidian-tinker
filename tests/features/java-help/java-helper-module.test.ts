@@ -1,9 +1,13 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import esbuild from 'esbuild';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { javaHelperSources } from 'tinker-java-helper';
-import { javaHelperModuleSource } from '../../../scripts/java-helper-module.mjs';
+import {
+	javaHelperEsbuildPlugin,
+	javaHelperModuleSource,
+} from '../../../scripts/java-helper-module.mjs';
 
 let folder = '';
 beforeEach(() => {
@@ -22,6 +26,31 @@ describe('the tinker-java-helper module', () => {
 		expect(text).toBe(
 			'export const javaHelperSources = {"A.java":"class A {}\\n","B.java":"class B {}\\n"};\n',
 		);
+	});
+
+	it('rebuilds a watch build when a .java file is edited', async () => {
+		// The output must be outside the watched folder, or writing it triggers a rebuild.
+		const helper = join(folder, 'helper');
+		mkdirSync(helper);
+		writeFileSync(join(helper, 'A.java'), 'class A { int x = 1; }\n');
+		const outfile = join(folder, 'out.js');
+		const context = await esbuild.context({
+			stdin: { contents: "export * from 'tinker-java-helper';", resolveDir: folder },
+			bundle: true,
+			format: 'esm',
+			outfile,
+			logLevel: 'silent',
+			plugins: [javaHelperEsbuildPlugin(helper)],
+		});
+		try {
+			await context.watch();
+			const built = () => (existsSync(outfile) ? readFileSync(outfile, 'utf8') : '');
+			await vi.waitFor(() => expect(built()).toContain('int x = 1'), 10_000);
+			writeFileSync(join(helper, 'A.java'), 'class A { int x = 22222; }\n');
+			await vi.waitFor(() => expect(built()).toContain('int x = 22222'), 15_000);
+		} finally {
+			await context.dispose();
+		}
 	});
 
 	it('serves the real helper to the tests', () => {
