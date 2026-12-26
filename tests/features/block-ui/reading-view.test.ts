@@ -249,6 +249,20 @@ describe('createReadingViewProcessor', () => {
 			expect(element.querySelector('.tinker-numbered')).toBeNull();
 		});
 
+		it('keeps the box of a very long block, so the note stays quick to draw', async () => {
+			const long = Array.from({ length: 2001 }, (_, line) => `x${line}`).join('\n');
+			const text = '```python\n' + long + '\n```\n';
+			const { process, context } = setup(() => Promise.resolve(text));
+			const element = withBoxes(long);
+			await process(element, {
+				...context,
+				getSectionInfo: () => ({ text, lineStart: 0, lineEnd: 2002 }),
+			});
+			expect(element.querySelector('pre')).not.toBeNull();
+			expect(element.querySelector('.tinker-cell')).toBeNull();
+			expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
+		});
+
 		it('keeps the code visible when the cell fails to draw', async () => {
 			const { process, context } = setup(undefined, {
 				onSettingsChange: () => {

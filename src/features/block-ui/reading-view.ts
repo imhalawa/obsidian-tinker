@@ -4,6 +4,9 @@ import { createBarForBlock } from './bar-for-block';
 import { createReadingCode } from './reading-cell';
 import { blocksInSection, codeInSection, linesBefore, type SectionBlock } from './section-blocks';
 
+/** The most lines of code that Tinker draws as a cell. */
+const longestCell = 2000;
+
 const trimEnd = (text: string) => text.trimEnd();
 
 /**
@@ -38,6 +41,8 @@ export function createReadingViewProcessor(
 		// blocks, runnable or not, and the box holds the code of the block.
 		const boxes = [...element.querySelectorAll('pre')];
 		const boxFor = (block: SectionBlock) => {
+			// A cell has a row for each line, so a very long block keeps Obsidian's own box.
+			if (block.code.split('\n').length > longestCell) return undefined;
 			const box = boxes.length === block.fenceCount ? boxes[block.position] : undefined;
 			const code = box?.querySelector('code')?.textContent;
 			return box &&

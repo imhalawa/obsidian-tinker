@@ -17,7 +17,7 @@ const longestColoredCode = 100_000;
 function tokensOf(code: string, language: string, highlighter: Highlighter | null) {
 	if (code.length > longestColoredCode) return [code];
 	try {
-		return highlighter?.tokenize(code, language) ?? [code];
+		return highlighter?.tokenize(code, language.toLowerCase()) ?? [code];
 	} catch {
 		// A broken grammar must never take the code away.
 		return [code];

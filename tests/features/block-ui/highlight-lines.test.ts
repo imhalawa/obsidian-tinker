@@ -26,6 +26,15 @@ describe('highlightLines', () => {
 		expect(highlightLines('x = 1', 'python', highlighter)).toEqual(plain('x = 1'));
 	});
 
+	it('asks for the grammar of a language in lower case', () => {
+		const asked: string[] = [];
+		const highlighter: Highlighter = {
+			tokenize: (_code, language) => (asked.push(language), null),
+		};
+		highlightLines('x', 'Python', highlighter);
+		expect(asked).toEqual(['python']);
+	});
+
 	it('does not colour a huge block, so the note still draws', () => {
 		let asked = false;
 		const highlighter: Highlighter = {
