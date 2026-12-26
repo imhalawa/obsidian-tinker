@@ -15,6 +15,10 @@ function setup(saved: Record<string, unknown> = {}) {
 	const settings = parseSettings({ terminalLines: 7, ...saved }, 'linux');
 	const store = new SavedOutputStore();
 	const runs: string[] = [];
+	const latest: { listeners: RunListeners; finish: () => void } = {
+		listeners: { onOutput: () => undefined },
+		finish: () => undefined,
+	};
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
 		tempRoot: '/t',
@@ -22,12 +26,17 @@ function setup(saved: Record<string, unknown> = {}) {
 		store,
 		persist: () => undefined,
 		now: () => 1,
+		openPaths: () => new Set<string>(),
 		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
-		start: (request: RunRequest, _listeners: RunListeners): RunHandle => {
+		start: (request: RunRequest, listeners: RunListeners): RunHandle => {
 			runs.push(request.code);
+			latest.listeners = listeners;
 			return {
 				workDirectory: '/x',
-				result: new Promise(() => undefined),
+				result: new Promise((resolve) => {
+					latest.finish = () =>
+						resolve({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+				}),
 				writeInput: () => undefined,
 				closeInput: () => undefined,
 				stop: () => Promise.resolve(),
@@ -52,7 +61,17 @@ function setup(saved: Record<string, unknown> = {}) {
 			registry.run(path, index, language, code);
 		},
 	};
-	return { dependencies, registry, directory, store, requested, runs, settings, listeners };
+	return {
+		dependencies,
+		registry,
+		directory,
+		store,
+		requested,
+		runs,
+		settings,
+		latest,
+		listeners,
+	};
 }
 
 const block = (code = 'x') => ({ path: 'a.md', index: 1, language: 'java', getCode: () => code });
@@ -149,6 +168,30 @@ describe('createBarForBlock', () => {
 		);
 		clear?.click();
 		expect(store.find('a.md', 1, hashCode('x'))).toBeNull();
+	});
+
+	it('uses the current output limit when the block runs again', async () => {
+		const { dependencies, registry, settings, latest } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		// The input line at the end is not output.
+		const shown = () =>
+			[...bar.element.querySelectorAll('.tinker-output > .tinker-line')].filter(
+				(line) => !line.querySelector('.tinker-draft'),
+			).length;
+		settings.maxOutputLines = 50;
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		latest.listeners.onOutput('stdout', 'a\n'.repeat(20));
+		expect(shown()).toBe(20);
+		latest.finish();
+		await registry.sessionFor('a.md', 1, 'x').settled();
+		settings.maxOutputLines = 3;
+		const runAgain = [...bar.element.querySelectorAll('button')].find(
+			(candidate) => candidate.getAttribute('aria-label') === 'Run again',
+		);
+		runAgain?.click();
+		latest.listeners.onOutput('stdout', 'b\n'.repeat(20));
+		expect(shown()).toBeLessThanOrEqual(4);
 	});
 
 	it('does not run anything when the block is gone from its section', () => {

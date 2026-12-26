@@ -18,6 +18,7 @@ export function createBarForBlock(
 ): RunBar {
 	const { registry, directory } = dependencies;
 	const session = registry.sessionFor(block.path, block.index, block.getCode() ?? '');
+	const release = registry.hold(block.path, block.index);
 	const bar = createRunBar({
 		document,
 		session,
@@ -56,6 +57,7 @@ export function createBarForBlock(
 		element: bar.element,
 		focusOutput: () => bar.focusOutput(),
 		dispose() {
+			release();
 			removeFromDirectory();
 			bar.dispose();
 		},

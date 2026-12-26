@@ -19,6 +19,7 @@ function setup(readNote: () => Promise<string> = () => Promise.resolve(note)) {
 		store: new SavedOutputStore(),
 		persist: () => undefined,
 		now: () => 1,
+		openPaths: () => new Set<string>(),
 		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
 		start: () => ({
 			workDirectory: '/x',

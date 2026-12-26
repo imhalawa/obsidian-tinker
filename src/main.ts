@@ -25,10 +25,15 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
-	private readonly directory = new BarDirectory();
+	private readonly directory = new BarDirectory(
+		() => this.releaseClosedNotes(false),
+		(run) => this.runAfterRedraw(run),
+	);
 	private readonly editorExtensions: Extension[] = [];
 	private bars: BarDependencies | null = null;
 	private unloaded = false;
+	/** True when saved data could not be read. It is then never overwritten on its own. */
+	private dataUnreadable = false;
 	private languageSignature = '';
 	private readonly settingListeners = new Set<() => void>();
 	private readonly askOnce = createAskOnce(
@@ -36,14 +41,18 @@ export default class TinkerPlugin extends Plugin {
 		() => askFirstRun(this.app),
 		async () => {
 			this.settings.noticeAccepted = true;
-			await this.saveAll();
+			// Unread data is never overwritten on its own; the answer then holds for this session only.
+			if (!this.dataUnreadable && !this.unloaded) await this.saveAll();
 		},
 		() => new Notice('Tinker could not save your answer. It will ask again next time.'),
 	);
 
 	async onload(): Promise<void> {
 		const raw: unknown = await this.loadData().catch(() => {
-			new Notice('Tinker could not read its saved data. Starting with the defaults.');
+			this.dataUnreadable = true;
+			new Notice(
+				'Tinker could not read its saved data. It starts with the defaults and will not save output. Restart Obsidian to try again. Changing a setting replaces the unread data.',
+			);
 			return null;
 		});
 		const saved = typeof raw === 'object' && raw !== null ? raw : {};
@@ -57,7 +66,12 @@ export default class TinkerPlugin extends Plugin {
 			tempRoot: join(tmpdir(), 'tinker'),
 			workingDirectory: () => vaultFolder(this.app),
 			store: this.store,
-			persist: () => void this.saveAll().catch(() => this.warnNotSaved()),
+			// After unload the new instance owns the data file; a late write would overwrite it.
+			persist: () => {
+				if (!this.unloaded && !this.dataUnreadable)
+					void this.saveAll().catch(() => this.warnNotSaved());
+			},
+			openPaths: () => this.openNotePaths(),
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,
@@ -98,14 +112,7 @@ export default class TinkerPlugin extends Plugin {
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
 		this.registerEvent(
-			this.app.workspace.on('layout-change', () => {
-				const open = new Set<string>();
-				this.app.workspace.iterateAllLeaves((leaf) => {
-					if (leaf.view instanceof MarkdownView && leaf.view.file)
-						open.add(leaf.view.file.path);
-				});
-				registry.stopClosedNotes(open);
-			}),
+			this.app.workspace.on('layout-change', () => this.releaseClosedNotes(true)),
 		);
 		this.registerEvent(
 			this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) =>
@@ -118,12 +125,43 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// Save what running programs printed so far before anything is stopped, because the
+		// plugin may be loaded again at once and cannot wait for the stopped runs.
+		// Nothing is written when there was nothing to keep: an instance that never finished
+		// loading, or an idle one, must not overwrite data that another instance may own.
+		const stored = this.registry?.snapshotRunning() ?? false;
+		if (stored && !this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
-		this.registry?.disposeAll();
+		void this.registry?.disposeAll();
+	}
+
+	/**
+	 * A redrawn note drops its old bar before the new one is added, in the same pass. Running
+	 * after the current work, once for all bars that went, keeps a session the new bar shows.
+	 */
+	private runAfterRedraw(run: () => void): void {
+		queueMicrotask(() => {
+			if (!this.unloaded) run();
+		});
+	}
+
+	/** Stops the programs of notes that are no longer open and lets go of sessions nobody shows. */
+	private releaseClosedNotes(stopRunning: boolean): void {
+		this.registry?.stopClosedNotes(this.openNotePaths(), stopRunning);
+	}
+
+	private openNotePaths(): Set<string> {
+		const open = new Set<string>();
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (leaf.view instanceof MarkdownView && leaf.view.file) open.add(leaf.view.file.path);
+		});
+		return open;
 	}
 
 	/** Saves the settings. Redraws the bars only when the languages changed. The line numbers follow the other settings by themselves. */
 	async saveSettings(): Promise<void> {
+		// A change made by the user on purpose replaces data that could not be read.
+		this.dataUnreadable = false;
 		await this.saveAll();
 		this.settingListeners.forEach((listener) => listener());
 		const { bars } = this;
@@ -143,8 +181,15 @@ export default class TinkerPlugin extends Plugin {
 		new Notice('Tinker could not save its data.');
 	}
 
-	private async saveAll(): Promise<void> {
-		await this.saveData({ settings: this.settings, saved: this.store.toData() });
+	/** One write at a time, each reading the data when it runs, so an older write never lands last. */
+	private writing: Promise<void> = Promise.resolve();
+
+	private saveAll(): Promise<void> {
+		const write = this.writing
+			.catch(() => undefined)
+			.then(() => this.saveData({ settings: this.settings, saved: this.store.toData() }));
+		this.writing = write;
+		return write;
 	}
 
 	private async requestRun(

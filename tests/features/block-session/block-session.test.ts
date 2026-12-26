@@ -437,4 +437,21 @@ describe('BlockSession', () => {
 		print('late\n');
 		expect(session.log.lines()).toEqual([]);
 	});
+
+	it('does not start a program after it was disposed', () => {
+		const { session, request, calls } = setup();
+		session.dispose();
+		session.run(request);
+		expect(calls.starts).toBe(0);
+		expect(session.state.kind).toBe('idle');
+	});
+
+	it('does not show waiting for input when output arrives after input was closed', () => {
+		const { session, request, clock, print } = setup();
+		session.run(request);
+		session.endInput();
+		print('more ');
+		clock.advance(400);
+		expect(session.state).toMatchObject({ kind: 'running', waitingForInput: false });
+	});
 });
