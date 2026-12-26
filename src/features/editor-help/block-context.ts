@@ -3,11 +3,13 @@ import { splitLines } from '../../text';
 import { bodyPrefixWidths } from '../lsp';
 import { findLanguage, type LanguageEntry } from '../language-map';
 import type { CompletionRequest } from './completion-source';
-import { wordStartBefore } from './words-source';
+import { wordEndAfter, wordStartBefore } from './words-source';
 
 export interface BlockContext extends CompletionRequest {
 	/** Note offset where the word before the cursor starts. */
 	wordFrom: number;
+	/** Note offset where the word under the cursor ends. Equals the cursor at the end of a word. */
+	wordTo: number;
 }
 
 /**
@@ -48,6 +50,7 @@ export function blockContext(
 	const lineOffset = bodyLines.slice(0, bodyLine).reduce((sum, line) => sum + line.length + 1, 0);
 	const offsetInBlock = lineOffset + character;
 	const wordLength = offsetInBlock - wordStartBefore(fence.body, offsetInBlock);
+	const wordRest = wordEndAfter(fence.body, offsetInBlock) - offsetInBlock;
 
 	return {
 		language: entry.key,
@@ -58,5 +61,6 @@ export function blockContext(
 			.filter((earlier) => findLanguage(languages, earlier.language)?.key === entry.key)
 			.map((earlier) => earlier.body),
 		wordFrom: cursor - wordLength,
+		wordTo: cursor + wordRest,
 	};
 }

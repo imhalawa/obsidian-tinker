@@ -16,6 +16,16 @@ describe('blockContext', () => {
 			offsetInBlock: 9,
 			earlierBlocks: [],
 			wordFrom: lineStart(3),
+			wordTo: lineStart(3) + 3,
+		});
+	});
+
+	it('ends the word after the cursor when the cursor is inside it', () => {
+		const text = '```python\ntotal\n```';
+		const offset = text.indexOf('total') + 2;
+		expect(blockContext(text, offset, languages)).toMatchObject({
+			wordFrom: offset - 2,
+			wordTo: offset + 3,
 		});
 	});
 

@@ -100,6 +100,15 @@ describe('wordsSource', () => {
 		expect(list).toHaveLength(30);
 	});
 
+	it('does not treat an em dash or other punctuation as part of a name', async () => {
+		expect(await labels('java', 'total \u2014 tot', 11)).toEqual(['total']);
+		expect(await labels('java', 'total\u2014to', 8)).toEqual(['total']);
+	});
+
+	it('finds keywords whatever the case of the language key', async () => {
+		expect(await labels('Python', 'whi', 3)).toContain('while');
+	});
+
 	it('treats $ and non-ASCII letters as part of a name', async () => {
 		expect(await labels('java', '$count = 1;\n$co', 15)).toEqual(['$count']);
 	});
@@ -112,6 +121,8 @@ describe('wordStartBefore', () => {
 		['abc ', 4, 4],
 		['a.b', 3, 2],
 		['', 0, 0],
+		['a\u2014b', 3, 2],
+		['caf\u00e9x', 5, 0],
 	])('in %j at %i the word starts at %i', (text, offset, start) => {
 		expect(wordStartBefore(text, offset)).toBe(start);
 	});

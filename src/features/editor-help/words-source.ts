@@ -1,42 +1,61 @@
 import type { CompletionItem, CompletionSource } from './completion-source';
+import { nameCharacter, startsWithDigit } from '../../text/patterns';
 import { keywordsByLanguage } from './keywords';
 
 const maxItems = 30;
 
 function isWordCharacter(character: string): boolean {
-	const code = character.charCodeAt(0);
-	const isLetter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-	const isDigit = code >= 48 && code <= 57;
-	// Anything above ASCII counts, so names in other scripts stay whole.
-	return isLetter || isDigit || character === '_' || character === '$' || code > 127;
+	return nameCharacter.test(character);
+}
+
+/** The character that ends right before `offset`, whole when it is a surrogate pair. */
+function characterBefore(text: string, offset: number): string {
+	const code = text.charCodeAt(offset - 1);
+	const isLow = code >= 0xdc00 && code <= 0xdfff;
+	return isLow && offset >= 2 ? text.slice(offset - 2, offset) : text.charAt(offset - 1);
+}
+
+/** The character that starts at `offset`, whole when it is a surrogate pair. */
+function characterAt(text: string, offset: number): string {
+	const point = text.codePointAt(offset);
+	return point === undefined ? '' : String.fromCodePoint(point);
 }
 
 /** Where the word that ends at `offset` starts. Equals `offset` when no word character is before it. */
 export function wordStartBefore(text: string, offset: number): number {
 	let start = offset;
-	while (start > 0 && isWordCharacter(text.charAt(start - 1))) start--;
+	while (start > 0) {
+		const character = characterBefore(text, start);
+		if (!isWordCharacter(character)) break;
+		start -= character.length;
+	}
 	return start;
 }
 
-function wordEndAfter(text: string, offset: number): number {
+/** Where the word that starts at `offset` ends. Equals `offset` when no word character is there. */
+export function wordEndAfter(text: string, offset: number): number {
 	let end = offset;
-	while (end < text.length && isWordCharacter(text.charAt(end))) end++;
+	while (end < text.length) {
+		const character = characterAt(text, end);
+		if (!isWordCharacter(character)) break;
+		end += character.length;
+	}
 	return end;
 }
 
 /** Names in a text, in order of first use. A name that starts with a digit is a number. */
 function namesIn(text: string): string[] {
 	const names: string[] = [];
-	let start = -1;
-	for (let index = 0; index <= text.length; index++) {
-		const inWord = index < text.length && isWordCharacter(text.charAt(index));
-		if (inWord && start < 0) start = index;
-		if (!inWord && start >= 0) {
-			const name = text.slice(start, index);
-			const first = name.charCodeAt(0);
-			if (first < 48 || first > 57) names.push(name);
-			start = -1;
+	let index = 0;
+	while (index < text.length) {
+		const end = wordEndAfter(text, index);
+		if (end === index) {
+			index += characterAt(text, index).length;
+			continue;
 		}
+		const name = text.slice(index, end);
+		if (!startsWithDigit.test(name)) names.push(name);
+		index = end;
 	}
 	return names;
 }
@@ -63,8 +82,9 @@ export const wordsSource: CompletionSource = {
 		};
 		for (const name of namesIn(elsewhere)) add(name, 0, 'variable');
 		for (const name of namesIn(earlierBlocks.join('\n'))) add(name, 1, 'variable');
-		const keywords = Object.hasOwn(keywordsByLanguage, language)
-			? (keywordsByLanguage[language] ?? [])
+		const key = language.toLowerCase();
+		const keywords = Object.hasOwn(keywordsByLanguage, key)
+			? (keywordsByLanguage[key] ?? [])
 			: [];
 		for (const name of keywords) add(name, 2, 'keyword');
 

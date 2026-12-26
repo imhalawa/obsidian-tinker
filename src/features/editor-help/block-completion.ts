@@ -2,15 +2,13 @@ import {
 	acceptCompletion,
 	autocompletion,
 	closeCompletion,
-	moveCompletionSelection,
-	startCompletion,
+	completionStatus,
 	type Completion,
 	type CompletionContext,
 	type CompletionResult,
 } from '@codemirror/autocomplete';
 import { EditorState, Prec, type Extension, type Text } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
-import { typedWord } from '../../text/patterns';
 import { findFences, type Fence } from '../blocks';
 import type { LanguageEntry } from '../language-map';
 import { blockContext } from './block-context';
@@ -48,26 +46,23 @@ function fenceMayOpenAbove(doc: Text, pos: number): boolean {
 	return false;
 }
 
-// Not done: the whole-note parse still reruns after each edit (finding 3), and a note with
-// unclosed fences keeps the first one open (finding 6).
-const tabOnlyKeys = Prec.highest(
-	keymap.of([
-		{ key: 'Ctrl-Space', run: startCompletion },
-		{ key: 'Escape', run: closeCompletion },
-		{ key: 'ArrowDown', run: moveCompletionSelection(true) },
-		{ key: 'ArrowUp', run: moveCompletionSelection(false) },
-		{ key: 'PageDown', run: moveCompletionSelection(true, 'page') },
-		{ key: 'PageUp', run: moveCompletionSelection(false, 'page') },
-		{ key: 'Tab', run: acceptCompletion },
-	]),
-);
+/** Is the cursor in the body of a block of a known language? Only then do our keys act. */
+function cursorInBlockBody(
+	state: EditorState,
+	getSettings: () => BlockCompletionSettings,
+): boolean {
+	const head = state.selection.main.head;
+	if (!fenceMayOpenAbove(state.doc, head)) return false;
+	const { note, fences } = parsedNote(state.doc);
+	return blockContext(note, head, getSettings().languages, fences) !== null;
+}
 
 /**
  * Completion popup inside the body of fenced blocks of known languages, never elsewhere.
  *
  * The source goes in through the editor state's language data, as the design asks, so it joins
  * whatever completion Obsidian or another plugin has instead of replacing it (`override` would
- * replace). `autocompletion()` adds the popup. Its own keys are off: Tab accepts, so Enter stays a newline. The source answers null
+ * replace). `autocompletion()` adds the popup. Tab accepts inside our blocks, and Enter closes the list there and stays a newline. Every other key is the default. The source answers null
  * outside our blocks, so the rest of the note never sees a popup from here.
  */
 export function blockCompletion(getSettings: () => BlockCompletionSettings): Extension {
@@ -78,7 +73,7 @@ export function blockCompletion(getSettings: () => BlockCompletionSettings): Ext
 		const { note, fences } = parsedNote(doc);
 		const found = blockContext(note, context.pos, languages, fences);
 		if (!found) return null;
-		const { wordFrom, ...request } = found;
+		const { wordFrom, wordTo, ...request } = found;
 		const answer = await source.complete({ ...request, explicit: context.explicit });
 		if (!answer || answer.items.length === 0 || context.aborted) return null;
 		const options = answer.items.map((item): Completion => ({
@@ -89,12 +84,33 @@ export function blockCompletion(getSettings: () => BlockCompletionSettings): Ext
 			section: answer.label,
 			boost: item.rank,
 		}));
-		return { from: wordFrom, options, validFor: typedWord };
+		// No validFor: CodeMirror then asks again when the prefix changes, longer or shorter.
+		return { from: wordFrom, to: wordTo, options };
 	}
 
+	const blockKeys = Prec.highest(
+		keymap.of([
+			{
+				key: 'Enter',
+				run: (view) => {
+					if (
+						completionStatus(view.state) !== null &&
+						cursorInBlockBody(view.state, getSettings)
+					)
+						closeCompletion(view);
+					return false;
+				},
+			},
+			{
+				key: 'Tab',
+				run: (view) => cursorInBlockBody(view.state, getSettings) && acceptCompletion(view),
+			},
+		]),
+	);
+
 	return [
-		autocompletion({ activateOnTyping: true, defaultKeymap: false }),
-		tabOnlyKeys,
+		blockKeys,
+		autocompletion({ activateOnTyping: true }),
 		EditorState.languageData.of(() => [{ autocomplete: complete }]),
 	];
 }

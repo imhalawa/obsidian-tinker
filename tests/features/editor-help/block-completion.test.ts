@@ -123,7 +123,7 @@ describe('blockCompletion', () => {
 		expect(requests[0]?.explicit).toBe(true);
 	});
 
-	it('maps rank to boost and lets CodeMirror reuse the list while typing a word', async () => {
+	it('maps rank to boost', async () => {
 		const source: CompletionSource = {
 			complete: () =>
 				Promise.resolve({
@@ -133,9 +133,26 @@ describe('blockCompletion', () => {
 		};
 		const result = await ask(stateWith('```python\npr\n```', source), 12);
 		expect(result?.options.map((option) => option.boost)).toEqual([2, undefined]);
-		expect(result?.validFor).toBeInstanceOf(RegExp);
-		expect((result?.validFor as RegExp).test('pri_nt9')).toBe(true);
-		expect((result?.validFor as RegExp).test('pri nt')).toBe(false);
+	});
+
+	it('replaces the whole word when the cursor is inside it', async () => {
+		const text = '```python\ntotal = 1\ntotalx\n```';
+		const cursor = text.indexOf('totalx') + 2;
+		const result = await ask(stateWith(text), cursor);
+		expect(result?.from).toBe(cursor - 2);
+		expect(result?.to).toBe(cursor + 4);
+	});
+
+	it('asks again when the prefix changes, also when it gets shorter', async () => {
+		const text = '```python\nwh\n```';
+		const typed = await ask(stateWith(text), text.indexOf('wh') + 2);
+		expect(typed?.validFor).toBeUndefined();
+		const options = async (doc: string, at: number) =>
+			(await ask(stateWith(doc), at))?.options.map((option) => option.label);
+		expect(await options(text, 12)).toContain('while');
+		expect(await options(text, 12)).not.toContain('with');
+		const shorter = '```python\nw\n```';
+		expect(await options(shorter, 11)).toContain('with');
 	});
 
 	it('stays silent when no fence opens above the cursor', async () => {
@@ -148,12 +165,15 @@ describe('blockCompletion', () => {
 		expect((await ask(edited, 17))?.options[0]?.label).toBe('abcx');
 	});
 
-	it('accepts on Tab only: Enter is left to the editor', () => {
-		const bindings = stateWith(doc).facet(keymap).flat();
-		const names = bindings.map((binding) => binding.key);
-		expect(names).toContain('Tab');
-		expect(names).toContain('Escape');
-		expect(names).toContain('ArrowDown');
-		expect(names).not.toContain('Enter');
+	it('keeps the default completion keys and adds only Tab and Enter', () => {
+		const keys = stateWith(doc)
+			.facet(keymap)
+			.flat()
+			.map((binding) => binding.key);
+		expect(keys).toContain('Tab');
+		expect(keys).toContain('Enter');
+		expect(keys).toContain('ArrowDown');
+		expect(keys).toContain('Escape');
+		expect(keys.filter((key) => key === 'Escape')).toHaveLength(1);
 	});
 });
