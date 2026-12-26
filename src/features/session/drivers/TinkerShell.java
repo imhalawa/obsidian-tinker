@@ -101,6 +101,26 @@ public final class TinkerShell {
                 + " else { Runtime.getRuntime().halt(0); } }";
     }
 
+    /** Run in the remote process before a block: remembers the newest thread there. */
+    static final String MARK_THREADS = "{ long newest = 0;"
+            + " for (Thread thread : Thread.getAllStackTraces().keySet()) { newest = Math.max(newest, thread.getId()); }"
+            + " System.setProperty(\"tinker.newest\", Long.toString(newest)); }";
+    /**
+     * Run in the remote process after an interrupt: how many threads, started after the mark, still
+     * run. Helpers of the JDK that start by themselves do not count.
+     */
+    static final String COUNT_NEW_THREADS = "Thread.getAllStackTraces().keySet().stream()"
+            + ".filter(thread -> thread.isAlive() && thread != Thread.currentThread()"
+            + " && thread.getId() > Long.parseLong(System.getProperty(\"tinker.newest\"))"
+            + " && !thread.getName().startsWith(\"ForkJoinPool\")"
+            + " && !thread.getName().startsWith(\"process reaper\")"
+            + " && !thread.getName().startsWith(\"Cleaner-\")"
+            + " && !thread.getName().startsWith(\"Common-Cleaner\"))"
+            + ".count()";
+    /** How long (milliseconds) the check for threads may take before the remote process counts as stuck. */
+    static final long THREAD_CHECK_LIMIT = 3000;
+    static final String THREADS_LEFT = "\nSome threads started by this block are still running"
+            + " (for example a deadlock). Restart the session to clear them.";
     /** The remote Java process that runs the code writes and reads text as UTF-8. */
     static final String[] REMOTE_OPTIONS = {
         "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
@@ -1145,6 +1165,8 @@ public final class TinkerShell {
         private final List<Snippet> waiting = new ArrayList<>();
         private boolean interrupted;
         private boolean killed;
+        /** True when the remote process knows its newest thread from before the running block. */
+        private boolean threadsMarked;
         private int generation;
         /** Set when the Java process of the current jshell ended. A new jshell gets a new flag. */
         private volatile AtomicBoolean ended = new AtomicBoolean();
@@ -1234,6 +1256,7 @@ public final class TinkerShell {
                 interrupted = false;
                 generation++;
             }
+            markThreads();
             try {
                 int packageLine = Programs.packageLine(code);
                 if (packageLine > 0) {
@@ -1260,6 +1283,62 @@ public final class TinkerShell {
                     input.discard();
                 }
             }
+        }
+
+        /** Remembers the newest thread of the remote process, to tell the threads of the block from the rest. */
+        private void markThreads() {
+            threadsMarked = false;
+            try {
+                shell.eval(MARK_THREADS);
+                threadsMarked = !isInterrupted();
+            } catch (RuntimeException e) {
+                // The remote process is gone or was stopped. The block reports that.
+            }
+        }
+
+        /**
+         * After an interrupt: the text to add to the error when threads that the block started still
+         * run, as they do after a deadlock between them. Empty when there are none or it cannot be told.
+         */
+        private String threadsLeft() {
+            synchronized (state) {
+                // From here on, no stop of jshell reaches the question below.
+                running = false;
+            }
+            if (!threadsMarked) {
+                return "";
+            }
+            String[] answer = new String[1];
+            Thread asker = new Thread(() -> {
+                try {
+                    for (SnippetEvent event : shell.eval(COUNT_NEW_THREADS)) {
+                        if (event.causeSnippet() == null) {
+                            answer[0] = event.value();
+                            shell.drop(event.snippet());
+                        }
+                    }
+                } catch (RuntimeException e) {
+                    // The remote process is gone: there is nothing left to say.
+                }
+            }, "tinker-threads");
+            asker.setDaemon(true);
+            asker.start();
+            try {
+                asker.join(THREAD_CHECK_LIMIT);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "";
+            }
+            if (asker.isAlive()) {
+                // The remote process cannot answer: a thread of the block holds something it needs.
+                synchronized (state) {
+                    killed = true;
+                }
+                shell.close();
+                restart();
+                return "\nThe code did not stop. " + LOST;
+            }
+            return answer[0] != null && !"0".equals(answer[0]) ? THREADS_LEFT : "";
         }
 
         /** A block with a package line cannot run here. Nothing of it is evaluated. */
@@ -1409,7 +1488,7 @@ public final class TinkerShell {
 
         private boolean evaluate(int number, Piece piece, boolean last) {
             if (isInterrupted()) {
-                reportInterrupted(number, piece, "");
+                reportInterrupted(number, piece, wasKilled() ? "" : threadsLeft());
                 return false;
             }
             List<SnippetEvent> events = null;
@@ -1429,7 +1508,7 @@ public final class TinkerShell {
                 return false;
             }
             if (isInterrupted()) {
-                reportInterrupted(number, piece, "");
+                reportInterrupted(number, piece, threadsLeft());
                 return false;
             }
             SnippetEvent own = null;
