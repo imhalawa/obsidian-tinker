@@ -16,6 +16,8 @@ interface OpenLine {
 	stream: Stream;
 	length: number;
 	cut: boolean;
+	/** True when the last shown character is a high surrogate waiting for its pair. */
+	endsInHighSurrogate: boolean;
 }
 
 const defaultMaxLineLength = 20_000;
@@ -29,6 +31,14 @@ function splitsPair(text: string, index: number): boolean {
 	const before = text.charCodeAt(index - 1);
 	const after = text.charCodeAt(index);
 	return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
+function isHighSurrogate(code: number): boolean {
+	return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+	return code >= 0xdc00 && code <= 0xdfff;
 }
 
 /** Shows program output as lines of text in an element the plugin owns. */
@@ -103,18 +113,36 @@ export function createDomSurface(
 		return !open.cut && open.length < maxLineLength;
 	};
 
-	const append = (stream: Stream, text: string) => {
+	const append = (stream: Stream, chunk: string) => {
+		let text = chunk;
 		if (!continuesOpenLine(stream)) open = null;
-		const line = open ?? { element: newLine(), stream, length: 0, cut: false };
+		const line = open ?? {
+			element: newLine(),
+			stream,
+			length: 0,
+			cut: false,
+			endsInHighSurrogate: false,
+		};
 		open = line;
 		if (text === '') return;
 		if (returnPending && stream !== 'input') {
 			line.element.textContent = '';
 			line.length = 0;
 			line.cut = false;
+			line.endsInHighSurrogate = false;
 		}
 		if (stream !== 'input') returnPending = false;
 		if (line.cut) return;
+		if (line.endsInHighSurrogate && isLowSurrogate(text.charCodeAt(0))) {
+			// Finish the emoji even when it passes the limit by one.
+			const half = document.createElement('span');
+			half.textContent = text.slice(0, 1);
+			line.element.append(half);
+			line.length += 1;
+			line.endsInHighSurrogate = false;
+			text = text.slice(1);
+			if (text === '') return;
+		}
 		const room = maxLineLength - line.length;
 		const cut = text.length > room;
 		const kept = cut ? room - (splitsPair(text, room) ? 1 : 0) : text.length;
@@ -126,6 +154,7 @@ export function createDomSurface(
 		line.element.append(span);
 		line.cut = cut || room <= 0;
 		line.length += cut ? kept : room <= 0 ? 0 : text.length;
+		line.endsInHighSurrogate = !line.cut && isHighSurrogate(text.charCodeAt(text.length - 1));
 	};
 
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;

@@ -153,6 +153,23 @@ describe('DOM output surface', () => {
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd…');
 	});
 
+	it('keeps an emoji whole when it is split across two writes at the limit', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd\uD83D');
+		surface.write('stdout', '\uDE00');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd😀');
+	});
+
+	it('shows a lone high surrogate at the end of the stream', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd\uD83D');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd\uD83D');
+	});
+
 	it('shows typed input after an output line was cut', () => {
 		const container = document.createElement('div');
 		document.body.append(container);
