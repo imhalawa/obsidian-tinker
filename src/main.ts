@@ -29,6 +29,7 @@ export default class TinkerPlugin extends Plugin {
 	private bars: BarDependencies | null = null;
 	private unloaded = false;
 	private languageSignature = '';
+	private readonly settingListeners = new Set<() => void>();
 	private readonly askOnce = createAskOnce(
 		() => this.settings.noticeAccepted,
 		() => askFirstRun(this.app),
@@ -67,6 +68,10 @@ export default class TinkerPlugin extends Plugin {
 			directory: this.directory,
 			getSettings: () => this.settings,
 			setTooltip: setHoverTooltip,
+			onSettingsChange: (listener) => {
+				this.settingListeners.add(listener);
+				return () => void this.settingListeners.delete(listener);
+			},
 			requestRun: (path, index, language, code) =>
 				void this.requestRun(registry, path, index, language, code),
 		};
@@ -118,6 +123,7 @@ export default class TinkerPlugin extends Plugin {
 	/** Saves the settings. Redraws the bars only when the languages or the code block options changed. */
 	async saveSettings(): Promise<void> {
 		await this.saveAll();
+		this.settingListeners.forEach((listener) => listener());
 		const { bars } = this;
 		const signature = this.signature();
 		if (!bars || signature === this.languageSignature) return;
