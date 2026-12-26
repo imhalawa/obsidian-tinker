@@ -186,6 +186,6 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		await page.waitForOutput('up');
 		await page.focusOutput();
 		await page.pressKeys('Ctrl+C');
-		await page.waitForStatus('Failed · exit 1');
+		await page.waitForStatus('Interrupted');
 	});
 });

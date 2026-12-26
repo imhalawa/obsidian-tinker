@@ -32,6 +32,8 @@ export type BlockState =
 			/** The session ended with this block, so its variables are gone. */
 			variablesLost?: boolean;
 	  }
+	/** A block in a session was stopped with an interrupt. Nothing failed and the variables are kept. */
+	| { kind: 'interrupted'; durationMs: number }
 	| {
 			kind: 'failed-to-start';
 			/** `requirements`: the message says what to install. It is shown as it is. */
@@ -63,5 +65,7 @@ export interface SavedRun {
 	exitCode: number | null;
 	/** The signal that ended the program, when it was not a normal exit. */
 	signal?: string | null;
+	/** How a run of a session ended, when there is no exit code to say it. */
+	outcome?: 'failed' | 'interrupted';
 	durationMs: number;
 }

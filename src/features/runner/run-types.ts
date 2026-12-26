@@ -34,6 +34,8 @@ export type RunResult =
 			/** The session ended with the run, so its variables are gone. */
 			variablesLost?: boolean;
 	  }
+	/** A block in a session ended because of an interrupt. The session and its variables are kept. */
+	| { kind: 'interrupted'; durationMs: number }
 	| {
 			kind: 'failed-to-start';
 			reason:

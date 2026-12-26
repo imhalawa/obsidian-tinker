@@ -92,6 +92,7 @@ export class SessionRegistry {
 				lines: saved.entry.lines,
 				exitCode: saved.entry.exitCode,
 				signal: saved.entry.signal ?? null,
+				...(saved.entry.outcome === undefined ? {} : { outcome: saved.entry.outcome }),
 				durationMs: saved.entry.durationMs,
 			});
 		}
@@ -335,12 +336,25 @@ export class SessionRegistry {
 	private storeResult(slot: Slot, code: string): boolean {
 		const { session } = slot;
 		const { state } = session;
-		if (state.kind !== 'finished' && state.kind !== 'failed' && state.kind !== 'stopped')
+		if (
+			state.kind !== 'finished' &&
+			state.kind !== 'failed' &&
+			state.kind !== 'stopped' &&
+			state.kind !== 'interrupted'
+		)
 			return false;
+		const outcome =
+			state.kind === 'interrupted'
+				? 'interrupted'
+				: state.kind === 'failed' && state.exitCode === null && state.signal === null
+					? 'failed'
+					: undefined;
 		this.dependencies.store.save(slot.path, slot.index, {
 			codeHash: hashCode(code),
-			exitCode: state.kind === 'stopped' ? null : state.exitCode,
+			exitCode:
+				state.kind === 'stopped' || state.kind === 'interrupted' ? null : state.exitCode,
 			...(state.kind === 'failed' && state.signal ? { signal: state.signal } : {}),
+			...(outcome === undefined ? {} : { outcome }),
 			durationMs: state.durationMs,
 			savedAt: this.dependencies.now(),
 			lines: session.log.lines(),

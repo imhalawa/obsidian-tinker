@@ -149,6 +149,24 @@ describe('SessionRegistry', () => {
 		expect(persisted()).toBe(1);
 	});
 
+	it.each([
+		[
+			'a failed session run',
+			{ kind: 'exited' as const, exitCode: null, signal: null, durationMs: 9 },
+			'failed',
+		],
+		['an interrupted run', { kind: 'interrupted' as const, durationMs: 9 }, 'interrupted'],
+	])('saves %s with its outcome', async (_name, result, outcome) => {
+		const { registry, started, store } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		started[0]?.finish(result);
+		await registry.sessionFor('a.md', 0, 'code').settled();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry).toMatchObject({
+			exitCode: null,
+			outcome,
+		});
+	});
+
 	it('does not save a run that failed to start', async () => {
 		const { registry, started, store } = setup();
 		registry.run('a.md', 0, 'java', 'code');

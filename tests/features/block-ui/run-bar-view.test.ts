@@ -219,6 +219,17 @@ describe('run bar', () => {
 		expect(mark()?.className).toContain('tinker-mark-error');
 	});
 
+	it('shows an interrupted run in the neutral style, not as an error', async () => {
+		const { button, bar, status, end } = setup();
+		button('Run')?.click();
+		await end({ kind: 'interrupted', durationMs: 3200 });
+		expect(status()).toBe('Interrupted · 3.2 s');
+		expect(bar.element.querySelector('.tinker-status')?.classList).not.toContain(
+			'tinker-error',
+		);
+		expect(bar.element.querySelector('.tinker-mark')?.className).toContain('tinker-mark-none');
+	});
+
 	it('does not create the terminal before there is output', () => {
 		expect(setup().surfaceCount()).toBe(0);
 	});
