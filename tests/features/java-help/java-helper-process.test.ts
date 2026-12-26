@@ -15,9 +15,18 @@ const children: ChildProcess[] = [];
 beforeEach(() => {
 	tempRoot = mkdtempSync(join(tmpdir(), 'tinker-helper-process-'));
 });
-afterEach(() => {
-	for (const child of children.splice(0)) child.kill('SIGKILL');
-	rmSync(tempRoot, { recursive: true, force: true });
+/** Kills a process and waits until it is gone. */
+const end = (child: ChildProcess) =>
+	new Promise<void>((done) => {
+		if (child.exitCode !== null || child.signalCode !== null) return done();
+		child.once('exit', () => done());
+		child.kill('SIGKILL');
+	});
+afterEach(async () => {
+	// Windows locks the folder a process works in until that process is gone.
+	await Promise.all(children.splice(0).map(end));
+	// The helper's own folder may be on its way out at the same time.
+	rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const until = async (condition: () => boolean, milliseconds = 15_000) => {
