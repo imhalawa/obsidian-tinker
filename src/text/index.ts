@@ -2,13 +2,8 @@ import {
 	escapeCodeRest,
 	fileExtension,
 	fenceBreakingCharacter,
-	headingLine,
 	languageSettingKey,
-	listMarkerLine,
-	openingFenceLine,
-	orderedListMarker,
 	terminalEscapeCode,
-	thematicBreakLine,
 	unfinishedEscapeCode,
 	whitespaceCharacter,
 	whitespaceRun,
@@ -57,45 +52,6 @@ export function skipEscapeRest(text: string): { rest: string; finished: boolean 
 	const rest = text.slice(end.length);
 	const lastIsFinal = end.length > 0 && end.charCodeAt(end.length - 1) >= 0x40;
 	return { rest, finished: rest !== '' || lastIsFinal };
-}
-
-export interface OpeningFence {
-	prefix: string;
-	marker: string;
-	rest: string;
-}
-
-/** Splits an opening fence line into its prefix, marker and the rest, or returns null. */
-export function parseOpeningFenceLine(line: string): OpeningFence | null {
-	const match = openingFenceLine.exec(line);
-	if (!match) return null;
-	const [, prefix = '', marker = '', rest = ''] = match;
-	return { prefix, marker, rest };
-}
-
-export interface ListMarker {
-	indent: string;
-	marker: string;
-	spaces: string;
-}
-
-/** Splits a list item line into its indent, marker and the white space after it, or returns null. */
-export function parseListMarkerLine(line: string): ListMarker | null {
-	const match = listMarkerLine.exec(line);
-	if (!match) return null;
-	const [, indent = '', marker = '', spaces = ''] = match;
-	return { indent, marker, spaces };
-}
-
-/** The start number of an ordered list marker such as `2.`, or null for a bullet. */
-export function orderedListNumber(marker: string): number | null {
-	const digits = orderedListMarker.exec(marker)?.[1];
-	return digits === undefined ? null : Number(digits);
-}
-
-/** True for a heading or a thematic break, which end a list unless the item holds them. */
-export function isHeadingOrBreak(line: string): boolean {
-	return headingLine.test(line) || thematicBreakLine.test(line);
 }
 
 /** True when a language name has white space or a fence character in it. */

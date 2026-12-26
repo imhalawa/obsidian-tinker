@@ -15,24 +15,6 @@ export const unfinishedEscapeCode = new RegExp(`${escapeCharacter}(?:\\[[0-?]*[ 
 /** The rest of a color or cursor code: parameters and intermediates, then a final character if it is there. */
 export const escapeCodeRest = /^[0-?]*[ -/]*[@-~]?/;
 
-/**
- * The opening line of a fenced block: indent, quote markers and list markers in any order,
- * three or more fence characters, the rest.
- */
-export const openingFenceLine = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})([^\r]*)$/;
-
-/** A line that starts a list item: indent, the bullet or number, the white space after it. */
-export const listMarkerLine = /^([ \t]*)([-+*]|\d{1,9}[.)])([ \t]+|$)/;
-
-/** The marker of an ordered list item: the start number and the dot or bracket after it. */
-export const orderedListMarker = /^(\d{1,9})[.)]$/;
-
-/** A heading line: up to three spaces, one to six hash marks, then white space or the end. */
-export const headingLine = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-
-/** A thematic break: three or more of one of `-`, `*` or `_`, with white space allowed between. */
-export const thematicBreakLine = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-
 /** One run of white space characters. */
 export const whitespaceRun = /\s+/;
 

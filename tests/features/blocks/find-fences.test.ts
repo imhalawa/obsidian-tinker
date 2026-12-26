@@ -505,4 +505,85 @@ describe('findFences', () => {
 		const note = '    code\n2. ```python\n   x\n   ```';
 		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
 	});
+
+	describe('against CommonMark', () => {
+		const languages = (note: string): string[] =>
+			findFences(note).map((fence) => fence.language);
+
+		it('does not find a fence inside an HTML comment', () => {
+			expect(languages('<!--\n~~~\n-->\n\n```python\nprint(1)\n```')).toEqual(['python']);
+		});
+
+		it('finds a numbered item fence after a setext heading', () => {
+			const note = 'Heading\n=======\n2. ```python\n   print(1)\n   ```';
+			expect(findFences(note).map((fence) => fence.body)).toEqual(['print(1)']);
+		});
+
+		it('finds a fence in a list item in a quote in a list item', () => {
+			const note = '- > - item\n  >\n  >     ~~~python\n  >     print(1)\n  >     ~~~';
+			expect(findFences(note).map((fence) => fence.body)).toEqual(['print(1)']);
+		});
+
+		it('finds a fence in a quote in a list item', () => {
+			const note = '- > - item\n  >\n  >   ~~~python\n  >   print(1)\n  >   ~~~';
+			expect(languages(note)).toEqual(['python']);
+		});
+
+		it('ends a list at outdented text after a quoted heading', () => {
+			expect(languages('- > # Heading\ntext\n    ```python\n    x\n    ```')).toEqual([]);
+		});
+
+		it('finds a fence behind two quote markers written without a space', () => {
+			const [fence] = findFences('> > ```python\n>> print(1)\n>> ```');
+			expect(fence?.body).toBe('print(1)');
+		});
+
+		it('treats a quote marker indented four columns inside a list as code', () => {
+			expect(languages('-     > ~~~python\n      x\n      > ~~~')).toEqual([]);
+		});
+
+		it('does not let a numbered marker after a paragraph open a fence', () => {
+			expect(languages('paragraph\n2. ```python\n   print(1)\n   ```')).toEqual([]);
+		});
+
+		it('finds a fence after a quote inside a wide list item', () => {
+			const note = '-   item\n    > quoted\n\n    ~~~python\n    x\n    ~~~';
+			expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+		});
+
+		it('finds a fence indented with a tab inside a list item', () => {
+			const [fence] = findFences('-\titem\n\t```python\n\tx\n\t```');
+			expect(fence?.language).toBe('python');
+		});
+
+		it('returns nothing for an unclosed fence in a list item', () => {
+			expect(languages('- item\n  ```python\n  x')).toEqual([]);
+		});
+
+		it('closes a tilde fence with a longer tilde fence', () => {
+			expect(findFences('~~~python\nx\n~~~~')[0]?.closeLine).toBe(2);
+		});
+
+		it('does not find a fence indented four spaces', () => {
+			expect(languages('    ```python\n    x\n    ```')).toEqual([]);
+		});
+
+		it('finds fences in a note with Windows line breaks', () => {
+			const note = '> ```python\r\n> x\r\n> ```\r\n\r\n~~~go\r\ny\r\n~~~\r\n';
+			expect(
+				findFences(note).map((fence) => [fence.language, fence.body, fence.openLine]),
+			).toEqual([
+				['python', 'x', 0],
+				['go', 'y', 4],
+			]);
+		});
+
+		it('counts a lone carriage return as a line break', () => {
+			expect(findFences('a\r```python\rx\r```')[0]?.openLine).toBe(1);
+		});
+
+		it('returns nothing for an unclosed fence at the end of a note without a final line break', () => {
+			expect(languages('```python\nx')).toEqual([]);
+		});
+	});
 });

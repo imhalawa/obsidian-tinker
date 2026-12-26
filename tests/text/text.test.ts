@@ -5,9 +5,7 @@ import {
 	isFileExtension,
 	isWhitespace,
 	normalizeNewlines,
-	orderedListNumber,
 	parseLanguageSettingKey,
-	parseOpeningFenceLine,
 	skipEscapeRest,
 	splitUnfinishedEscape,
 	stripAnsi,
@@ -39,14 +37,6 @@ describe('text helpers', () => {
 	it('strips color codes', () => {
 		expect(stripAnsi('\u001b[31mred\u001b[0m')).toBe('red');
 	});
-	it('parses an opening fence and rejects other lines', () => {
-		expect(parseOpeningFenceLine('  ```java x')).toEqual({
-			prefix: '  ',
-			marker: '```',
-			rest: 'java x',
-		});
-		expect(parseOpeningFenceLine('text')).toBeNull();
-	});
 	it('spots names that would break a fence', () => {
 		expect(breaksFence('a b')).toBe(true);
 		expect(breaksFence('java')).toBe(false);
@@ -71,11 +61,5 @@ describe('text helpers', () => {
 		['a half code at the end', 'a\u001b[3', 'a', '\u001b[3'],
 	])('splits the unfinished escape of %s', (_name, text, complete, unfinished) => {
 		expect(splitUnfinishedEscape(text)).toEqual({ complete, unfinished });
-	});
-	it('reads the start number of an ordered list marker', () => {
-		expect(orderedListNumber('2.')).toBe(2);
-		expect(orderedListNumber('10)')).toBe(10);
-		expect(orderedListNumber('-')).toBeNull();
-		expect(orderedListNumber('1234567890.')).toBeNull();
 	});
 });
