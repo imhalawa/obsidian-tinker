@@ -380,6 +380,18 @@ describe('session manager: refusals', () => {
 	});
 });
 
+describe('session manager: ending at once', () => {
+	it('refuses a block the moment stopAll is called, before anything is awaited', async () => {
+		const { manager } = setup();
+		const managed = await manager.sessionFor('a.md', 'python');
+		const stopping = manager.stopAll();
+		const late = managed.queue.enqueue({ id: 'late', code: 'x = 1', onEvent: () => undefined });
+		expect(await late.outcome).toEqual({ kind: 'rejected', reason: 'stopping' });
+		await stopping;
+		expect(managed.session.state).toBe('ended');
+	});
+});
+
 describe('session manager: a session that is starting', () => {
 	/** A Python check that answers when the test lets it. */
 	function slowStart() {

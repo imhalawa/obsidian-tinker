@@ -235,9 +235,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
 	async function endWhere(matches: (slot: Slot) => boolean): Promise<void> {
 		// Marked at once, so a block that comes meanwhile gets a new session.
-		for (const slot of slots.values()) if (matches(slot)) slot.endReason ??= 'stopped';
+		const now = [...slots.values()].filter(matches);
+		for (const slot of now) slot.endReason ??= 'stopped';
+		// Ended before anything is awaited: an unload cannot count on a later turn.
+		const ending = now.map((slot) => end(slot, 'stopped'));
 		await Promise.allSettled([...starting.values()].map((pending) => pending.promise));
-		await Promise.all([...slots.values()].filter(matches).map((slot) => end(slot, 'stopped')));
+		const later = [...slots.values()].filter((slot) => matches(slot) && !now.includes(slot));
+		await Promise.all([...ending, ...later.map((slot) => end(slot, 'stopped'))]);
 	}
 
 	return {

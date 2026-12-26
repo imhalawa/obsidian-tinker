@@ -19,6 +19,7 @@ import {
 	endSessionsInside,
 	runsInSession,
 	SessionRegistry,
+	stopSessionsOnUnload,
 } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
@@ -168,9 +169,7 @@ export default class TinkerPlugin extends Plugin {
 		const stored = this.registry?.snapshotRunning() ?? false;
 		if (stored && !this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
-		void this.registry?.disposeAll();
-		// Idle sessions have no running block to stop, so the manager ends them all.
-		void this.sessions?.stopAll().catch(() => undefined);
+		stopSessionsOnUnload(this.registry, this.sessions);
 	}
 
 	/**
