@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { createDomSurface, stripAnsi } from '../../../src/features/terminal';
 
-function setup(maxLines = 100) {
+function setup(maxLines = 100, wrap = true) {
 	const container = document.createElement('div');
 	document.body.append(container);
-	const surface = createDomSurface(container, { maxLines });
+	const surface = createDomSurface(container, { maxLines, wrap });
 	const lines = () =>
 		[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent);
 	return { container, surface, lines };
@@ -309,6 +309,11 @@ describe('DOM output surface', () => {
 		surface.clear();
 		surface.write('stdout', 'b\n');
 		expect(lines()).toEqual(['b']);
+	});
+
+	it('wraps long lines unless told not to', () => {
+		expect(setup(100, true).container.querySelector('.tinker-nowrap')).toBeNull();
+		expect(setup(100, false).container.querySelector('.tinker-nowrap')).not.toBeNull();
 	});
 
 	describe('draft', () => {

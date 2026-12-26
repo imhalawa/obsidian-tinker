@@ -11,8 +11,8 @@ import type { RunHandle, RunListeners, RunRequest } from '../../../src/features/
 import { SessionRegistry } from '../../../src/features/sessions';
 import { parseSettings } from '../../../src/features/settings';
 
-function setup() {
-	const settings = parseSettings({ terminalLines: 7 }, 'linux');
+function setup(saved: Record<string, unknown> = {}) {
+	const settings = parseSettings({ terminalLines: 7, ...saved }, 'linux');
 	const store = new SavedOutputStore();
 	const runs: string[] = [];
 	const registry = new SessionRegistry({
@@ -75,6 +75,20 @@ describe('createBarForBlock', () => {
 		expect(region?.style.getPropertyValue('--tinker-terminal-lines')).toBe('7');
 		const css = readFileSync('src/styles/tinker.css', 'utf8');
 		expect(css).not.toMatch(/\.tinker-output\s*{[^}]*--tinker-terminal-lines\s*:/);
+	});
+
+	it('keeps lines whole in the output when wrapping is off', () => {
+		const { dependencies } = setup({ wrapLines: false });
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(bar.element.querySelector('.tinker-output.tinker-nowrap')).not.toBeNull();
+	});
+
+	it('names the language in the bar', () => {
+		const { dependencies } = setup();
+		const bar = createBarForBlock(dependencies, block(), document);
+		expect(bar.element.querySelector('.tinker-language')?.textContent).toBe('java');
 	});
 
 	it('registers with the directory and leaves it when disposed', () => {

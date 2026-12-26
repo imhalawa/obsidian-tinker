@@ -54,6 +54,13 @@
 	stroke-linejoin: round;
 }
 
+.tinker-language {
+	margin-left: var(--size-4-2);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	user-select: none;
+}
+
 .tinker-result {
 	display: flex;
 	align-items: center;
@@ -134,6 +141,11 @@
 .tinker-bar .tinker-button:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: -2px;
+}
+
+.tinker-output.tinker-nowrap {
+	white-space: pre;
+	word-break: normal;
 }
 
 .tinker-line {
@@ -224,4 +236,33 @@
 .tinker-problems {
 	color: var(--text-error);
 	font-size: var(--font-ui-smaller);
+}
+
+/*
+ * Line numbers of runnable blocks while editing. Drawn by CSS, so they never reach the clipboard.
+ * The class is repeated to outweigh the theme's rules for code lines without using !important.
+ */
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line[data-tinker-line] {
+	position: relative;
+	padding-left: calc(var(--tinker-gutter, 40px) + var(--tinker-pad, 12px));
+}
+
+.cm-line.tinker-code-line[data-tinker-line]::before {
+	content: attr(data-tinker-line);
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	width: var(--tinker-gutter, 40px);
+	height: 100%;
+	padding-right: 10px;
+	text-align: right;
+	color: var(--text-faint);
+	border-right: var(--border-width) solid var(--background-modifier-border);
+	user-select: none;
+	pointer-events: none;
+}
+
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line.tinker-code-nowrap {
+	white-space: pre;
 }

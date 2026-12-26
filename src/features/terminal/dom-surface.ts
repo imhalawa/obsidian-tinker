@@ -3,6 +3,8 @@ import { normalizeNewlines, skipEscapeRest, splitUnfinishedEscape, stripAnsi } f
 
 export interface DomSurfaceOptions {
 	maxLines: number;
+	/** True wraps long lines. False keeps each line whole and scrolls sideways. */
+	wrap?: boolean;
 	/** Longest line shown. The rest of a longer line is cut, so one endless line cannot fill memory. */
 	maxLineLength?: number;
 }
@@ -49,7 +51,7 @@ export function createDomSurface(
 	const document = container.ownerDocument;
 	const maxLineLength = options.maxLineLength ?? defaultMaxLineLength;
 	const root = document.createElement('div');
-	root.className = 'tinker-output';
+	root.className = options.wrap === false ? 'tinker-output tinker-nowrap' : 'tinker-output';
 	root.setAttribute('role', 'log');
 	root.setAttribute('tabindex', '0');
 	root.setAttribute('aria-live', 'off');

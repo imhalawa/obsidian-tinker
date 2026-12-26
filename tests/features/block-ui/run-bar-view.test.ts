@@ -60,6 +60,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	const context: RunBarContext = {
 		document,
 		session,
+		language: 'java',
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
 		onRun: () => {
@@ -233,6 +234,7 @@ describe('run bar', () => {
 		createRunBar({
 			document,
 			session,
+			language: 'x',
 			blockLabel: 'b',
 			isOlderCode: () => false,
 			onRun: () => undefined,

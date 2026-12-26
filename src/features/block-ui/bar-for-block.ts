@@ -21,6 +21,7 @@ export function createBarForBlock(
 	const bar = createRunBar({
 		document,
 		session,
+		language: block.language,
 		blockLabel: `block ${block.index + 1}, ${block.language}`,
 		isOlderCode: () => registry.isOlderCode(block.path, block.index, block.getCode() ?? ''),
 		onRun: () => {
@@ -33,6 +34,7 @@ export function createBarForBlock(
 		createSurface: (container) => {
 			const surface = createDomSurface(container, {
 				maxLines: dependencies.getSettings().maxOutputLines,
+				wrap: dependencies.getSettings().wrapLines,
 			});
 			container.style.setProperty(
 				'--tinker-terminal-lines',
