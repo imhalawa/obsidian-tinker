@@ -1,5 +1,5 @@
 import { clearTimeout, setTimeout } from 'node:timers';
-import type { Transport } from '../client';
+import { isResponse, type Transport } from '../client';
 import { createWorkerTransport, type WorkerLike } from './worker-transport';
 
 export interface EngineTimers {
@@ -11,6 +11,11 @@ export interface EngineHostOptions {
 	start: () => WorkerLike | Promise<WorkerLike>;
 	/** Stop the engine after this long without use or touch. */
 	idleMs: number;
+	/**
+	 * How long the client waits for a response, at most. The host stops counting a request
+	 * after this long, because the client has given up on it by then.
+	 */
+	requestTimeoutMs: number;
 	timers?: EngineTimers;
 }
 
@@ -29,24 +34,31 @@ const nodeTimers: EngineTimers = { setTimeout, clearTimeout };
 
 type RequestId = string | number;
 
-interface Traffic {
-	id?: RequestId;
-	hasMethod: boolean;
+function isRequestId(value: unknown): value is RequestId {
+	return typeof value === 'string' || typeof value === 'number';
 }
 
-/** Reads the JSON-RPC shape of a message. Returns undefined for anything else. */
-function readTraffic(message: string): Traffic | undefined {
-	let parsed: unknown;
+function parse(message: string): unknown {
 	try {
-		parsed = JSON.parse(message);
+		return JSON.parse(message);
 	} catch {
 		return undefined;
 	}
+}
+
+/** The id of a request the client sent, or undefined for anything else. */
+function requestIdOf(message: string): RequestId | undefined {
+	const parsed = parse(message);
 	if (typeof parsed !== 'object' || parsed === null) return undefined;
-	const hasMethod = 'method' in parsed;
-	if ('id' in parsed && (typeof parsed.id === 'string' || typeof parsed.id === 'number'))
-		return { id: parsed.id, hasMethod };
-	return { hasMethod };
+	if (!('method' in parsed) || !('id' in parsed)) return undefined;
+	return isRequestId(parsed.id) ? parsed.id : undefined;
+}
+
+/** The id of a response the client accepts, or undefined for anything else. */
+function responseIdOf(message: string): RequestId | undefined {
+	const parsed = parse(message);
+	if (!isResponse(parsed)) return undefined;
+	return isRequestId(parsed.id) ? parsed.id : undefined;
 }
 
 /**
@@ -60,8 +72,8 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	let activeEngine: Transport | undefined;
 	let idleTimer: unknown;
 	let disposed = false;
-	/** Requests sent to the active engine that have no response yet. */
-	const outstanding = new Set<RequestId>();
+	/** Requests sent to the active engine that have no response yet, with their expiry timers. */
+	const outstanding = new Map<RequestId, unknown>();
 
 	const clearIdle = () => {
 		if (idleTimer !== undefined) timers.clearTimeout(idleTimer);
@@ -75,6 +87,16 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	const refreshIdle = () => {
 		if (outstanding.size === 0) armIdle();
 		else clearIdle();
+	};
+
+	const release = (id: RequestId) => {
+		if (!outstanding.has(id)) return;
+		timers.clearTimeout(outstanding.get(id));
+		outstanding.delete(id);
+	};
+	const releaseAll = () => {
+		for (const handle of outstanding.values()) timers.clearTimeout(handle);
+		outstanding.clear();
 	};
 
 	async function launch(): Promise<Transport> {
@@ -94,7 +116,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		};
 		const forget = () => {
 			clearIdle();
-			outstanding.clear();
+			releaseAll();
 			if (activeEngine === inner) {
 				running = undefined;
 				activeEngine = undefined;
@@ -112,15 +134,24 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		return {
 			send(message) {
 				inner.send(message);
-				const traffic = readTraffic(message);
-				if (traffic?.id !== undefined && traffic.hasMethod) outstanding.add(traffic.id);
+				const id = requestIdOf(message);
+				if (id !== undefined && activeEngine === inner) {
+					release(id);
+					// The client drops a request after its timeout, and no response will release it.
+					outstanding.set(
+						id,
+						timers.setTimeout(() => {
+							outstanding.delete(id);
+							if (activeEngine === inner) refreshIdle();
+						}, options.requestTimeoutMs),
+					);
+				}
 				if (activeEngine === inner) refreshIdle();
 			},
 			onMessage: (handler) =>
 				inner.onMessage((message) => {
-					const traffic = readTraffic(message);
-					if (traffic?.id !== undefined && !traffic.hasMethod)
-						outstanding.delete(traffic.id);
+					const id = responseIdOf(message);
+					if (id !== undefined) release(id);
 					if (activeEngine === inner) refreshIdle();
 					handler(message);
 				}),

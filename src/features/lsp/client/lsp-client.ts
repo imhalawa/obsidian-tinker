@@ -1,4 +1,5 @@
 import { clearTimeout, setTimeout } from 'node:timers';
+import { isObject, isResponse, type JsonObject } from './json-rpc';
 import type { Transport } from './transport';
 
 export interface ConfigurationItem {
@@ -62,12 +63,6 @@ interface PendingRequest {
 	timer: NodeJS.Timeout;
 }
 
-type JsonObject = Record<string, unknown>;
-
-function isObject(value: unknown): value is JsonObject {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isId(value: unknown): value is string | number {
 	return typeof value === 'string' || typeof value === 'number';
 }
@@ -84,10 +79,6 @@ function toLspError(error: unknown): LspError {
 		typeof error.code === 'number' ? error.code : undefined,
 		error.data,
 	);
-}
-
-function isResponse(message: JsonObject): boolean {
-	return 'result' in message !== 'error' in message;
 }
 
 function configurationItems(params: unknown): ConfigurationItem[] {
