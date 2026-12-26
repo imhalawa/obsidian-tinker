@@ -304,6 +304,196 @@ describe('Python driver: output', () => {
 	});
 });
 
+const joinedOut = (messages: readonly FromDriverMessage[]) =>
+	outputOf(messages)
+		.map(([, text]) => text)
+		.join('');
+
+describe('Python driver: output of child processes and raw writes', () => {
+	it('sends what a child process prints before the end of the run', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import subprocess, sys\nsubprocess.run([sys.executable, "-c", \'print("child")\'])',
+		);
+		expect(outputOf(messages)).toEqual([['stdout', 'child\n']]);
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('sends what os.system prints', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('import os\nos.system("echo from-shell")');
+		expect(joinedOut(messages).trim()).toBe('from-shell');
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('keeps a raw write without a newline from corrupting the next message', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import os\nos.write(1, b'no newline')\n1 + 1");
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '2' }]);
+		expect(joinedOut(messages)).toBe('no newline');
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('sends a raw write to the error stream as plain output', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import os\nos.write(2, b'raw err')");
+		expect(joinedOut(messages)).toBe('raw err');
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('sends what sys.__stdout__ writes', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import sys\nsys.__stdout__.write('original')\n7");
+		expect(joinedOut(messages)).toBe('original');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '7' }]);
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('keeps the order of prints and a child process in one block', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			"import subprocess, sys\nprint('a')\nsubprocess.run([sys.executable, '-c', 'print(\"b\")'])\nprint('c')",
+		);
+		expect(joinedOut(messages)).toBe('a\nb\nc\n');
+	});
+
+	it('keeps the error stream of the code on the error stream', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			"import os, sys\nprint('x', file=sys.stderr)\nos.system('echo y')",
+		);
+		expect(outputOf(messages)).toEqual([
+			['stderr', 'x\n'],
+			['stdout', 'y\n'],
+		]);
+	});
+
+	it('does not hang or corrupt when a child writes 5 MB at once', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdout.write(\"x\" * 5_000_000)'])",
+		);
+		expect(joinedOut(messages)).toBe('x'.repeat(5_000_000));
+		expect(driver.rejected).toEqual([]);
+		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+	}, 30000);
+
+	it('decodes text split across reads', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			"import os\nbytes_ = '\u00e9\u2713\u{1F600}'.encode()\nfor b in bytes_:\n    os.write(1, bytes([b]))",
+		);
+		expect(joinedOut(messages)).toBe('\u00e9\u2713\u{1F600}');
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('replaces bytes that are not UTF-8', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import os\nos.write(1, b'a\\xffb')");
+		expect(joinedOut(messages)).toBe('a\ufffdb');
+	});
+
+	it('keeps the protocol valid after all of it', async () => {
+		const driver = await startReady();
+		await driver.run('import os, subprocess, sys\nos.write(1, b"{\\"type\\":\\"do")');
+		await driver.run('os.system("echo hi")\nsys.__stdout__.write("tail")');
+		const messages = await driver.run("print('end')\n3 * 3");
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '9' }]);
+		expect(driver.rejected).toEqual([]);
+		expect(driver.messages.filter((message) => message.type === 'done')).toHaveLength(3);
+	});
+
+	it('does not let a child process see the protocol channel', async () => {
+		const driver = await startReady();
+		// A child that writes to every inherited descriptor above 2 would reach the protocol.
+		const messages = await driver.run(
+			'import subprocess, sys\n' +
+				'code = \'import os\\nfor fd in range(3, 20):\\n    try:\\n        os.write(fd, b"LEAK")\\n    except OSError:\\n        pass\'\n' +
+				'subprocess.run([sys.executable, "-c", code], close_fds=False)',
+		);
+		expect(driver.rejected).toEqual([]);
+		expect(joinedOut(messages)).not.toContain('LEAK');
+	});
+
+	// Reach the capture object of the running driver, to break it on purpose.
+	const findCapture =
+		'import gc, os, sys, time\n' +
+		"cap = next(o for o in gc.get_objects() if type(o).__name__ == 'FdCapture')\n" +
+		'driver_globals = type(cap).fence.__globals__\n' +
+		'original_emit = type(cap).emit.__get__(cap)\n' +
+		'def slow_emit(seconds, times=None):\n' +
+		'    state = {"left": times}\n' +
+		'    def emit(data):\n' +
+		'        if state["left"] is None or state["left"] > 0:\n' +
+		'            time.sleep(seconds)\n' +
+		'            if state["left"] is not None:\n' +
+		'                state["left"] -= 1\n' +
+		'        original_emit(data)\n' +
+		'    cap.emit = emit\n';
+
+	it('keeps a print after a raw write in order when the monotonic clock is coarse', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			findCapture +
+				'slow_emit(0.1)\n' +
+				'real_monotonic = time.monotonic\n' +
+				'time.monotonic = lambda: 0.0\n' +
+				'try:\n' +
+				"    os.write(1, b'raw ')\n" +
+				"    print('printed')\n" +
+				'finally:\n' +
+				'    time.monotonic = real_monotonic\n',
+		);
+		expect(joinedOut(messages)).toBe('raw printed\n');
+	});
+
+	it('keeps ordering after one fence timed out', async () => {
+		const driver = await startReady();
+		await driver.run(
+			findCapture +
+				'driver_globals["FENCE_TIMEOUT"] = 0.2\nslow_emit(0.5, 1)\nos.write(1, b"a")\nprint("b")\n',
+		);
+		const messages = await driver.run(
+			findCapture +
+				'time.sleep(0.8)\n' +
+				'slow_emit(0.1)\n' +
+				"os.write(1, b'c')\n" +
+				"print('d')\n" +
+				'cap.alive',
+		);
+		expect(joinedOut(messages)).toBe('cd\n');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': 'True' }]);
+	}, 20000);
+
+	it('says so, and keeps draining, when the reading thread dies', async () => {
+		const driver = await startReady();
+		const first = await driver.run(
+			findCapture +
+				'cap.decoder = None\nos.write(1, b"x")\ntime.sleep(0.3)\nprint("still here")',
+		);
+		expect(joinedOut(first)).toContain('still here');
+		expect(driver.stderr()).toContain('tinker python driver: output capture stopped');
+		const second = await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdout.write(\"x\" * 2_000_000)'])\n" +
+				'3 + 4',
+		);
+		expect(valuesOf(second)).toEqual([{ 'text/plain': '7' }]);
+		expect(second.at(-1)).toMatchObject({ type: 'done', ok: true });
+		expect(driver.rejected).toEqual([]);
+	}, 30000);
+
+	it('still prints many lines fast', async () => {
+		const driver = await startReady();
+		const started = Date.now();
+		await driver.run("for i in range(100000):\n    print('line')");
+		expect(Date.now() - started).toBeLessThan(5000);
+	}, 10000);
+});
+
 describe('Python driver: input', () => {
 	it('asks Tinker for a line and returns it from input()', async () => {
 		const driver = await startReady();

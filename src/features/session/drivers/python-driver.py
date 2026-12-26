@@ -10,6 +10,7 @@ Needs Python 3.10 or newer. Uses only the standard library.
 
 import ast
 import builtins
+import codecs
 import collections
 import inspect
 import io
@@ -35,6 +36,19 @@ COMPILE_FLAGS = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
 # the size limit, then goes out as one message. A run flushes it at its end.
 OUTPUT_DELAY = 0.05
 OUTPUT_LIMIT = 65536
+
+# Writes that skip sys.stdout (child processes, os.write, C code) land on file
+# descriptors 1 and 2. Tinker points both at a pipe that a thread reads.
+# Before a Python-level write, the driver makes sure that pipe is read up to
+# now, unless the last write was this recent (seconds). A tight print loop
+# then costs nothing, and a print after a child process stays in order.
+FENCE_GAP = 0.0005
+# The longest the driver waits for the reading thread, so it never hangs.
+FENCE_TIMEOUT = 2.0
+# After a run that had such output, `done` waits until the pipe was quiet for
+# this long (seconds), and at most SETTLE_LIMIT.
+SETTLE_QUIET = 0.03
+SETTLE_LIMIT = 0.2
 
 
 def clip(text):
@@ -102,6 +116,156 @@ class Protocol:
             return message
 
 
+class FdCapture:
+    """Catches what bypasses sys.stdout and reaches file descriptors 1 and 2.
+
+    That is output of child processes, os.write(1, ...), os.system, C
+    extensions and sys.__stdout__. Without this it would share the protocol
+    pipe and could glue itself onto a JSON line.
+
+    `start` keeps the protocol pipe on duplicates of the descriptors, so
+    nothing the user runs can write to it. The duplicates are not inheritable,
+    so child processes never get them. Descriptors 1 and 2 then point at a
+    new pipe. A daemon thread reads it and passes the text on as stdout.
+    The two streams cannot be told apart on this pipe.
+
+    Limits. A raw `os.write` next to a `print` can still be reordered: the
+    print waits for the pipe, but only when the last Python-level write was
+    not just before, and the OS may deliver the two in either order. Late
+    output of background threads or child processes that outlive a block
+    lands in whatever block runs when it arrives.
+    """
+
+    def __init__(self):
+        self.output = None
+        self.reader_fd = None
+        self.writer_fd = None
+        self.alive = False
+        self.received = 0
+        self.last_write = 0.0
+        self.fence_lock = threading.Lock()
+        self.fence_seen = threading.Event()
+        # No text a program prints can hold this by accident.
+        self.marker = b"\x00\x1btinker-fence-" + os.urandom(8).hex().encode("ascii") + b"\x00"
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+    def start(self):
+        """Returns the protocol sink and the notes file. Call `attach` next."""
+        for stream in (sys.__stdout__, sys.__stderr__):
+            self.flush_stream(stream)
+        sink = os.fdopen(os.dup(1), "wb")
+        notes = os.fdopen(os.dup(2), "w", encoding="utf-8", errors="replace")
+        self.reader_fd, self.writer_fd = os.pipe()
+        os.dup2(self.writer_fd, 1)
+        os.dup2(self.writer_fd, 2)
+        return sink, notes
+
+    def attach(self, output):
+        self.output = output
+        self.alive = True
+        thread = threading.Thread(target=self.read_loop, name="tinker-capture", daemon=True)
+        thread.start()
+
+    @staticmethod
+    def flush_stream(stream):
+        try:
+            if stream is not None:
+                stream.flush()
+        except Exception:
+            pass
+
+    def read_loop(self):
+        pending = b""
+        try:
+            while True:
+                data = os.read(self.reader_fd, 65536)
+                if data == b"":
+                    break
+                pending += data
+                while True:
+                    index = pending.find(self.marker)
+                    if index < 0:
+                        break
+                    self.emit(pending[:index])
+                    pending = pending[index + len(self.marker) :]
+                    self.fence_seen.set()
+                # Keep a tail that might be the start of a marker.
+                keep = 0
+                for size in range(min(len(self.marker) - 1, len(pending)), 0, -1):
+                    if pending.endswith(self.marker[:size]):
+                        keep = size
+                        break
+                self.emit(pending[: len(pending) - keep])
+                pending = pending[len(pending) - keep :]
+        except BaseException as error:
+            # Writers must never block on a full pipe, so keep reading it.
+            self.alive = False
+            self.fence_seen.set()
+            self.drain(error)
+        finally:
+            self.alive = False
+            self.fence_seen.set()
+
+    def drain(self, error):
+        if self.output is not None:
+            try:
+                self.output.protocol.note(
+                    "output capture stopped (%s: %s); output that skips print is lost"
+                    % (type(error).__name__, error)
+                )
+            except BaseException:
+                pass
+        try:
+            while os.read(self.reader_fd, 65536) != b"":
+                pass
+        except BaseException:
+            pass
+
+    def emit(self, data):
+        if data == b"":
+            return
+        self.received += len(data)
+        text = self.decoder.decode(data)
+        if sys.platform == "win32":
+            # Children write text-mode line ends on Windows. Python-level prints use "\n".
+            text = text.replace("\r\n", "\n")
+        if text != "":
+            self.output.add("stdout", text)
+
+    def fence(self, force=False):
+        """Returns when everything written to the pipe before now was passed on."""
+        # perf_counter: time.monotonic ticks every 15 ms on Windows before Python 3.13.
+        now = time.perf_counter()
+        recent = now - self.last_write < FENCE_GAP
+        self.last_write = now
+        if not self.alive or (recent and not force):
+            return
+        for stream in (sys.__stdout__, sys.__stderr__):
+            self.flush_stream(stream)
+        with self.fence_lock:
+            self.fence_seen.clear()
+            try:
+                os.write(self.writer_fd, self.marker)
+            except OSError:
+                return
+            # On a timeout the reader may only be slow. It clears `alive` itself if it died.
+            self.fence_seen.wait(FENCE_TIMEOUT)
+
+    def settle(self, received_before):
+        """Waits for output of a child that just ended, up to a short limit."""
+        self.fence(force=True)
+        if self.received == received_before:
+            return
+        deadline = time.monotonic() + SETTLE_LIMIT
+        seen = self.received
+        while self.alive and time.monotonic() < deadline:
+            time.sleep(SETTLE_QUIET)
+            self.fence(force=True)
+            if self.received == seen:
+                break
+            seen = self.received
+
+
 class Output:
     """Collects printed text and sends it as `out` messages, in order.
 
@@ -109,8 +273,9 @@ class Output:
     never arrives after the message that followed it.
     """
 
-    def __init__(self, protocol):
+    def __init__(self, protocol, capture=None):
         self.protocol = protocol
+        self.capture = capture
         self.parts = []
         self.size = 0
         self.timer = None
@@ -118,6 +283,11 @@ class Output:
     def write(self, stream, text):
         if text == "":
             return
+        if self.capture is not None:
+            self.capture.fence()
+        self.add(stream, text)
+
+    def add(self, stream, text):
         with self.protocol.lock:
             if self.parts and self.parts[-1][0] == stream:
                 self.parts[-1][1].append(text)
@@ -144,6 +314,9 @@ class Output:
                     self.protocol.send({"type": "out", "stream": stream, "text": chunk})
 
     def send(self, message):
+        # Wait for the capture thread before the lock: it needs the lock to pass text on.
+        if self.capture is not None:
+            self.capture.fence(force=True)
         with self.protocol.lock:
             self.flush()
             self.protocol.send(message)
@@ -194,11 +367,12 @@ class InputStream(io.TextIOBase):
 
 
 class Session:
-    def __init__(self, protocol):
+    def __init__(self, protocol, capture=None):
         self.protocol = protocol
+        self.capture = capture
         self.runs = 0
         self.loop = None
-        self.output = Output(protocol)
+        self.output = Output(protocol, capture)
         sys.stdin = InputStream(self.read_input_line)
         sys.stdout = OutputStream(self.output, "stdout")
         sys.stderr = OutputStream(self.output, "stderr")
@@ -236,12 +410,18 @@ class Session:
         while True:
             message = self.protocol.receive()
             if message is None:
-                self.output.flush()
+                self.finish()
                 return
             if message["type"] == "run":
                 self.handle_run(message)
             else:
                 self.protocol.note("ignored a %r message outside a run" % message["type"])
+
+    def finish(self):
+        """Sends all text that is still waiting."""
+        if self.capture is not None:
+            self.capture.settle(self.capture.received)
+        self.output.flush()
 
     def handle_run(self, message):
         run_id = message.get("id")
@@ -252,6 +432,7 @@ class Session:
         self.runs += 1
         number = self.runs
         started = time.perf_counter()
+        received_before = self.capture.received if self.capture is not None else 0
         filename = "%s%d>" % (BLOCK_PREFIX, number)
         try:
             self.execute(code, filename)
@@ -259,6 +440,9 @@ class Session:
         except BaseException as error:  # SystemExit and KeyboardInterrupt too
             self.send(describe_error(error, filename))
             ok = False
+        if self.capture is not None:
+            # Output of a child that just ended must come before `done`.
+            self.capture.settle(received_before)
         elapsed = int((time.perf_counter() - started) * 1000)
         self.send({"type": "done", "id": run_id, "ok": ok, "n": number, "ms": elapsed})
 
@@ -434,8 +618,11 @@ def main():
         and os.path.normcase(os.path.realpath(sys.path[0])) == os.path.normcase(here)
     ):
         sys.path[0] = ""
-    protocol = Protocol(sys.stdin.buffer, sys.stdout.buffer, sys.stderr)
-    session = Session(protocol)
+    capture = FdCapture()
+    sink, notes = capture.start()
+    protocol = Protocol(sys.stdin.buffer, sink, notes)
+    session = Session(protocol, capture)
+    capture.attach(session.output)
     try:
         session.serve()
         # Give short background threads a moment to print, then stop waiting.
@@ -443,7 +630,7 @@ def main():
         for thread in threading.enumerate():
             if thread is not threading.current_thread() and not thread.daemon:
                 thread.join(max(0.0, deadline - time.monotonic()))
-        session.output.flush()
+        session.finish()
     except BrokenPipeError:
         # Tinker went away. There is nobody left to tell.
         pass
