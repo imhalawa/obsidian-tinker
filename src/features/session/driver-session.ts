@@ -12,6 +12,7 @@ import {
 	type RunEvent,
 	type RunOutcome,
 	type SessionListener,
+	type SessionNotice,
 	type StartFailure,
 } from './session-types';
 import { createStderrTail, type StderrTail } from './stderr-tail';
@@ -127,7 +128,7 @@ class DriverProcess implements DriverSession {
 		if (this.interruptTimer !== undefined) return;
 		this.interruptTimer = this.scheduler.setTimer(() => {
 			this.interruptTimer = undefined;
-			if (this.current === run) this.options.listener.onNotice({ type: 'interrupt-ignored' });
+			if (this.current === run) this.notify({ type: 'interrupt-ignored' });
 		}, this.options.interruptGraceMilliseconds ?? defaultInterruptGraceMilliseconds);
 	}
 
@@ -152,7 +153,7 @@ class DriverProcess implements DriverSession {
 		}
 		const run = this.current;
 		if (this.phase === 'idle' && message.type === 'out') {
-			this.options.listener.onNotice({
+			this.notify({
 				type: 'late-output',
 				stream: message.stream,
 				text: message.text,
@@ -160,10 +161,29 @@ class DriverProcess implements DriverSession {
 			return;
 		}
 		if (this.phase !== 'running' || run === undefined) return this.noteBadLine('unexpected');
-		if (message.type !== 'done') return run.onEvent(message);
+		if (message.type !== 'done') return this.deliver(run, message);
 		if (message.id !== undefined && message.id !== run.id)
 			return this.noteBadLine('unexpected');
 		this.endRun({ kind: 'done', ok: message.ok, n: message.n, ms: message.ms });
+	}
+
+	/** Passes an event on. A consumer that throws must not lose the events after it. */
+	private deliver(run: CurrentRun, event: RunEvent): void {
+		try {
+			run.onEvent(event);
+		} catch (error) {
+			this.notify({ type: 'consumer-error', message: describeError(error) });
+		}
+	}
+
+	private notify(notice: SessionNotice): void {
+		try {
+			this.options.listener.onNotice(notice);
+		} catch (error) {
+			// Nobody is left to tell, unless this was not already a report about the consumer.
+			if (notice.type === 'consumer-error') return;
+			this.notify({ type: 'consumer-error', message: describeError(error) });
+		}
 	}
 
 	private endRun(outcome: RunOutcome): void {
@@ -179,7 +199,7 @@ class DriverProcess implements DriverSession {
 		// Once the session is being stopped, the rest of a flood is not worth a notice each.
 		if (this.phase === 'ended' || this.violation) return;
 		this.badLines += 1;
-		this.options.listener.onNotice({ type: 'bad-line', reason, count: this.badLines });
+		this.notify({ type: 'bad-line', reason, count: this.badLines });
 		if (this.badLines >= (this.options.maxBadLines ?? defaultMaxBadLines)) {
 			this.violation = true;
 			void this.handle.stop();
@@ -194,10 +214,11 @@ class DriverProcess implements DriverSession {
 		const stderrLines = this.stderr.lines(stderrLinesToReport);
 		try {
 			await this.options.onEnded?.();
-		} finally {
-			if (wasStarting) this.rejectReady(this.startError(result, stderrLines));
-			else this.endRunAfterExit(stderrLines);
+		} catch (error) {
+			this.notify({ type: 'consumer-error', message: describeError(error) });
 		}
+		if (wasStarting) this.rejectReady(this.startError(result, stderrLines));
+		else this.endRunAfterExit(stderrLines);
 	}
 
 	private endRunAfterExit(stderrLines: readonly string[]): void {
@@ -208,13 +229,14 @@ class DriverProcess implements DriverSession {
 				: `The ${this.options.label} session ended unexpectedly.`;
 			const detail =
 				stderrLines.length > 0 ? `${message}\n${stderrLines.join('\n')}` : message;
-			this.options.listener.onNotice({
+			this.notify({
 				type: 'session-died',
 				cause: this.violation ? 'too-many-bad-lines' : 'exited',
 				message: detail,
 				stderrLines,
 			});
-			this.current?.onEvent({ type: 'error', kind: 'session-died', text: detail });
+			if (this.current)
+				this.deliver(this.current, { type: 'error', kind: 'session-died', text: detail });
 		}
 		this.endRun({ kind: 'session-ended', cause: died ? 'died' : 'stopped' });
 	}
@@ -244,6 +266,10 @@ class DriverProcess implements DriverSession {
 			stderrLines,
 		);
 	}
+}
+
+function describeError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 /** Starts a driver and waits for its `ready`. Rejects with a `SessionStartError` that says what went wrong. */

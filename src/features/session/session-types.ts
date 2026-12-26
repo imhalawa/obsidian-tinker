@@ -21,6 +21,8 @@ export type SessionNotice =
 	  }
 	/** Output that came when no block was running, such as from a thread that outlived its block. */
 	| { readonly type: 'late-output'; readonly stream: 'stdout' | 'stderr'; readonly text: string }
+	/** The interface threw while the session passed it an event or a notice. The session went on. */
+	| { readonly type: 'consumer-error'; readonly message: string }
 	| {
 			readonly type: 'session-died';
 			readonly cause: 'exited' | 'too-many-bad-lines';

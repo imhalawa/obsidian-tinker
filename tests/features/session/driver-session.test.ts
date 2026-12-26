@@ -209,3 +209,66 @@ onMessage((m) => {
 		expect(notices).toEqual([]);
 	});
 });
+
+describe('a consumer that throws', () => {
+	const chatty = (id = 'm.id') =>
+		ready +
+		`onMessage((m) => {
+	send({ type: 'out', stream: 'stdout', text: 'one' });
+	send({ type: 'out', stream: 'stdout', text: 'two' });
+	send({ type: 'done', id: ${id}, ok: true });
+});`;
+
+	it('does not lose the rest of the output or leave the block unsettled when onEvent throws', async () => {
+		const { session, notices } = await startScript(chatty());
+		const seen: string[] = [];
+		const outcome = await session.run('a', 'x', (event) => {
+			if (event.type === 'out') seen.push(event.text);
+			throw new Error('the interface broke');
+		});
+		expect(outcome).toMatchObject({ kind: 'done', ok: true });
+		expect(seen).toEqual(['one', 'two']);
+		expect(session.state).toBe('idle');
+		expect(notices).toContainEqual({
+			type: 'consumer-error',
+			message: 'the interface broke',
+		});
+	});
+
+	it('keeps going when onNotice throws too', async () => {
+		const session = await startDriverSession({
+			invocation: {
+				program: process.execPath,
+				args: [
+					'-e',
+					prelude +
+						ready +
+						"onMessage((m) => { raw('garbage\\n'); send({ type: 'done', id: m.id, ok: true }); });",
+				],
+			},
+			workingDirectory: process.cwd(),
+			label: 'Test',
+			listener: {
+				onNotice: () => {
+					throw new Error('no one listens');
+				},
+			},
+		});
+		started.push(session);
+		expect(await runBlock(session, 'x').then((report) => report.outcome)).toMatchObject({
+			kind: 'done',
+		});
+	});
+
+	it('resolves ended even when onEnded throws', async () => {
+		const session = await startDriverSession({
+			invocation: { program: process.execPath, args: ['-e', prelude + ready + quietly] },
+			workingDirectory: process.cwd(),
+			label: 'Test',
+			listener: { onNotice: () => undefined },
+			onEnded: () => Promise.reject(new Error('clean-up failed')),
+		});
+		await session.stop();
+		await expect(session.ended).resolves.toBeUndefined();
+	});
+});
