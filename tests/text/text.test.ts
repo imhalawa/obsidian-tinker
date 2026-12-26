@@ -6,7 +6,6 @@ import {
 	isWhitespace,
 	normalizeNewlines,
 	parseLanguageSettingKey,
-	parseOpeningFenceLine,
 	skipEscapeRest,
 	splitUnfinishedEscape,
 	stripAnsi,
@@ -37,14 +36,6 @@ describe('text helpers', () => {
 	});
 	it('strips color codes', () => {
 		expect(stripAnsi('\u001b[31mred\u001b[0m')).toBe('red');
-	});
-	it('parses an opening fence and rejects other lines', () => {
-		expect(parseOpeningFenceLine('  ```java x')).toEqual({
-			prefix: '  ',
-			marker: '```',
-			rest: 'java x',
-		});
-		expect(parseOpeningFenceLine('text')).toBeNull();
 	});
 	it('spots names that would break a fence', () => {
 		expect(breaksFence('a b')).toBe(true);

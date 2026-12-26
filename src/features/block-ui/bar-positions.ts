@@ -1,4 +1,3 @@
-import { withoutTrailingCarriageReturn } from '../../text';
 import { findFences } from '../blocks';
 import { findLanguage, type LanguageEntry } from '../language-map';
 
@@ -10,15 +9,22 @@ export interface BarPosition {
 	afterOffset: number;
 }
 
+/** Offset of the end of each line, before its line break. A break is `\n`, `\r\n` or a lone `\r`. */
+function lineEndOffsets(note: string): number[] {
+	const ends: number[] = [];
+	for (let offset = 0; offset <= note.length; offset++) {
+		const char = note[offset];
+		if (char === undefined || char === '\n' || char === '\r') {
+			ends.push(offset);
+			if (char === '\r' && note[offset + 1] === '\n') offset++;
+		}
+	}
+	return ends;
+}
+
 /** Where run bars go in a note. Pure: text in, offsets out. */
 export function barPositions(note: string, languages: readonly LanguageEntry[]): BarPosition[] {
-	const lineEnds: number[] = [];
-	let offset = 0;
-	for (const line of note.split('\n')) {
-		offset += withoutTrailingCarriageReturn(line).length;
-		lineEnds.push(offset);
-		offset += line.endsWith('\r') ? 2 : 1;
-	}
+	const lineEnds = lineEndOffsets(note);
 	return findFences(note).flatMap((fence, index) => {
 		const entry = findLanguage(languages, fence.language);
 		const afterOffset = lineEnds[fence.closeLine];
