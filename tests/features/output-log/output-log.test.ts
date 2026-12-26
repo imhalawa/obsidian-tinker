@@ -268,4 +268,11 @@ describe('OutputLog', () => {
 		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
 		expect(log.droppedLines).toBe(1);
 	});
+
+	it('numbers a new pending line before a large chunk evicts', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'x\n'.repeat(2001) + 'tail');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'tail' }]);
+	});
 });

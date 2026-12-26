@@ -93,6 +93,8 @@ export class OutputLog {
 			if (!waiting.dropped) this.append({ stream, text: waiting.text });
 			this.pending[stream] = emptyPending();
 			this.join(this.pending[stream], last);
+			// Number it now, so an eviction in the loop below sees it as the newest.
+			this.numberPending(this.pending[stream]);
 			for (let index = 1; index < pieces.length; index++) {
 				this.append({ stream, text: this.clip(pieces[index] ?? '') });
 				if (index % evictEvery === 0) this.evict();
