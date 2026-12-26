@@ -175,10 +175,19 @@ export function createDomSurface(
 		draft.remove();
 		draftLine.remove();
 	};
+	/** Shows only the end of a very long draft. The text field still holds all of it. */
+	const visibleDraft = (text: string): string => {
+		if (text.length <= maxLineLength) return text;
+		let tail = text.slice(-maxLineLength);
+		const first = tail.charCodeAt(0);
+		if (first >= 0xdc00 && first <= 0xdfff) tail = tail.slice(1);
+		return `…${tail}`;
+	};
+
 	const placeDraft = () => {
 		detachDraft();
 		if (draftText === null) return;
-		draftValue.textContent = draftText;
+		draftValue.textContent = visibleDraft(draftText);
 		// The draft sits where the committed input would: on the open line only if it continues it.
 		if (open && continuesOpenLine('input')) {
 			open.element.append(draft);

@@ -425,4 +425,15 @@ describe('draft during big output', () => {
 		surface.write('stdout', 'x\n'.repeat(50));
 		expect(container.querySelector('.tinker-draft')?.textContent).toContain('typed');
 	});
+
+	it('shows only the end of a huge draft', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 10 });
+		surface.setDraft(`${'a'.repeat(1_000_000)}end`);
+		const text = container.querySelector('.tinker-draft')?.textContent ?? '';
+		expect(text.length).toBeLessThan(20);
+		expect(text).toContain('aend');
+		expect(text.startsWith('…')).toBe(true);
+	});
 });
