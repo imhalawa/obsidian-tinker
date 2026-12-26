@@ -1,4 +1,4 @@
-import { findFences, type Fence } from '../blocks';
+import { findFences, type Fence } from './find-fences';
 
 let lastNote: string | undefined;
 let lastFences: Fence[] = [];

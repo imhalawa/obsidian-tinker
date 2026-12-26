@@ -1,4 +1,4 @@
-import { fencesOf } from './fence-cache';
+import { fencesOf } from '../blocks';
 import { findLanguage, type LanguageEntry } from '../language-map';
 
 export interface BarPosition {
