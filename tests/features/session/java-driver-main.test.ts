@@ -153,6 +153,21 @@ describe('Java driver: a program with main', () => {
 		expect(outOf(messages)).toBe('annotated\n');
 	});
 
+	it('only defines a class whose main is private or not public', async () => {
+		const driver = await startReady();
+		const hidden = await driver.run(
+			'class A { private static void main(String[] args) { System.out.println("no"); } }',
+		);
+		const packaged = await driver.run(
+			'class B { static void main(String[] args) { System.out.println("no"); } }',
+		);
+		for (const messages of [hidden, packaged]) {
+			expect(outOf(messages)).toBe('');
+			expect(errorsOf(messages)).toEqual([]);
+			expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true })]);
+		}
+	});
+
 	it('does not take main from a comment or a string', async () => {
 		const driver = await startReady();
 		const messages = await driver.run(

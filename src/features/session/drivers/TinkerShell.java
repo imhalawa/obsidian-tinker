@@ -1071,12 +1071,15 @@ public final class TinkerShell {
 
         /**
          * Where `static void main(String[] ...)` starts in the source of a type, as an offset, or -1.
-         * Only members of the type itself count, not those of nested types, comments or strings.
+         * Only public members of the type itself count, not those of nested types, comments or strings.
          */
         static int classicMain(String source) {
             String masked = mask(source);
             int depth = 0;
             int memberStart = 0;
+            // Members of an interface are public without saying so.
+            int bodyStart = masked.indexOf('{');
+            boolean isInterface = bodyStart > 0 && masked.substring(0, bodyStart).matches("(?s).*\\binterface\\b.*");
             for (int i = 0; i < masked.length(); i++) {
                 char c = masked.charAt(i);
                 if (c == '{') {
@@ -1098,6 +1101,7 @@ public final class TinkerShell {
                     }
                     String head = masked.substring(memberStart, i);
                     if (head.matches("(?s).*\\bstatic\\b.*\\bvoid\\s+main\\s*")
+                            && (isInterface || head.matches("(?s).*\\bpublic\\b.*"))
                             && stringArray(masked.substring(i + 1, close))) {
                         return memberStart + firstNonSpace(head);
                     }
