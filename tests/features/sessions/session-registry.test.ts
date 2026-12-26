@@ -387,6 +387,13 @@ describe('SessionRegistry', () => {
 		});
 	});
 
+	it('says whether a snapshot stored anything', () => {
+		const { registry } = setup();
+		expect(registry.snapshotRunning()).toBe(false);
+		registry.run('a.md', 0, 'java', 'code');
+		expect(registry.snapshotRunning()).toBe(true);
+	});
+
 	it('saves how long a program ran when the plugin unloads', () => {
 		const { registry, store, clock } = setup();
 		clock.now = 5000;

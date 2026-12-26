@@ -223,12 +223,13 @@ export class SessionRegistry {
 	 * Saves what running programs printed so far, as stopped runs, for an unload that cannot
 	 * wait. A run that ended but is not saved yet is saved with its real result.
 	 */
-	snapshotRunning(): void {
+	snapshotRunning(): boolean {
+		let stored = false;
 		for (const slot of this.slots.values()) {
 			const code = slot.runCode;
 			const { state } = slot.session;
 			if (code === undefined) continue;
-			if (state.kind === 'running')
+			if (state.kind === 'running') {
 				this.dependencies.store.save(slot.path, slot.index, {
 					codeHash: hashCode(code),
 					exitCode: null,
@@ -236,8 +237,13 @@ export class SessionRegistry {
 					savedAt: this.dependencies.now(),
 					lines: slot.session.log.lines(),
 				});
-			else if (slot.saving) this.storeResult(slot, code);
+				stored = true;
+			} else if (slot.saving) {
+				this.storeResult(slot, code);
+				stored = true;
+			}
 		}
+		return stored;
 	}
 
 	/** Stops one block if it has a session. Never creates one. */

@@ -125,8 +125,10 @@ export default class TinkerPlugin extends Plugin {
 	onunload(): void {
 		// Save what running programs printed so far before anything is stopped, because the
 		// plugin may be loaded again at once and cannot wait for the stopped runs.
-		this.registry?.snapshotRunning();
-		if (!this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
+		// Nothing is written when there was nothing to keep: an instance that never finished
+		// loading, or an idle one, must not overwrite data that another instance may own.
+		const stored = this.registry?.snapshotRunning() ?? false;
+		if (stored && !this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
 		void this.registry?.disposeAll();
 	}
@@ -177,8 +179,15 @@ export default class TinkerPlugin extends Plugin {
 		new Notice('Tinker could not save its data.');
 	}
 
-	private async saveAll(): Promise<void> {
-		await this.saveData({ settings: this.settings, saved: this.store.toData() });
+	/** One write at a time, each reading the data when it runs, so an older write never lands last. */
+	private writing: Promise<void> = Promise.resolve();
+
+	private saveAll(): Promise<void> {
+		const write = this.writing
+			.catch(() => undefined)
+			.then(() => this.saveData({ settings: this.settings, saved: this.store.toData() }));
+		this.writing = write;
+		return write;
 	}
 
 	private async requestRun(
