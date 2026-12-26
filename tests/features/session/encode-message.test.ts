@@ -18,6 +18,10 @@ describe('encodeMessage', () => {
 		expect(encodeMessage({ type: 'end-input' })).toBe('{"type":"end-input"}\n');
 	});
 
+	it('writes interrupt', () => {
+		expect(encodeMessage({ type: 'interrupt' })).toBe('{"type":"interrupt"}\n');
+	});
+
 	it('escapes newlines and line separators inside text', () => {
 		const line = encodeMessage({ type: 'run', id: 'a', code: 'a\nb\r\nc\u2028d\u2029e' });
 		expect(line.slice(0, -1)).not.toMatch(/[\n\r\u2028\u2029]/);
