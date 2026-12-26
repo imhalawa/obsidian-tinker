@@ -6,7 +6,7 @@ import { codeBlocks, textForBlock } from './block-text';
 import { createErrorMarks } from './error-marks';
 import { errorOffsets } from './error-offsets';
 import { errorTooltip } from './error-tooltip';
-import { isUserEdit } from './user-edit';
+import { editedByUser } from './user-edit';
 
 export interface ErrorExtensionOptions {
 	/** The fence word of the blocks to check. */
@@ -21,15 +21,6 @@ interface Request {
 	startLines: number[];
 	/** Which block of the language is checked. */
 	block: number;
-}
-
-/**
- * Whether the user changed the note. Obsidian's own edits, such as a paste, may not say so to
- * CodeMirror, so any change in the focused editor counts too. Loading a note is neither.
- */
-function editedByUser(update: ViewUpdate, noteChanged: boolean): boolean {
-	if (update.transactions.some((one) => one.docChanged && isUserEdit(one))) return true;
-	return !noteChanged && update.view.hasFocus && update.startState.doc.length > 0;
 }
 
 /** The last block the change touched, or null. */

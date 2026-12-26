@@ -15,6 +15,7 @@ import {
 	createDocsExtension,
 	createErrorExtension,
 	createJavaSource,
+	createSignatureExtension,
 	wordsSource,
 } from './features/editor-help';
 import { askFirstRun, createAskOnce } from './features/first-run';
@@ -166,7 +167,7 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	/**
-	 * Underlines errors in Java blocks and shows docs on a name. Java starts
+	 * Underlines errors in Java blocks, shows docs on a name and the signature of a call. Java starts
 	 * on the first edit or request in such a block, not before.
 	 */
 	private addJavaHelp(): JavaHelp {
@@ -187,6 +188,13 @@ export default class TinkerPlugin extends Plugin {
 		// After the errors, so an error stands above the docs of the same name.
 		this.registerEditorExtension(
 			createDocsExtension({ language: 'java', docs: javaHelp }).extension,
+		);
+		this.registerEditorExtension(
+			createSignatureExtension({
+				language: 'java',
+				help: javaHelp,
+				notePath: notePathOf,
+			}),
 		);
 		return javaHelp;
 	}
