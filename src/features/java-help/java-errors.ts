@@ -107,10 +107,16 @@ export function createJavaErrors(options: JavaErrorsOptions): JavaErrors {
 	/** A client of a running helper, or null when there is none. Never rejects. */
 	async function clientFor(command: string): Promise<LspClient | null> {
 		if (checked?.command !== command) checked = { command, result: options.check(command) };
+		const asked = checked;
+		/** A failure may pass, such as a slow Java, so the next edit asks again. */
+		const forget = () => {
+			if (checked === asked) checked = undefined;
+		};
 		try {
-			const java = await checked.result;
+			const java = await asked.result;
 			if (disposed) return null;
 			if (java.status !== 'ok') {
+				if (java.status === 'unknown') forget();
 				const text = describeJavaStatus(java, { command, minimum: minimumJava });
 				problem = text === null ? undefined : { command, text };
 				return null;
@@ -119,7 +125,10 @@ export function createJavaErrors(options: JavaErrorsOptions): JavaErrors {
 			problem = undefined;
 			return client;
 		} catch (error) {
-			const text = error instanceof EngineUnavailableError ? stoppedText : notStartedText;
+			const stopped = error instanceof EngineUnavailableError;
+			// The helper keeps its own limit on restarts. Any other failure may be a stale check.
+			if (!stopped) forget();
+			const text = stopped ? stoppedText : notStartedText;
 			if (!disposed) problem = { command, text };
 			return null;
 		}

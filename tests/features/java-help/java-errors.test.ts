@@ -54,9 +54,19 @@ function fakeHelper(options: { refuses?: boolean } = {}) {
 }
 
 const ok: JavaCheckResult = { status: 'ok', path: '/jdk/bin/java', major: 25 };
+const unanswered: JavaCheckResult = {
+	status: 'unknown',
+	command: 'java {file}',
+	path: '/jdk/bin/java',
+};
 
 function setup(
-	options: { result?: JavaCheckResult; unavailable?: boolean; refuses?: boolean } = {},
+	options: {
+		result?: JavaCheckResult;
+		unavailable?: boolean;
+		refuses?: boolean;
+		rejects?: boolean;
+	} = {},
 ) {
 	const settings = { command: 'java {file}' as string | undefined, result: options.result ?? ok };
 	const checked: string[] = [];
@@ -67,7 +77,9 @@ function setup(
 		command: () => settings.command,
 		check: (command) => {
 			checked.push(command);
-			return Promise.resolve(settings.result);
+			return options.rejects
+				? Promise.reject(new Error('no answer'))
+				: Promise.resolve(settings.result);
 		},
 		createHost(java): EngineHost {
 			const host = { java, disposed: false };
@@ -248,6 +260,20 @@ describe('createJavaErrors', () => {
 		await settle();
 
 		expect(checked).toHaveLength(1);
+	});
+
+	it.each([
+		['gave no answer', { result: unanswered }],
+		['failed', { rejects: true }],
+		['passed but the helper could not start', { refuses: true }],
+	])('asks Java again after a check that %s', async (_case, options) => {
+		const { document, checked } = setup(options);
+		document.check(first);
+		await settle();
+		document.check(second);
+		await settle();
+
+		expect(checked).toHaveLength(2);
 	});
 
 	it('checks again after the Java command changes', async () => {
