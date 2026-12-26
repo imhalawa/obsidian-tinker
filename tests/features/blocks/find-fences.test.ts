@@ -207,4 +207,9 @@ describe('findFences', () => {
 	it('gives up quickly on a long run of quote markers that has no fence', () => {
 		expect(findFences(`${'> '.repeat(40)}text`)).toEqual([]);
 	});
+
+	it('counts a tab before the list marker by columns', () => {
+		const note = ['\t-\titem', '\t\t```js', '\t\tx', '\t\t   ```'].join('\n');
+		expect(findFences(note)).toHaveLength(1);
+	});
 });

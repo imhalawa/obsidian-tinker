@@ -126,12 +126,10 @@ function listAfter(
 	if (rest.text.trim() === '') return list;
 	const marker = parseListMarkerLine(rest.text);
 	if (marker) {
-		const spaces = columnsOf(
-			marker.spaces,
-			rest.column + marker.indent.length + marker.marker.length,
-		);
+		const markerColumn = rest.column + leadingColumns(rest);
+		const spaces = columnsOf(marker.spaces, markerColumn + marker.marker.length);
 		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
-		const contentIndent = leadingColumns(rest) + marker.marker.length + gap;
+		const contentIndent = markerColumn - rest.column + marker.marker.length + gap;
 		return { quoteDepth: depth, contentIndent };
 	}
 	if (!list || list.quoteDepth !== depth) return null;
