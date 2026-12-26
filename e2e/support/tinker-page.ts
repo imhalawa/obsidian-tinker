@@ -366,6 +366,17 @@ export class TinkerPage {
 		return this.inView('[...area.querySelectorAll(".tinker-error")].map((e) => e.textContent)');
 	}
 
+	/** Each underline: the line it is on, the column it starts at and the text under it. */
+	errorPlaces(): Promise<{ line: string; from: number; text: string }[]> {
+		return this.inView(`[...area.querySelectorAll(".tinker-error")].map((mark) => {
+			const line = mark.closest(".cm-line");
+			const before = activeDocument.createRange();
+			before.setStart(line, 0);
+			before.setEndBefore(mark);
+			return { line: line.textContent, from: before.toString().length, text: mark.textContent };
+		})`);
+	}
+
 	/** Rests the pointer on the first underline and returns what the tooltip says. */
 	async hoverError(): Promise<string> {
 		const point = await this.inView<{ x: number; y: number }>(
