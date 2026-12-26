@@ -322,6 +322,7 @@ describe('run bar', () => {
 			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			holdKeys: () => () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
 				write: (stream, text) => written.push(`${stream}:${text}`),
