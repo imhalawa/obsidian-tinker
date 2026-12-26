@@ -399,4 +399,17 @@ describe('findFences', () => {
 	it('ends a fence when a quote marker is four columns past the list item content', () => {
 		expect(findFences('- > ```python\n      > x\n      > ```')).toEqual([]);
 	});
+
+	it('treats a list marker before a quote after four columns as indented code', () => {
+		expect(findFences('    - > ```python\n      > x\n      > ```')).toEqual([]);
+	});
+
+	it('accepts a list marker before a quote after three columns', () => {
+		const note = '   - > ```python\n     > x\n     > ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
+
+	it('treats a quote marker inside an item as code when its list marker is code', () => {
+		expect(findFences('> text\n    - > ```js\n      > x\n      > ```')).toEqual([]);
+	});
 });

@@ -216,8 +216,8 @@ function afterMarker(from: Remainder, marker: ListMarker): Remainder {
 }
 
 /**
- * The container start of each quote marker in an opening prefix, or null when a quote marker is
- * indented four columns past its container, which makes the line indented code.
+ * The container start of each quote marker in an opening prefix, or null when a quote marker, a
+ * list marker or the fence is indented four columns past its container, so the line is code.
  */
 function quoteStarts(prefix: string, list: ListItem | null): number[] | null {
 	const bases: number[] = [];
@@ -233,6 +233,8 @@ function quoteStarts(prefix: string, list: ListItem | null): number[] | null {
 			fixed = null;
 			continue;
 		}
+		// A quote, list marker or fence indented four columns past its container is code.
+		if (rest.column + leadingColumns(rest) - base > maxFenceIndent) return null;
 		if (rest.text.trimStart().startsWith('>')) return null;
 		const marker = parseListMarkerLine(rest.text);
 		if (!marker) return bases;
@@ -261,8 +263,6 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 		? { quoteDepth, contentIndent: indent, lazy: false, parent: container }
 		: container;
 	const containerIndent = item?.contentIndent ?? 0;
-	if (hasListMarker && column - (container?.contentIndent ?? 0) > maxFenceIndent) return null;
-	if (!hasListMarker && indent - containerIndent > maxFenceIndent) return null;
 	return { marker, prefix, infoString, quoteDepth, quoteBases, indent, containerIndent, item };
 }
 
