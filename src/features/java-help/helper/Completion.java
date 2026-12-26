@@ -11,7 +11,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -19,14 +18,12 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 
 /**
@@ -288,14 +285,14 @@ final class Completion {
 				}
 			}
 			if (member instanceof ExecutableElement method && type instanceof ExecutableType signature) {
-				offer(name + "()", new Candidate(name, METHOD, group, signature(method, signature), null,
+				offer(name + "()", new Candidate(name, METHOD, group, Written.method(method, signature), null,
 						method.getParameters().size()));
 			} else if (member instanceof TypeElement nested) {
 				offer(name, new Candidate(name, kindOf(nested), group, packageOf(nested), null, 0));
 			} else {
 				int kind = member.getKind() == ElementKind.ENUM_CONSTANT ? CONSTANT
 						: member.getKind().isField() ? FIELD : VARIABLE;
-				offer(name, new Candidate(name, kind, group, show(type) + " " + name, null, 0));
+				offer(name, new Candidate(name, kind, group, Written.type(type) + " " + name, null, 0));
 			}
 		}
 
@@ -425,7 +422,7 @@ final class Completion {
 			return Documents.position(note, at).get(0);
 		}
 
-		// ---- how a type is written ----
+		// ---- what a type is ----
 
 		private static int kindOf(TypeElement type) {
 			var kind = type.getKind();
@@ -436,43 +433,6 @@ final class Completion {
 		/** The package of a type, or nothing for one of the note's own. */
 		private String packageOf(TypeElement type) {
 			return elements.getPackageOf(type).getQualifiedName().toString();
-		}
-
-		private String signature(ExecutableElement method, ExecutableType type) {
-			var parameters = new ArrayList<String>();
-			var names = method.getParameters();
-			for (int index = 0; index < names.size(); index++) {
-				String written = show(type.getParameterTypes().get(index));
-				if (method.isVarArgs() && index == names.size() - 1) {
-					written = written.substring(0, written.length() - 2) + "...";
-				}
-				String name = names.get(index).getSimpleName().toString();
-				// A class file without parameter names gives `arg0`, which says nothing.
-				parameters.add(name.equals("arg" + index) ? written : written + " " + name);
-			}
-			return show(type.getReturnType()) + " " + method.getSimpleName() + "(" + String.join(", ", parameters) + ")";
-		}
-
-		/** A type with simple names, as it is read in a popup. */
-		private static String show(TypeMirror type) {
-			if (type instanceof ArrayType array) return show(array.getComponentType()) + "[]";
-			if (type instanceof WildcardType wildcard) {
-				if (wildcard.getExtendsBound() != null) return "? extends " + show(wildcard.getExtendsBound());
-				if (wildcard.getSuperBound() != null) return "? super " + show(wildcard.getSuperBound());
-				return "?";
-			}
-			if (type instanceof TypeVariable variable) {
-				String name = variable.asElement().getSimpleName().toString();
-				// javac's own name for what a wildcard stands for.
-				return name.isEmpty() || name.startsWith("<") ? "?" : name;
-			}
-			if (type instanceof DeclaredType declared) {
-				String name = declared.asElement().getSimpleName().toString();
-				if (declared.getTypeArguments().isEmpty()) return name;
-				return declared.getTypeArguments().stream().map(Search::show)
-						.collect(Collectors.joining(", ", name + "<", ">"));
-			}
-			return type.toString();
 		}
 	}
 }
