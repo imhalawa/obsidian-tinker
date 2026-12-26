@@ -173,6 +173,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			return Promise.reject(unsupported(languageKey));
 		const key = keyOf(note, language);
 		const existing = slots.get(key);
+		// A session that is ending is no use: wait until it is gone, then start a new one.
+		if (existing !== undefined && existing.endReason !== undefined)
+			return existing.gone.then(() => sessionFor(note, languageKey));
 		if (existing !== undefined) return Promise.resolve(existing.managed);
 		const pending = starting.get(key);
 		if (pending !== undefined) return pending;
@@ -192,6 +195,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 	}
 
 	async function endWhere(matches: (slot: Slot) => boolean): Promise<void> {
+		// Marked at once, so a block that comes meanwhile gets a new session.
+		for (const slot of slots.values()) if (matches(slot)) slot.endReason ??= 'stopped';
 		await Promise.allSettled([...starting.values()]);
 		await Promise.all([...slots.values()].filter(matches).map((slot) => end(slot, 'stopped')));
 	}

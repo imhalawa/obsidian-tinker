@@ -138,6 +138,32 @@ describe.each(['python', 'java'] as const)('session manager: %s', (language: Ses
 		expect(manager.sessions()).toEqual([{ note: 'a.md', language }]);
 	});
 
+	it('gives a new session, not the ending one, to a block that comes as the idle end starts', async () => {
+		const clock = new FakeScheduler();
+		const { manager } = setup({ clock });
+		const old = await manager.sessionFor('a.md', language);
+		clock.advance(30 * 60 * 1000);
+		const next = await manager.sessionFor('a.md', language);
+		expect(next).not.toBe(old);
+		expect(next.session.state).toBe('idle');
+		expect(old.session.state).toBe('ended');
+		expect((await runQueued(next, declare[language])).outcome).toMatchObject({
+			kind: 'done',
+			ok: true,
+		});
+	});
+
+	it('gives a new session to a block that comes while the note is being stopped', async () => {
+		const { manager } = setup();
+		const old = await manager.sessionFor('a.md', language);
+		const stopping = manager.stopNote('a.md');
+		const next = await manager.sessionFor('a.md', language);
+		await stopping;
+		expect(next).not.toBe(old);
+		expect(next.session.state).toBe('idle');
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language }]);
+	});
+
 	it('restart starts a session when there was none', async () => {
 		const { manager } = setup();
 		const fresh = await manager.restart('a.md', language);
