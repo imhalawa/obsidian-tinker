@@ -143,7 +143,8 @@ function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const container = inItem ? enclosing(list, indent) : null;
 	if (isHeadingOrBreak(rest.text)) return container && { ...container, lazy: false };
 	const marker = parseListMarkerLine(rest.text);
-	if (marker) {
+	// A marker indented four columns past its container is indented code.
+	if (marker && indent - (container?.contentIndent ?? 0) <= maxFenceIndent) {
 		const spaces = columnsOf(marker.spaces, rest.column + indent + marker.marker.length);
 		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
 		const contentIndent = indent + marker.marker.length + gap;
@@ -184,11 +185,13 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const hasListMarker = afterQuotes.text.trim() !== '';
 	if (hasListMarker && spacesAfterMarker(afterQuotes) > maxListGap) return null;
 	const inList = list !== null && list.quoteDepth === quoteDepth;
-	const container = inList ? enclosing(list, indent) : null;
+	const column = hasListMarker ? leadingColumns(afterQuotes) : indent;
+	const container = inList ? enclosing(list, column) : null;
 	const item = hasListMarker
 		? { quoteDepth, contentIndent: indent, lazy: false, parent: container }
 		: container;
 	const containerIndent = item?.contentIndent ?? 0;
+	if (hasListMarker && column - (container?.contentIndent ?? 0) > maxFenceIndent) return null;
 	if (!hasListMarker && indent - containerIndent > maxFenceIndent) return null;
 	return { marker, prefix, infoString, quoteDepth, indent, containerIndent, item };
 }

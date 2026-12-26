@@ -209,7 +209,7 @@ describe('findFences', () => {
 	});
 
 	it('counts a tab before the list marker by columns', () => {
-		const note = ['\t-\titem', '\t\t```js', '\t\tx', '\t\t   ```'].join('\n');
+		const note = ['- a', '\t-\titem', '\t\t```js', '\t\tx', '\t\t   ```'].join('\n');
 		expect(findFences(note)).toHaveLength(1);
 	});
 
@@ -295,5 +295,38 @@ describe('findFences', () => {
 			'    ```',
 		].join('\n');
 		expect(findFences(note)).toMatchObject([{ body: 'print(1)', openLine: 3, closeLine: 5 }]);
+	});
+
+	it('does not start a list at a marker indented four columns outside a list', () => {
+		const note = ['    - item', '', '      ```python', '      print(1)', '      ```'].join(
+			'\n',
+		);
+		expect(findFences(note)).toEqual([]);
+	});
+
+	it('does not open a fence on a marker line indented four columns outside a list', () => {
+		expect(findFences('    - ```python\n      print(1)\n      ```')).toEqual([]);
+	});
+
+	it('treats a marker indented four columns past an item as code', () => {
+		const note = ['- a', '', '      - b', '', '        ```js', '        x', '        ```'].join(
+			'\n',
+		);
+		expect(findFences(note)).toEqual([]);
+	});
+
+	it('attaches a fence on a marker line to the right parent item', () => {
+		const note = [
+			'- a',
+			'  - b',
+			'  - ```js',
+			'    x',
+			'    ```',
+			'',
+			'    ```py',
+			'    y',
+			'    ```',
+		].join('\n');
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'py']);
 	});
 });
