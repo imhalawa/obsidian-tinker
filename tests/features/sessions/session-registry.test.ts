@@ -643,9 +643,17 @@ describe('SessionRegistry.runAndWait', () => {
 		expect(await done).toBe('not-run');
 	});
 
-	it('is not-run for an unknown language and for a block that already runs', async () => {
+	it('is not-run for an unknown language, even after the block ran before', async () => {
 		const { registry, started } = setup();
+		const first = registry.runAndWait('a.md', 0, 'python', 'x');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(await first).toBe('ok');
 		expect(await registry.runAndWait('a.md', 0, 'nope', 'x')).toBe('not-run');
+		expect(started).toHaveLength(1);
+	});
+
+	it('is not-run for a block that already runs', async () => {
+		const { registry, started } = setup();
 		void registry.runAndWait('a.md', 1, 'python', 'x');
 		expect(await registry.runAndWait('a.md', 1, 'python', 'x')).toBe('not-run');
 		expect(started).toHaveLength(1);
