@@ -171,6 +171,11 @@ export class ObsidianApp {
 		);
 	}
 
+	/** Prints the window to a PDF file. */
+	async printToPdf(path: string): Promise<void> {
+		writeFileSync(path, await this.connection.printToPdf());
+	}
+
 	async screenshot(path: string): Promise<void> {
 		writeFileSync(path, Buffer.from(await this.connection.screenshot(), 'base64'));
 	}
