@@ -413,3 +413,14 @@ describe('DOM output surface', () => {
 		});
 	});
 });
+
+describe('draft during big output', () => {
+	it('keeps the typed text visible after a chunk with many lines', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3 });
+		surface.setDraft('typed');
+		surface.write('stdout', 'x\n'.repeat(50));
+		expect(container.querySelector('.tinker-draft')?.textContent).toContain('typed');
+	});
+});
