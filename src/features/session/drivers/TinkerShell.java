@@ -1650,7 +1650,8 @@ public final class TinkerShell {
          */
         private void warnAboutModifiers(Piece piece) {
             List<String> modifiers = Modifiers.leading(piece.source);
-            if (modifiers.isEmpty()) {
+            if (!modifiers.contains("final") && !modifiers.contains("volatile")
+                    && !modifiers.contains("synchronized") && !modifiers.contains("abstract")) {
                 return;
             }
             boolean variable = declares(piece, Snippet.Kind.VAR);

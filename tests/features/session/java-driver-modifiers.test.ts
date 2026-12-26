@@ -101,6 +101,30 @@ describe('Java driver: modifiers that jshell does not enforce', () => {
 		);
 	});
 
+	it('gives one note for each modifier of a declaration of several variables', async () => {
+		const driver = shared();
+		const messages = await driver.run('final abstract int a = 1, b = 2;');
+		expect(notesOf(messages)).toHaveLength(2);
+		expect(notesOf(messages)[0]).toContain('"final"');
+		expect(notesOf(messages)[1]).toContain('"abstract"');
+	});
+
+	it('notes abstract on a generic method behind an annotation', async () => {
+		const driver = shared();
+		const messages = await driver.run(
+			'@SuppressWarnings("unused") abstract <T> void show(T item);',
+		);
+		expect(notesOf(messages)).toHaveLength(1);
+		expect(notesOf(messages)[0]).toContain('"abstract" is not allowed on a method');
+	});
+
+	it('adds no second note to synchronized on a method, which jshell refuses', async () => {
+		const driver = shared();
+		const messages = await driver.run('synchronized void inc() { }');
+		expect(notesOf(messages)).toEqual([]);
+		expect(errorsOf(messages)).toHaveLength(1);
+	});
+
 	it('does not say that abstract is wrong inside an abstract class', async () => {
 		const driver = shared();
 		const messages = await driver.run('abstract class Shape { abstract double area(); }');
