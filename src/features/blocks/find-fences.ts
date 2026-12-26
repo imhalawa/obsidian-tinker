@@ -200,7 +200,7 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const quoteDepth = [...prefix].filter((character) => character === '>').length;
 	const afterQuotes = afterLastQuote(prefix);
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
-	const hasListMarker = afterQuotes.text.trim() !== '';
+	const hasListMarker = parseListMarkerLine(afterQuotes.text) !== null;
 	if (hasListMarker && hasWidePadding(afterQuotes)) return null;
 	const inList = list !== null && list.quoteDepth === quoteDepth;
 	const column = hasListMarker ? leadingColumns(afterQuotes) : indent;

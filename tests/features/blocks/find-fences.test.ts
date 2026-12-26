@@ -360,4 +360,13 @@ describe('findFences', () => {
 		const note = '-     - ```js\n        x\n        ```';
 		expect(findFences(note)).toEqual([]);
 	});
+
+	it('does not make a list item from an indented top-level fence', () => {
+		const note = '  ```js\nx\n  ```\n\n    ```py\ny\n    ```';
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['js']);
+	});
+
+	it('closes an indented top-level fence only within three columns', () => {
+		expect(findFences('  ```js\nx\n     ```')).toEqual([]);
+	});
 });
