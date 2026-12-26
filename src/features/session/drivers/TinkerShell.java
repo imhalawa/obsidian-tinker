@@ -1644,34 +1644,57 @@ public final class TinkerShell {
         // ------------------------------------------------------ modifiers
 
         /**
-         * Before a variable that has `final` or `volatile` outside a class: jshell accepts the modifier
-         * but does not enforce it. Says so on stderr, one line for each modifier.
+         * Before a declaration outside a class whose modifier jshell accepts without meaning it
+         * (`final`, `volatile`, `synchronized` or `abstract` on a variable, `abstract` on a method).
+         * Says so on stderr, one line for each modifier.
          */
         private void warnAboutModifiers(Piece piece) {
             List<String> modifiers = Modifiers.leading(piece.source);
-            boolean isFinal = modifiers.contains("final");
-            boolean isVolatile = modifiers.contains("volatile");
-            if (!isFinal && !isVolatile || !declaresVariable(piece)) {
+            if (modifiers.isEmpty()) {
                 return;
             }
+            boolean variable = declares(piece, Snippet.Kind.VAR);
+            boolean method = !variable && declares(piece, Snippet.Kind.METHOD);
             for (String modifier : modifiers) {
-                if (modifier.equals("final")) {
-                    output.write("stderr", "Note: \"final\" is ignored on a variable outside a class in this "
-                            + "session, so it can be changed. Put it inside a class (a field) and Java enforces it. "
-                            + "(line " + piece.startLine + ")\n");
-                } else if (modifier.equals("volatile")) {
-                    output.write("stderr", "Note: \"volatile\" is ignored on a variable outside a class in this "
-                            + "session, so threads may not behave as in a real class. Put it inside a class "
-                            + "(a field) and it works like normal Java. (line " + piece.startLine + ")\n");
+                String note = variable ? noteForVariable(modifier) : method ? noteForMethod(modifier) : null;
+                if (note != null) {
+                    output.write("stderr", note + " (line " + piece.startLine + ")\n");
                 }
             }
         }
 
-        /** True when the source declares a variable (not a statement, a method or a type). */
-        private boolean declaresVariable(Piece piece) {
+        private static String noteForVariable(String modifier) {
+            switch (modifier) {
+                case "final":
+                    return "Note: \"final\" is ignored on a variable outside a class in this "
+                            + "session, so it can be changed. Put it inside a class (a field) and Java enforces it.";
+                case "volatile":
+                    return "Note: \"volatile\" is ignored on a variable outside a class in this "
+                            + "session, so threads may not behave as in a real class. Put it inside a class "
+                            + "(a field) and it works like normal Java.";
+                case "synchronized":
+                    return "Note: \"synchronized\" is not allowed on a variable in Java and is ignored here. "
+                            + "Use a synchronized method or block inside a class to protect it.";
+                case "abstract":
+                    return "Note: \"abstract\" is not allowed on a variable in Java and is ignored here.";
+                default:
+                    return null;
+            }
+        }
+
+        private static String noteForMethod(String modifier) {
+            // Jshell refuses `synchronized` on a method itself, and the error carries the advice.
+            return modifier.equals("abstract")
+                    ? "Note: \"abstract\" is not allowed on a method outside a class in this session. "
+                            + "Put it inside an abstract class (abstract class Shape { abstract double area(); })."
+                    : null;
+        }
+
+        /** True when the source declares something of this kind (not a statement or a type). */
+        private boolean declares(Piece piece, Snippet.Kind kind) {
             try {
                 for (Snippet snippet : shell.sourceCodeAnalysis().sourceToSnippets(piece.source)) {
-                    if (snippet.kind() == Snippet.Kind.VAR) {
+                    if (snippet.kind() == kind) {
                         return true;
                     }
                 }

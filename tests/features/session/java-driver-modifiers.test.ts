@@ -75,6 +75,39 @@ describe('Java driver: modifiers that jshell does not enforce', () => {
 		expect(notesOf(messages)[1]).toMatch(/\(line 2\)$/);
 	});
 
+	it('says that synchronized is ignored on a variable', async () => {
+		const driver = shared();
+		const messages = await driver.run('synchronized int guarded = 1;');
+		expect(errorsOf(messages)).toEqual([]);
+		expect(notesOf(messages)).toEqual([
+			'Note: "synchronized" is not allowed on a variable in Java and is ignored here. Use a synchronized method or block inside a class to protect it. (line 1)',
+		]);
+	});
+
+	it('says that abstract is ignored on a variable', async () => {
+		const driver = shared();
+		const messages = await driver.run('abstract int shape = 1;');
+		expect(errorsOf(messages)).toEqual([]);
+		expect(notesOf(messages)).toEqual([
+			'Note: "abstract" is not allowed on a variable in Java and is ignored here. (line 1)',
+		]);
+	});
+
+	it('says that abstract is not allowed on a method outside a class', async () => {
+		const driver = shared();
+		const messages = await driver.run('int one = 1;\nabstract void area();');
+		expect(notesOf(messages)).toContain(
+			'Note: "abstract" is not allowed on a method outside a class in this session. Put it inside an abstract class (abstract class Shape { abstract double area(); }). (line 2)',
+		);
+	});
+
+	it('does not say that abstract is wrong inside an abstract class', async () => {
+		const driver = shared();
+		const messages = await driver.run('abstract class Shape { abstract double area(); }');
+		expect(errorsOf(messages)).toEqual([]);
+		expect(notesOf(messages)).toEqual([]);
+	});
+
 	it('says nothing about static, private and public', async () => {
 		const driver = shared();
 		const messages = await driver.run(
