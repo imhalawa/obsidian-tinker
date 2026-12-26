@@ -29,7 +29,8 @@ import javax.lang.model.type.WildcardType;
  * into its hidden methods. Nothing here runs any code.
  */
 final class Joiner {
-	private static final String CLASS = "$Tinker";
+	/** The hidden class that holds a note's declarations as members. */
+	static final String CLASS = "$Tinker";
 	/** Stands for a `var` type that cannot be found. javac then says nothing more about that variable. */
 	private static final String UNKNOWN = "$Unknown";
 	private static final Pattern OWN_LOCATION = Pattern.compile("\\s*location:\\s+class \\$Tinker");

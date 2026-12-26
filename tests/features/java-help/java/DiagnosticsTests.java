@@ -66,5 +66,37 @@ public class DiagnosticsTests {
 		reports("does not hide them for a syntax error in an earlier block",
 				"1:8-1:11 incompatible types: java.lang.String cannot be converted to int",
 				"void f( {", "int n = \"x\";");
+
+		reports("does not call a name unknown that a broken earlier block may declare", "",
+				"class B { void f( { }", "B b;\nb.f();\nmissing++;");
+		reports("does not speak of static when a broken earlier block may be the cause", "",
+				"void f( {", "Object me = this;");
+		reports("still reports other errors after a broken earlier block",
+				"1:8-1:11 incompatible types: java.lang.String cannot be converted to int",
+				"void f( {", "int n = \"x\";\nmissing++;");
+
+		reports("says so when the type of a var cannot be found", "0:0-0:3 cannot infer type for variable b",
+				"var b = null;");
+		reports("says it for a call that gives nothing", "0:0-0:3 cannot infer type for variable v",
+				"var v = System.out.println();");
+		reports("says only the cause when there is one", "0:8-0:15 cannot find symbol / symbol: variable missing",
+				"var q = missing;\nvar r = q;\nq.anything();");
+		reports("says it once for vars that hang on each other", "0:0-0:3 cannot infer type for variable a",
+				"var a = null;\nvar b = a;\nvar c = b;");
+		reports("leaves an unknown var type of an earlier block to it", "", "var a = null;", "var b = a;\nb.run();");
+		reports("does not guess about a var that a broken earlier block may explain", "",
+				"void f( {", "var q = missing;");
+
+		reports("lets the value of a variable throw a checked exception, as JShell does", "",
+				"var lines = java.nio.file.Files.readString(java.nio.file.Path.of(\"a\"));\n"
+						+ "java.io.Reader reader = new java.io.FileReader(\"a\");");
+		reports("lets an earlier variable throw one too", "",
+				"var text = java.nio.file.Files.readString(java.nio.file.Path.of(\"a\"));", "text.strip();");
+		reports("still reports it inside a lambda",
+				"0:19-0:34 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
+				"Runnable r = () -> Thread.sleep(1);");
+		reports("still reports it inside a class written in a value",
+				"0:37-0:52 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
+				"Object o = new Object() { void f() { Thread.sleep(1); } };");
 	}
 }
