@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -41,6 +42,26 @@ function recordingSpawn() {
 	return { recorded, spawnProgram };
 }
 
+const uri = 'file:///note.java';
+const pause = (milliseconds: number) => new Promise((r) => setTimeout(r, milliseconds));
+
+/** Starts the real helper, ready for documents, and collects what it publishes. */
+async function startClient() {
+	const java = await findJava25();
+	const { spawnProgram } = recordingSpawn();
+	const transport = await startJavaHelper({
+		java,
+		sources: javaHelperSources,
+		tempRoot,
+		spawn: spawnProgram,
+	});
+	const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
+	await client.initialize();
+	const published: unknown[] = [];
+	client.onNotification('textDocument/publishDiagnostics', (params) => published.push(params));
+	return { client, published };
+}
+
 describe('the real Java helper', () => {
 	it('answers initialize, shuts down on request and removes its folder', async () => {
 		const java = await findJava25();
@@ -55,7 +76,7 @@ describe('the real Java helper', () => {
 		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
 
 		const result = await client.initialize();
-		// Only full text sync is handled beyond the lifecycle, so only that is advertised.
+		// LSP has no capability for published errors, so full text sync is all there is to name.
 		expect(result).toEqual({ capabilities: { textDocumentSync: 1 } });
 		await client.shutdown();
 
@@ -65,32 +86,101 @@ describe('the real Java helper', () => {
 		await until(() => readdirSync(tempRoot).length === 0);
 	}, 90_000);
 
-	it('takes blocks and documents without publishing anything, and keeps serving', async () => {
-		const java = await findJava25();
-		const { spawnProgram } = recordingSpawn();
-		const transport = await startJavaHelper({
-			java,
-			sources: javaHelperSources,
-			tempRoot,
-			spawn: spawnProgram,
-		});
-		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
-		await client.initialize();
-		const published: unknown[] = [];
-		client.onNotification('textDocument/publishDiagnostics', (params) =>
-			published.push(params),
-		);
-		const uri = 'file:///note.java';
+	it('publishes the errors of the current block at their places in the text', async () => {
+		const { client, published } = await startClient();
 
 		client.notify('tinker/blocks', { uri, startLines: [0, 1] });
-		client.didOpen(uri, 'java', 'int a = 1;\na.');
-		client.didChange(uri, 'int a = 1;\na++;');
+		client.didOpen(uri, 'java', 'int a = 1;\nString s = a;');
+
+		await until(() => published.length === 1);
+		expect(published[0]).toEqual({
+			uri,
+			version: 1,
+			diagnostics: [
+				{
+					range: { start: { line: 1, character: 11 }, end: { line: 1, character: 12 } },
+					severity: 1,
+					code: 'compiler.err.prob.found.req',
+					source: 'javac',
+					message: 'incompatible types: int cannot be converted to java.lang.String',
+				},
+			],
+		});
+		client.didChange(uri, 'int a = 1;\nint s = a;');
+		await until(() => published.length === 2);
+		expect(published[1]).toEqual({ uri, version: 2, diagnostics: [] });
+		await client.shutdown();
+	}, 90_000);
+
+	it('checks once, after typing pauses, and checks the latest text', async () => {
+		const { client, published } = await startClient();
+		client.didOpen(uri, 'java', 'int a = 1;');
+		await until(() => published.length === 1);
+
+		const changed = performance.now();
+		client.didChange(uri, 'int a = ;');
+		client.didChange(uri, 'int a = 2;');
+
+		await until(() => published.length === 2);
+		// The wait is 120 ms. A check of this text alone takes less than that.
+		expect(performance.now() - changed).toBeGreaterThanOrEqual(115);
+		await pause(500);
+		expect(published.slice(1)).toEqual([{ uri, version: 3, diagnostics: [] }]);
+		await client.shutdown();
+	}, 90_000);
+
+	it('publishes nothing for a text closed before its check, and keeps serving', async () => {
+		const { client, published } = await startClient();
+
+		client.didOpen(uri, 'java', 'int a = "x";');
 		client.didClose(uri);
 
+		await pause(500);
 		await expect(client.request('tinker/unknown', {})).rejects.toThrow('Method not found');
 		expect(published).toEqual([]);
 		await client.shutdown();
-		transport.close();
+	}, 90_000);
+
+	it('checks code that writes, connects and starts programs without running any of it', async () => {
+		const { client, published } = await startClient();
+		const written = join(tempRoot, 'ran');
+		let connections = 0;
+		const server = createServer(() => connections++);
+		await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+		const address = server.address();
+		const port = typeof address === 'object' && address ? address.port : 0;
+		const write = `java.nio.file.Files.writeString(java.nio.file.Path.of(${JSON.stringify(written)}), "ran")`;
+		const connect = `new java.net.Socket("127.0.0.1", ${port})`;
+		const both = `try { ${write}; ${connect}; } catch (Exception e) {}`;
+		const earlier = [`class Early { static { ${both} } }`, `var early = ${write};`];
+		const current = [
+			`class Trap { static { ${both} } Trap() { ${both} } }`,
+			`var field = ${write};`,
+			`var socket = ${connect};`,
+			`${write};`,
+			`new Trap();`,
+			`new ProcessBuilder("java", "-version").start();`,
+			`public static void main(String[] args) throws Exception { ${write}; ${connect}; }`,
+			`int wrong = "x";`,
+		];
+
+		client.notify('tinker/blocks', { uri, startLines: [0, earlier.length] });
+		client.didOpen(uri, 'java', [...earlier, ...current].join('\n'));
+
+		await until(() => published.length === 1);
+		server.close();
+		// The one mistake is found, so javac read the whole block.
+		expect(published[0]).toMatchObject({
+			diagnostics: [{ code: 'compiler.err.prob.found.req' }],
+		});
+		expect(existsSync(written)).toBe(false);
+		expect(connections).toBe(0);
+		// No class file is made: the helper's folder still holds its sources and nothing else.
+		const folder = join(tempRoot, readdirSync(tempRoot)[0] ?? '');
+		expect(readdirSync(folder, { recursive: true }).sort()).toEqual(
+			Object.keys(javaHelperSources).sort(),
+		);
+		await client.shutdown();
 	}, 90_000);
 
 	it('ends when the transport closes, and the folder goes', async () => {

@@ -12,6 +12,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The editor helper. It speaks LSP over stdin and stdout and never runs the user's code.
@@ -24,19 +28,74 @@ public class TinkerJava {
 	static OutputStream out;
 	static boolean shutdownRequested;
 	static final Documents documents = new Documents();
+	static final Pending pending = new Pending();
 
-	public static void main(String[] args) throws IOException {
+	public static void main(String[] args) throws IOException, InterruptedException {
 		out = new BufferedOutputStream(new FileOutputStream(FileDescriptor.out));
 		System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
 		in = System.in;
-		String body;
-		while ((body = readMessage()) != null) {
-			try {
-				if (handle(body)) return;
-			} catch (RuntimeException broken) {
-				// A message that cannot be read gets no answer. The helper keeps serving.
+		// An empty one says that input has closed.
+		var inbox = new LinkedBlockingQueue<Optional<String>>();
+		// Reading has a thread of its own, so a check can wait for typing to pause. Everything else,
+		// and all of the compiler's work, stays on this one.
+		Thread.ofPlatform().daemon().start(() -> receive(inbox));
+		serve(inbox);
+	}
+
+	static void receive(BlockingQueue<Optional<String>> inbox) {
+		try {
+			String body;
+			while ((body = readMessage()) != null) inbox.add(Optional.of(body));
+		} catch (IOException failure) {
+			System.err.println("Input failed: " + failure);
+		} finally {
+			inbox.add(Optional.empty());
+		}
+	}
+
+	/** Answers each message as it comes, and checks a text once no message has waited for it long. */
+	static void serve(BlockingQueue<Optional<String>> inbox) throws IOException, InterruptedException {
+		for (;;) {
+			var next = pending.isEmpty()
+					? inbox.take()
+					: inbox.poll(pending.untilNext(System.nanoTime()), TimeUnit.NANOSECONDS);
+			if (next == null) {
+				String uri = pending.takeDue(System.nanoTime());
+				if (uri != null) publish(uri);
+			} else if (next.isEmpty()) {
+				return;
+			} else {
+				try {
+					if (handle(next.get())) return;
+				} catch (RuntimeException broken) {
+					// A message that cannot be read gets no answer. The helper keeps serving.
+				}
 			}
 		}
+	}
+
+	/** Tells the client what is wrong with the current block of a text, also when nothing is. */
+	static void publish(String uri) throws IOException {
+		List<Map<String, Object>> diagnostics;
+		try {
+			var joined = documents.join(uri);
+			// Closed while it waited.
+			if (joined == null) return;
+			diagnostics = Diagnostics.find(joined).stream().map(found -> found.toLsp(joined.note())).toList();
+		} catch (RuntimeException | StackOverflowError | AssertionError failure) {
+			// javac and JShell can fail on half typed code. The next change is checked again.
+			System.err.println("The check failed: " + failure);
+			return;
+		}
+		var params = new LinkedHashMap<String, Object>();
+		params.put("uri", uri);
+		if (documents.version(uri) != null) params.put("version", documents.version(uri));
+		params.put("diagnostics", diagnostics);
+		var message = new LinkedHashMap<String, Object>();
+		message.put("jsonrpc", "2.0");
+		message.put("method", "textDocument/publishDiagnostics");
+		message.put("params", params);
+		write(Json.write(message));
 	}
 
 	/** Returns true when the helper must stop. */
@@ -49,7 +108,8 @@ public class TinkerJava {
 			return true;
 		}
 		if (!isRequest) {
-			documents.notice(method, message.get("params"));
+			String changed = documents.notice(method, message.get("params"));
+			if (changed != null) pending.changed(changed, System.nanoTime());
 			return false;
 		}
 		Object id = message.get("id");
@@ -64,7 +124,10 @@ public class TinkerJava {
 		return false;
 	}
 
-	/** Only what has a handler is advertised. Beyond the lifecycle that is full text sync. */
+	/**
+	 * Only what has a handler is advertised. Beyond the lifecycle that is full text sync. Errors are
+	 * published after each change, for which LSP has no capability.
+	 */
 	static Map<String, Object> capabilities() {
 		var capabilities = new LinkedHashMap<String, Object>();
 		capabilities.put("textDocumentSync", 1);

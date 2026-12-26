@@ -11,10 +11,14 @@ import java.util.Map;
 final class Documents {
 	private final Map<String, String> texts = new HashMap<>();
 	private final Map<String, List<Integer>> startLines = new HashMap<>();
+	private final Map<String, BigDecimal> versions = new HashMap<>();
 
-	/** Takes a notification. One it does not know, or cannot read, changes nothing. */
-	void notice(Object method, Object params) {
-		if (!(params instanceof Map<?, ?> values)) return;
+	/**
+	 * Takes a notification. One it does not know, or cannot read, changes nothing. Returns the
+	 * document that has a new text, or null.
+	 */
+	String notice(Object method, Object params) {
+		if (!(params instanceof Map<?, ?> values)) return null;
 		if ("tinker/blocks".equals(method)) {
 			if (values.get("uri") instanceof String uri && values.get("startLines") instanceof List<?> lines) {
 				startLines.put(uri, lines.stream()
@@ -22,23 +26,37 @@ final class Documents {
 						.map(line -> ((BigDecimal) line).intValue())
 						.toList());
 			}
-			return;
+			return null;
 		}
 		if (!(values.get("textDocument") instanceof Map<?, ?> document)
-				|| !(document.get("uri") instanceof String uri)) return;
+				|| !(document.get("uri") instanceof String uri)) return null;
 		if ("textDocument/didOpen".equals(method)) {
-			if (document.get("text") instanceof String text) texts.put(uri, text);
+			if (document.get("text") instanceof String text) return take(uri, text, document);
 		} else if ("textDocument/didChange".equals(method)) {
 			// Each change holds the whole text, as the helper asks for in its capabilities.
 			if (values.get("contentChanges") instanceof List<?> changes && !changes.isEmpty()
 					&& changes.get(changes.size() - 1) instanceof Map<?, ?> change
 					&& change.get("text") instanceof String text) {
-				texts.put(uri, text);
+				return take(uri, text, document);
 			}
 		} else if ("textDocument/didClose".equals(method)) {
 			texts.remove(uri);
 			startLines.remove(uri);
+			versions.remove(uri);
 		}
+		return null;
+	}
+
+	private String take(String uri, String text, Map<?, ?> document) {
+		texts.put(uri, text);
+		if (document.get("version") instanceof BigDecimal version) versions.put(uri, version);
+		else versions.remove(uri);
+		return uri;
+	}
+
+	/** The version of an open document's text, or null when the client gave none. */
+	BigDecimal version(String uri) {
+		return versions.get(uri);
 	}
 
 	/** The open document as one Java file, or null when it is not open. */

@@ -7,9 +7,11 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreeScanner;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import javax.tools.Diagnostic;
@@ -21,8 +23,25 @@ import javax.tools.JavaFileObject;
  */
 final class Diagnostics {
 	/** From `from` up to `to`, both offsets in the note. */
-	record Found(int from, int to, String code, String message) {}
+	record Found(int from, int to, String code, String message) {
+		/** As an LSP diagnostic of a text that holds the note. */
+		Map<String, Object> toLsp(String note) {
+			var diagnostic = new LinkedHashMap<String, Object>();
+			diagnostic.put("range", Map.of("start", position(note, from), "end", position(note, to)));
+			diagnostic.put("severity", ERROR);
+			diagnostic.put("code", code);
+			diagnostic.put("source", "javac");
+			diagnostic.put("message", message);
+			return diagnostic;
+		}
 
+		private static Map<String, Object> position(String note, int offset) {
+			var position = Documents.position(note, offset);
+			return Map.of("line", position.get(0), "character", position.get(1));
+		}
+	}
+
+	private static final int ERROR = 1;
 	private static final String UNREPORTED = "compiler.err.unreported.exception.need.to.catch.or.throw";
 	private static final String CANNOT_INFER = "compiler.err.cant.infer.local.var.type";
 
