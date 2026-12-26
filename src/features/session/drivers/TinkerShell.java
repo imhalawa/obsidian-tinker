@@ -851,6 +851,11 @@ public final class TinkerShell {
                 return 1;
             }
             asked = false;
+            if (head.length == 1 && (head[0] & 0xff) == END) {
+                // The end stays until the block is over, so every read after it sees the end too.
+                buffer[offset] = head[0];
+                return 1;
+            }
             int count = Math.min(length, head.length);
             System.arraycopy(head, 0, buffer, offset, count);
             waiting.removeFirst();

@@ -195,4 +195,16 @@ describe('Java driver: end of input', () => {
 		const messages = await runWithInput(driver, 'new Scanner(System.in).nextLine()', ['back']);
 		expect(plainValuesOf(messages)).toEqual(['"back"']);
 	});
+
+	it('keeps answering with the end until the block is over', async () => {
+		const driver = await startReady();
+		const since = driver.messages.length;
+		driver.send({ type: 'run', id: 'eof', code: 'System.in.read() + " " + System.in.read()' });
+		await driver.waitFor((message) => message.type === 'need-input', since);
+		driver.send({ type: 'end-input' });
+		await driver.waitFor((message) => message.type === 'done', since);
+		const messages = driver.messages.slice(since);
+		expect(plainValuesOf(messages)).toEqual(['"-1 -1"']);
+		expect(needsOf(messages)).toBe(1);
+	});
 });
