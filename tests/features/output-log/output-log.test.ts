@@ -140,4 +140,47 @@ describe('OutputLog', () => {
 			{ stream: 'input', text: 'Ada' },
 		]);
 	});
+	it('cuts a long line on a code point, not inside a surrogate pair', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', '😀😀\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: '😀…' }]);
+	});
+
+	it('cuts the tail text on a code point', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', '😀\n');
+		expect(log.tailText(3)).toBe('');
+		expect(log.tailText(4)).toBe('😀');
+	});
+
+	it('remembers that a pending line was cut, across chunks', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', '😀😀');
+		log.write('stdout', 'x');
+		log.write('stdout', 'y');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: '😀…' }]);
+		log.write('stdout', '\nz\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['😀…', 'z']);
+	});
+
+	it('keeps a pending carriage return apart from the capped text', () => {
+		const log = new OutputLog(10, 5);
+		log.write('stdout', 'abcde\r');
+		log.write('stdout', '\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'abcde' }]);
+	});
+
+	it('clips typed input', () => {
+		const log = new OutputLog(10, 5);
+		log.writeInput('abcdefgh');
+		expect(log.lines()).toEqual([{ stream: 'input', text: 'abcde…' }]);
+	});
+
+	it('counts pending lines when it drops old lines', () => {
+		const log = new OutputLog(2);
+		log.write('stdout', 'a\nb\n');
+		log.write('stdout', 'prompt? ');
+		expect(log.lines().map((line) => line.text)).toEqual(['b', 'prompt? ']);
+		expect(log.droppedLines).toBe(1);
+	});
 });

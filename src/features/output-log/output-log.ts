@@ -1,4 +1,4 @@
-import { normalizeNewlines, withoutTrailingCarriageReturn } from '../../text';
+import { normalizeNewlines } from '../../text';
 
 export type LogStream = 'stdout' | 'stderr' | 'input';
 
@@ -9,11 +9,34 @@ export interface LogLine {
 
 type ProgramStream = Exclude<LogStream, 'input'>;
 
+interface PendingLine {
+	text: string;
+	/** The line already reached the length limit, so the rest of it is ignored. */
+	cut: boolean;
+	/** The chunk ended in `\r`. It is kept out of the text until the next chunk shows what it was. */
+	returnWaiting: boolean;
+}
+
+const ellipsis = '…';
+
+function isLowSurrogate(text: string, index: number): boolean {
+	const code = text.charCodeAt(index);
+	return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** The first `length` characters, shortened by one when that would split a surrogate pair. */
+function firstCharactersOf(text: string, length: number): string {
+	const end = length > 0 && isLowSurrogate(text, length) ? length - 1 : length;
+	return text.slice(0, end);
+}
+
 function lastBytesOf(text: string, maxBytes: number): string {
 	let tail = text.slice(-maxBytes);
 	while (tail !== '' && Buffer.byteLength(tail) > maxBytes) tail = tail.slice(1);
-	return tail;
+	return tail !== '' && isLowSurrogate(tail, 0) ? tail.slice(1) : tail;
 }
+
+const emptyPending = (): PendingLine => ({ text: '', cut: false, returnWaiting: false });
 
 /**
  * Keeps what a program printed as whole lines, newest last, up to a limit.
@@ -24,7 +47,10 @@ export class OutputLog {
 	droppedLines = 0;
 	private readonly completed: LogLine[] = [];
 	private start = 0;
-	private readonly pending: Record<ProgramStream, string> = { stdout: '', stderr: '' };
+	private readonly pending: Record<ProgramStream, PendingLine> = {
+		stdout: emptyPending(),
+		stderr: emptyPending(),
+	};
 	private readonly maxLines: number;
 	private readonly maxLineLength: number;
 
@@ -35,36 +61,49 @@ export class OutputLog {
 	}
 
 	write(stream: ProgramStream, chunk: string): void {
-		const normalized = normalizeNewlines(chunk);
-		let waiting = this.pending[stream];
-		if (waiting.endsWith('\r') && normalized.startsWith('\n')) waiting = waiting.slice(0, -1);
+		const waiting = this.pending[stream];
+		let normalized = normalizeNewlines(chunk);
+		if (normalized === '') return;
+		if (waiting.returnWaiting) {
+			waiting.returnWaiting = false;
+			if (!normalized.startsWith('\n')) this.join(waiting, '\r');
+		}
+		const endsWithReturn = normalized.endsWith('\r');
+		if (endsWithReturn) normalized = normalized.slice(0, -1);
 		const pieces = normalized.split('\n');
 		const last = pieces.pop() ?? '';
 		if (pieces.length === 0) {
-			this.pending[stream] = this.clip(waiting + last);
-			return;
+			this.join(waiting, last);
+		} else {
+			this.join(waiting, pieces[0] ?? '');
+			this.append({ stream, text: waiting.text });
+			for (const piece of pieces.slice(1)) this.append({ stream, text: this.clip(piece) });
+			this.pending[stream] = emptyPending();
+			this.join(this.pending[stream], last);
 		}
-		pieces[0] = waiting + (pieces[0] ?? '');
-		for (const piece of pieces) this.append({ stream, text: this.clip(piece) });
-		this.pending[stream] = this.clip(last);
+		this.pending[stream].returnWaiting = endsWithReturn;
+		this.evict();
 	}
 
 	writeInput(text: string): void {
 		this.flushPending();
-		this.append({ stream: 'input', text });
+		this.append({ stream: 'input', text: this.clip(text) });
+		this.evict();
 	}
 
 	lines(): LogLine[] {
 		const partial: LogLine[] = [];
 		for (const stream of ['stdout', 'stderr'] as const) {
-			const text = withoutTrailingCarriageReturn(this.pending[stream]);
+			const text = this.pending[stream].text;
 			if (text !== '') partial.push({ stream, text });
 		}
 		return [...this.completed.slice(this.start), ...partial];
 	}
 
 	endsWithPartialLine(): boolean {
-		return this.pending.stdout !== '' || this.pending.stderr !== '';
+		return [this.pending.stdout, this.pending.stderr].some(
+			(line) => line.text !== '' || line.returnWaiting,
+		);
 	}
 
 	/** The last whole lines that fit in `maxBytes`, joined by newlines. */
@@ -86,26 +125,51 @@ export class OutputLog {
 	}
 
 	private clip(text: string): string {
-		return text.length > this.maxLineLength ? `${text.slice(0, this.maxLineLength)}…` : text;
+		return text.length > this.maxLineLength
+			? `${firstCharactersOf(text, this.maxLineLength)}${ellipsis}`
+			: text;
+	}
+
+	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
+	private join(line: PendingLine, text: string): void {
+		if (line.cut || text === '') return;
+		const room = this.maxLineLength - line.text.length;
+		if (text.length <= room) {
+			line.text += text;
+			return;
+		}
+		line.text += `${firstCharactersOf(text, room)}${ellipsis}`;
+		line.cut = true;
 	}
 
 	private flushPending(): void {
 		for (const stream of ['stdout', 'stderr'] as const) {
-			if (this.pending[stream] === '') continue;
-			this.append({ stream, text: withoutTrailingCarriageReturn(this.pending[stream]) });
-			this.pending[stream] = '';
+			const text = this.pending[stream].text;
+			this.pending[stream] = emptyPending();
+			if (text !== '') this.append({ stream, text });
+		}
+	}
+
+	private pendingCount(): number {
+		return [this.pending.stdout, this.pending.stderr].filter((line) => line.text !== '').length;
+	}
+
+	/** Pending lines are shown too, so they count against the limit like finished ones. */
+	private evict(): void {
+		while (
+			this.completed.length - this.start > 0 &&
+			this.completed.length - this.start + this.pendingCount() > this.maxLines
+		) {
+			this.start++;
+			this.droppedLines++;
+		}
+		if (this.start > this.maxLines) {
+			this.completed.splice(0, this.start);
+			this.start = 0;
 		}
 	}
 
 	private append(line: LogLine): void {
 		this.completed.push(line);
-		if (this.completed.length - this.start > this.maxLines) {
-			this.start++;
-			this.droppedLines++;
-			if (this.start > this.maxLines) {
-				this.completed.splice(0, this.start);
-				this.start = 0;
-			}
-		}
 	}
 }
