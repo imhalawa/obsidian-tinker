@@ -9,7 +9,10 @@ import { parseSettings } from '../../../src/features/settings';
 
 const note = '# T\n\n```python\nprint(1)\n```\n';
 
-function setup(readNote: () => Promise<string> = () => Promise.resolve(note)) {
+function setup(
+	readNote: () => Promise<string> = () => Promise.resolve(note),
+	extra: Partial<BarDependencies> = {},
+) {
 	const settings = parseSettings(null, 'linux');
 	const requested: string[] = [];
 	const registry = new SessionRegistry({
@@ -36,9 +39,11 @@ function setup(readNote: () => Promise<string> = () => Promise.resolve(note)) {
 		setTooltip: () => undefined,
 		onSettingsChange: () => () => undefined,
 		holdKeys: () => () => undefined,
+		loadHighlighter: () => Promise.resolve(null),
 		requestRun: (_path, _index, _language, code) => {
 			requested.push(code);
 		},
+		...extra,
 	};
 	const children: MarkdownRenderChild[] = [];
 	let current: ReturnType<MarkdownPostProcessorContext['getSectionInfo']> = {
@@ -130,5 +135,100 @@ describe('createReadingViewProcessor', () => {
 		const element = document.createElement('div');
 		await process(element, context);
 		expect(element.querySelectorAll('.tinker-bar')).toHaveLength(0);
+	});
+
+	describe('the cell Tinker draws in place of the code box', () => {
+		const withBoxes = (...codes: string[]) => {
+			const element = document.createElement('div');
+			for (const code of codes) {
+				const box = element.appendChild(document.createElement('pre'));
+				box.appendChild(document.createElement('code')).textContent = code;
+			}
+			return element;
+		};
+
+		it("puts the code, then the bar, in one cell and takes Obsidian's code box away", async () => {
+			const { process, context } = setup();
+			const element = withBoxes('print(1)');
+			await process(element, context);
+			expect(element.querySelector('pre')).toBeNull();
+			const cell = element.querySelector('.tinker-cell');
+			expect(
+				[...(cell?.children ?? [])].map((child) => child.className.split(' ')[0]),
+			).toEqual(['tinker-code', 'tinker-bar']);
+		});
+
+		it('numbers a language without a grammar and shows its code plain', async () => {
+			const { process, context } = setup();
+			const element = withBoxes('print(1)');
+			await process(element, context);
+			expect(element.querySelector('.tinker-numbered')).not.toBeNull();
+			expect(element.querySelector('.tinker-row')?.textContent).toBe('print(1)');
+		});
+
+		it('shows plain code when the highlighter cannot be loaded', async () => {
+			const { process, context } = setup(undefined, {
+				loadHighlighter: () => Promise.reject(new Error('no prism')),
+			});
+			const element = withBoxes('print(1)');
+			await process(element, context);
+			expect(element.querySelector('.tinker-row')?.textContent).toBe('print(1)');
+		});
+
+		it('leaves a code box alone when no block of the section can run', async () => {
+			const text = '# T\n\n```text\nhello\n```\n';
+			const { process, context } = setup(() => Promise.resolve(text));
+			const element = withBoxes('hello');
+			await process(element, {
+				...context,
+				getSectionInfo: () => ({ text, lineStart: 2, lineEnd: 4 }),
+			});
+			expect(element.querySelector('pre')).not.toBeNull();
+			expect(element.querySelector('.tinker-cell')).toBeNull();
+		});
+
+		it('keeps the code box and adds the bar after it when the boxes do not match the blocks', async () => {
+			const { process, context } = setup();
+			const element = withBoxes('a', 'b');
+			await process(element, context);
+			expect(element.querySelectorAll('pre')).toHaveLength(2);
+			expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
+			expect(element.querySelector('.tinker-cell')).toBeNull();
+		});
+
+		it('keeps the code visible when the cell fails to draw', async () => {
+			const { process, context } = setup(undefined, {
+				onSettingsChange: () => {
+					throw new Error('settings broke');
+				},
+			});
+			const element = withBoxes('print(1)');
+			await process(element, context);
+			expect(element.querySelector('pre code')?.textContent).toBe('print(1)');
+			expect(element.querySelector('.tinker-cell')).toBeNull();
+			expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
+		});
+
+		it('follows the wrap setting and stops listening when the section is unloaded', async () => {
+			let notify: () => void = () => undefined;
+			let listening = 0;
+			let wrap = true;
+			const settings = parseSettings(null, 'linux');
+			const { process, context, children } = setup(undefined, {
+				getSettings: () => ({ ...settings, wrapLines: wrap }),
+				onSettingsChange: (listener) => {
+					notify = listener;
+					listening++;
+					return () => void listening--;
+				},
+			});
+			const element = withBoxes('print(1)');
+			await process(element, context);
+			wrap = false;
+			notify();
+			expect(element.querySelector('.tinker-nowrap')).not.toBeNull();
+			children[0]?.onunload();
+			expect(listening).toBe(0);
+		});
 	});
 });

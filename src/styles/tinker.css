@@ -468,3 +468,189 @@
 .tinker-bg-inverse {
 	background-color: var(--text-normal);
 }
+
+/* Reading view: the code, the bar and the output in one box that Tinker draws itself. */
+.tinker-cell {
+	--tinker-gutter: var(--size-4-10);
+	--tinker-pad: var(--size-4-3);
+	margin: 0 0 var(--size-4-3);
+	background: var(--code-background);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+}
+
+.tinker-cell > .tinker-bar {
+	margin: 0;
+	background: transparent;
+	border: 0;
+	border-top: var(--border-width) solid var(--background-modifier-border);
+	border-radius: 0 0 var(--radius-s) var(--radius-s);
+}
+
+.tinker-code {
+	position: relative;
+	counter-reset: tinker-line;
+}
+
+.tinker-code-body {
+	overflow-x: auto;
+	padding: var(--size-4-3) 0;
+	color: var(--code-normal);
+	font-family: var(--font-monospace);
+	font-size: var(--code-size);
+	line-height: var(--line-height-normal);
+}
+
+.tinker-row {
+	display: flex;
+	min-width: 100%;
+	width: max-content;
+}
+
+.tinker-text {
+	flex: 1;
+	min-width: 0;
+	padding: 0 var(--tinker-pad) 0 var(--tinker-pad);
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.tinker-numbered .tinker-row::before {
+	content: counter(tinker-line);
+	counter-increment: tinker-line;
+	flex: none;
+	box-sizing: border-box;
+	width: var(--tinker-gutter);
+	padding-right: var(--size-4-2);
+	color: var(--text-faint);
+	text-align: right;
+	border-right: var(--border-width) solid var(--background-modifier-border);
+	user-select: none;
+}
+
+.tinker-code:not(.tinker-nowrap) .tinker-row {
+	width: auto;
+}
+
+.tinker-nowrap .tinker-text {
+	white-space: pre;
+}
+
+.tinker-copy {
+	position: absolute;
+	top: var(--size-4-1);
+	right: var(--size-4-1);
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-s);
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+	opacity: 0;
+}
+
+.tinker-code:hover .tinker-copy,
+.tinker-code:focus-within .tinker-copy {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.tinker-copy {
+		opacity: 1;
+	}
+}
+
+.tinker-copy:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.tinker-copy:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: -2px;
+}
+
+/* The colours of Obsidian's own code blocks, from the same variables, for the tokens Tinker draws. */
+.tinker-tok-comment,
+.tinker-tok-prolog,
+.tinker-tok-doctype,
+.tinker-tok-cdata {
+	color: var(--code-comment);
+}
+
+.tinker-tok-punctuation {
+	color: var(--code-punctuation);
+}
+
+.tinker-tok-property {
+	color: var(--code-property);
+}
+
+.tinker-tok-tag,
+.tinker-tok-selector,
+.tinker-tok-deleted {
+	color: var(--code-tag);
+}
+
+.tinker-tok-boolean,
+.tinker-tok-number,
+.tinker-tok-constant,
+.tinker-tok-symbol {
+	color: var(--code-value);
+}
+
+.tinker-tok-attr-name,
+.tinker-tok-string,
+.tinker-tok-char,
+.tinker-tok-builtin,
+.tinker-tok-inserted {
+	color: var(--code-string);
+}
+
+.tinker-tok-operator,
+.tinker-tok-entity,
+.tinker-tok-url {
+	color: var(--code-operator);
+}
+
+.tinker-tok-atrule,
+.tinker-tok-attr-value,
+.tinker-tok-keyword {
+	color: var(--code-keyword);
+}
+
+.tinker-tok-function,
+.tinker-tok-class-name {
+	color: var(--code-function);
+}
+
+.tinker-tok-regex,
+.tinker-tok-important,
+.tinker-tok-variable {
+	color: var(--code-important);
+}
+
+/* Export to PDF and printing: the whole code shows, wrapped, without the copy button. */
+@media print {
+	.tinker-copy {
+		display: none;
+	}
+
+	.tinker-code-body {
+		overflow: visible;
+	}
+
+	.tinker-row {
+		width: auto;
+	}
+
+	.tinker-text,
+	.tinker-nowrap .tinker-text {
+		white-space: pre-wrap;
+	}
+}

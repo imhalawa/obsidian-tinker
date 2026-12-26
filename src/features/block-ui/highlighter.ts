@@ -1,0 +1,47 @@
+/** Code cut into coloured pieces, in a shape that does not depend on Obsidian or Prism. */
+export type HighlightToken = string | { types: string[]; content: HighlightToken[] };
+
+export interface Highlighter {
+	/** The tokens of the code. Nothing when the language has no grammar. */
+	tokenize(code: string, language: string): HighlightToken[] | null;
+}
+
+export interface Piece {
+	text: string;
+	classes: string[];
+}
+
+function tokensOf(code: string, language: string, highlighter: Highlighter | null) {
+	try {
+		return highlighter?.tokenize(code, language) ?? [code];
+	} catch {
+		// A broken grammar must never take the code away.
+		return [code];
+	}
+}
+
+/** The code cut into lines of pieces. A token that runs over several lines is cut with it. */
+export function highlightLines(
+	code: string,
+	language: string,
+	highlighter: Highlighter | null,
+): Piece[][] {
+	const lines: Piece[][] = [[]];
+	const walk = (tokens: HighlightToken[], classes: string[]): void => {
+		for (const token of tokens) {
+			if (typeof token !== 'string') {
+				walk(token.content, [
+					...classes,
+					...token.types.map((name) => `tinker-tok-${name}`),
+				]);
+				continue;
+			}
+			token.split('\n').forEach((text, position) => {
+				if (position > 0) lines.push([]);
+				if (text) lines[lines.length - 1]?.push({ text, classes });
+			});
+		}
+	};
+	walk(tokensOf(code, language, highlighter), []);
+	return lines;
+}

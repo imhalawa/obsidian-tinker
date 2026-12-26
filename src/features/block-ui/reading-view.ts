@@ -1,7 +1,8 @@
 import { MarkdownRenderChild, type MarkdownPostProcessorContext } from 'obsidian';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
-import { blocksInSection, codeInSection, linesBefore } from './section-blocks';
+import { createReadingCode } from './reading-cell';
+import { blocksInSection, codeInSection, linesBefore, type SectionBlock } from './section-blocks';
 
 /**
  * Adds the run bar to code blocks in reading view.
@@ -27,7 +28,44 @@ export function createReadingViewProcessor(
 		if (note === null || unloaded) return;
 		const before = linesBefore(note, section.lineStart);
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
-		for (const block of blocks) {
+		// Plain code is better than no cell, so a highlighter that fails to load is not an error.
+		const highlighter =
+			blocks.length > 0 ? await dependencies.loadHighlighter().catch(() => null) : null;
+		if (unloaded) return;
+		// Obsidian's code box is replaced only when each runnable block of the section has one.
+		const boxes = [...element.querySelectorAll('pre')];
+		const boxFor = (position: number) =>
+			boxes.length === blocks.length ? boxes[position] : undefined;
+		// Builds the cell first. Obsidian's box is swapped out as the last step, so when anything
+		// fails the original stays and the note never loses its code.
+		const drawCell = (box: Element, block: SectionBlock, barElement: HTMLElement): boolean => {
+			let stopListening: () => void = () => undefined;
+			try {
+				const settings = dependencies.getSettings();
+				const code = createReadingCode(element.ownerDocument, {
+					code: block.code,
+					language: block.language,
+					label: `block ${block.index + 1}, ${block.language}`,
+					highlighter,
+					numbers: settings.showLineNumbers,
+					wrap: settings.wrapLines,
+					setTooltip: (target, text) => dependencies.setTooltip(target, text),
+				});
+				const cell = element.ownerDocument.createElement('div');
+				cell.className = 'tinker-cell';
+				cell.append(code.element, barElement);
+				stopListening = dependencies.onSettingsChange(() =>
+					code.setWrap(dependencies.getSettings().wrapLines),
+				);
+				box.replaceWith(cell);
+				bars.push({ dispose: stopListening });
+				return true;
+			} catch {
+				stopListening();
+				return false;
+			}
+		};
+		for (const [position, block] of blocks.entries()) {
 			const bar = createBarForBlock(
 				dependencies,
 				{
@@ -47,7 +85,10 @@ export function createReadingViewProcessor(
 				element.ownerDocument,
 			);
 			bars.push(bar);
-			element.append(bar.element);
+			const box = boxFor(position);
+			if (!box || !drawCell(box, block, bar.element)) {
+				element.append(bar.element);
+			}
 		}
 	};
 }
