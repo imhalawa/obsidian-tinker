@@ -37,7 +37,14 @@ async function javaTests(suite: string) {
 }
 
 const suites = await Promise.all(
-	['SplitterTests', 'JoinerTests', 'VarTests', 'DocumentsTests'].map(async (suite) => ({
+	[
+		'SplitterTests',
+		'JoinerTests',
+		'VarTests',
+		'DocumentsTests',
+		'DiagnosticsTests',
+		'PendingTests',
+	].map(async (suite) => ({
 		suite,
 		results: await javaTests(suite),
 	})),

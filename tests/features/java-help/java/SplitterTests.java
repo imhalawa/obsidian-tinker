@@ -61,6 +61,9 @@ public class SplitterTests {
 		splits("marks two lines JShell cannot cut as one broken statement",
 				"int n = 5\nString s = \"a\";",
 				"STATEMENT 0 [int n = 5|String s = \"a\";] broken");
+		splits("does not take a call without its semicolon for a method",
+				"IO.println(1)\nIO.println(2)",
+				"STATEMENT 0 [IO.println(1)|IO.println(2)] broken");
 		splits("keeps an unfinished method as a broken declaration",
 				"int a;\nvoid f() {\n  int z = 1;",
 				"DECLARATION 0 [int a;]",

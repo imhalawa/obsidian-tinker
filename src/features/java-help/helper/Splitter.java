@@ -83,9 +83,12 @@ final class Splitter {
 	record Piece(Kind kind, String text, int start, boolean broken, boolean missingSemicolon,
 			boolean bare, List<Declared> declared) {}
 
-	/** What javac read: the tree, where things are in it, and what is wrong. */
+	/**
+	 * What javac read: the tree, where things are in it, and what is wrong. The first `syntaxProblems`
+	 * of the problems came from reading the text, and the rest from any analysis after it.
+	 */
 	record Reading(JavacTask task, CompilationUnitTree unit, Trees trees,
-			List<Diagnostic<? extends JavaFileObject>> problems) {}
+			List<Diagnostic<? extends JavaFileObject>> problems, int syntaxProblems) {}
 
 	private static final String SEMICOLON = "\n;";
 	private static final String MEMBERS = "class $P {\n";
@@ -125,7 +128,8 @@ final class Splitter {
 			var options = List.of("-proc:none", "-XDshould-stop.ifError=FLOW");
 			var task = (JavacTask) compiler.getTask(null, files, problems, options, null, List.of(new Source(source)));
 			var unit = task.parse().iterator().next();
-			return new Reading(task, unit, Trees.instance(task), problems.getDiagnostics());
+			return new Reading(task, unit, Trees.instance(task), problems.getDiagnostics(),
+					problems.getDiagnostics().size());
 		} catch (IOException failure) {
 			throw new UncheckedIOException(failure);
 		}
@@ -307,7 +311,9 @@ final class Splitter {
 		}
 		var members = readMembers(text);
 		var first = members.trees().isEmpty() ? null : members.trees().get(0);
-		boolean declaration = first instanceof ClassTree || first instanceof MethodTree method && method.getReturnType() != null;
+		// A method needs a name. javac reads a call that misses its `;` as a method without one.
+		boolean declaration = first instanceof ClassTree || first instanceof MethodTree method
+				&& method.getReturnType() != null && !method.getName().contentEquals("<error>");
 		return declaration
 				? piece(Kind.DECLARATION, text, start, true, false, members)
 				: new Piece(Kind.STATEMENT, text, start, true, false, false, List.of());

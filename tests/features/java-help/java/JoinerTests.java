@@ -137,6 +137,9 @@ public class JoinerTests {
 						+ " / reason: actual and formal argument lists differ in length",
 				"void f() {}\nf(1);");
 
+		reports("hides its class name where two methods match",
+				"2:0 reference to f is ambiguous / both method f(java.lang.Integer) and method f(java.lang.String) match",
+				"void f(Integer a) {}\nvoid f(String a) {}\nf(null);");
 		reports("hides its method name", "0:13 variable i is already defined", "{ int i; int i; }");
 
 		reports("sees nothing of the helper's own files",
