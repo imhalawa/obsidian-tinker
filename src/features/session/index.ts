@@ -36,3 +36,8 @@ export type {
 	QueueState,
 	SessionQueue,
 } from './session-queue';
+export { checkPython, describePythonStatus } from './check-python';
+export type { PythonCheckOptions, PythonCheckResult } from './check-python';
+export { minimumJavaMajor, minimumPython } from './minimum-versions';
+export { parsePythonVersion } from './parse-python-version';
+export type { PythonVersion } from './parse-python-version';
