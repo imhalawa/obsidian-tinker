@@ -1086,6 +1086,9 @@ public final class TinkerShell {
                     }
                 } else if (c == '}') {
                     depth--;
+                    if (depth == 1) {
+                        memberStart = i + 1;
+                    }
                 } else if (c == ';' && depth == 1) {
                     memberStart = i + 1;
                 } else if (c == '(' && depth == 1) {

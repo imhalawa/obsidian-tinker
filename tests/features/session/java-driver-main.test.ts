@@ -135,6 +135,16 @@ describe('Java driver: a program with main', () => {
 		expect([outOf(instance), outOf(other), outOf(nested)]).toEqual(['', '', '']);
 	});
 
+	it('does not take a static helper before main as the static of main', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'class A { static void helper() {} public void main(String[] args) { System.out.println("no"); } }',
+		);
+		expect(outOf(messages)).toBe('');
+		expect(errorsOf(messages)).toEqual([]);
+		expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true })]);
+	});
+
 	it('does not take main from a comment or a string', async () => {
 		const driver = await startReady();
 		const messages = await driver.run(
