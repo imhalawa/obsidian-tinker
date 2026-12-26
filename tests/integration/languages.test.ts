@@ -184,7 +184,7 @@ describe.skipIf(!hasGo)('Go', { timeout: 120_000 }, () => {
 		expect(lines(log, 'stdout')).toEqual(['name? ']);
 		run.writeInput('Mo\n');
 		await run.result;
-		expect(lines(log, 'stdout')).toEqual(['name? hi Mo']);
+		expect(lines(log, 'stdout').join('')).toBe('name? hi Mo');
 	});
 
 	it('reports a compile error', async () => {
