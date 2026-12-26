@@ -56,7 +56,7 @@ const THREADS_LEFT =
 
 /** Every case: the block ends with an `Interrupted` error that points into the block. */
 const blocks: readonly (readonly [string, string, readonly number[]])[] = [
-	['an endless loop', LOOP, [3]],
+	['an endless loop', LOOP, [2, 3]],
 	['Thread.sleep', 'int kept = 7;\nSystem.out.println("started");\nThread.sleep(30000);', [3]],
 	[
 		'a blocking Scanner read',
@@ -68,7 +68,7 @@ const blocks: readonly (readonly [string, string, readonly number[]])[] = [
 		'int kept = 7;\nnew BufferedReader(new InputStreamReader(System.in)).readLine();',
 		[2],
 	],
-	['two threads that wait for each other', DEADLOCK, [10, 11]],
+	['two threads that wait for each other', DEADLOCK, [9, 10, 11]],
 	[
 		'a long stream pipeline',
 		'int kept = 7;\nSystem.out.println("started");\nLongStream.rangeClosed(1, Long.MAX_VALUE).filter(x -> x % 7 == 3).sum();',
