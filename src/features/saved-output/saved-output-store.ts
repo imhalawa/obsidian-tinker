@@ -184,6 +184,11 @@ export class SavedOutputStore {
 		this.enforceTotalLimit();
 	}
 
+	/** Paths of the notes that have saved output, for the note or folder given. */
+	notePathsInside(path: string): string[] {
+		return [...this.notes.keys()].filter((known) => isInside(known, path));
+	}
+
 	/** Removes the output of a note, or of every note inside a deleted folder. */
 	removeNote(path: string): void {
 		for (const known of [...this.notes.keys()])

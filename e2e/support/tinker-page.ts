@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { parseKey } from './keys';
 import { ObsidianApp, waitFor } from './obsidian-app';
 
 // Only the bars of the note in the most recent tab, so notes in other tabs do not count, and only
@@ -26,6 +27,16 @@ export class TinkerPage {
 		await this.app.evaluate(`(async () => {
 			const plugin = app.plugins.plugins.tinker;
 			plugin.settings.languages.push(${JSON.stringify(entry)});
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/** Accepts the first-run notice, so a block can run. */
+	async acceptNotice(): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.noticeAccepted = true;
 			await plugin.saveSettings();
 			return true;
 		})()`);
@@ -175,6 +186,133 @@ export class TinkerPage {
 			field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 			return true;
 		})()`);
+	}
+
+	/** Puts the keyboard focus in the output box of the nth bar, and fails when it did not stay there. */
+	async focusOutput(bar = 0): Promise<void> {
+		const focused = await this.app.evaluate<boolean>(`(() => {
+			const output = ${BARS}[${bar}].querySelector(".tinker-output");
+			output.focus();
+			return activeDocument.activeElement === output;
+		})()`);
+		if (!focused) throw new Error('The output box did not take the keyboard focus.');
+	}
+
+	/** Puts the cursor in the editor, at the start of this line (counted from 0), with the focus there. */
+	async focusEditor(line: number): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const editor = app.workspace.getMostRecentLeaf().view.editor;
+			editor.focus();
+			editor.setCursor({ line: ${line}, ch: 0 });
+			return true;
+		})()`);
+	}
+
+	/** True when the keyboard focus is inside a terminal box. */
+	focusInTerminal(): Promise<boolean> {
+		return this.app.evaluate(
+			'!!activeDocument.activeElement && !!activeDocument.activeElement.closest(".tinker-terminal")',
+		);
+	}
+
+	/** The text of the note in the editing view, as the editor holds it. */
+	noteText(): Promise<string> {
+		return this.app.evaluate('app.workspace.getMostRecentLeaf().view.editor.getValue()');
+	}
+
+	/** Presses real keys one after the other, such as `a`, `Enter` or `Ctrl+Shift+K`. */
+	async pressKeys(...specs: string[]): Promise<void> {
+		for (const spec of specs) {
+			const press = parseKey(spec);
+			await this.app.key(press.key, press.code, press.keyCode, press.text, press.modifiers);
+		}
+	}
+
+	/** Sends a paste event with this text to the focused output box, as a real paste would. */
+	async paste(text: string): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const target = activeDocument.activeElement;
+			// A synthetic paste does not type into a text field, so only the output box can take it.
+			if (!target || !target.classList.contains("tinker-output")) throw new Error("Focus the output box before pasting.");
+			const data = new DataTransfer();
+			data.setData("text/plain", ${JSON.stringify(text)});
+			target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+			return true;
+		})()`);
+	}
+
+	/** Turns line wrapping on or off in the plugin's settings, as the settings tab does. */
+	async setWrapLines(wrap: boolean): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.wrapLines = ${wrap};
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/** Opens Obsidian's settings on the Tinker tab. The settings may open in their own window. */
+	async openSettingsTab(): Promise<void> {
+		await this.app.evaluate(`(() => {
+			app.setting.open();
+			app.setting.openTabById('tinker');
+			return true;
+		})()`);
+	}
+
+	async closeSettings(): Promise<void> {
+		await this.app.evaluate('(app.setting.close(), true)');
+	}
+
+	/** The names of the rows in the open Tinker settings tab, read in the window that holds it. */
+	settingsRowNames(): Promise<string[]> {
+		return this.app.evaluate(
+			`[...app.setting.activeTab.containerEl.querySelectorAll('.setting-item-name')].map((name) => name.textContent)`,
+		);
+	}
+
+	/** Whether long lines wrap, as saved in the plugin's settings. */
+	wrapLines(): Promise<boolean> {
+		return this.app.evaluate('app.plugins.plugins.tinker.settings.wrapLines');
+	}
+
+	/** Clicks the switch of the settings row with this name, as a person would. */
+	async clickSettingsToggle(name: string): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const rows = [...app.setting.activeTab.containerEl.querySelectorAll('.setting-item')];
+			const row = rows.find((item) => item.querySelector('.setting-item-name')?.textContent === ${JSON.stringify(name)});
+			const toggle = row?.querySelector('.checkbox-container');
+			if (!toggle) throw new Error('No switch for ' + ${JSON.stringify(name)});
+			toggle.click();
+			return true;
+		})()`);
+	}
+
+	/** Runs a script in the nth output box and returns what it gives back. */
+	outputProperty<T>(expression: string, bar = 0): Promise<T> {
+		return this.app.evaluate<T>(
+			`(() => { const output = ${BARS}[${bar}].querySelector(".tinker-output"); return ${expression}; })()`,
+		);
+	}
+
+	/** Turns line numbers on or off in the plugin's settings, as the settings tab does. */
+	async setLineNumbers(show: boolean): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.showLineNumbers = ${show};
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/**
+	 * Runs a script on the note on screen and returns what it gives back. `area` is the editor
+	 * in editing view and the rendered note in reading view.
+	 */
+	inView<T>(expression: string): Promise<T> {
+		return this.app.evaluate<T>(
+			`(() => { const view = app.workspace.getMostRecentLeaf().view; const area = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor"); return ${expression}; })()`,
+		);
 	}
 
 	/** Saves a screenshot under docs/screenshots in the current theme. */

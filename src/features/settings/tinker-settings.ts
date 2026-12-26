@@ -7,6 +7,8 @@ export interface TinkerSettings {
 	maxOutputLines: number;
 	terminalLines: number;
 	waitingMilliseconds: number;
+	showLineNumbers: boolean;
+	wrapLines: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -70,5 +72,7 @@ export function parseSettings(data: unknown, platform: NodeJS.Platform): TinkerS
 		maxOutputLines: wholeNumber(saved['maxOutputLines'], 1, 5000),
 		terminalLines: wholeNumber(saved['terminalLines'], 1, 16),
 		waitingMilliseconds: wholeNumber(saved['waitingMilliseconds'], 50, 400),
+		showLineNumbers: saved['showLineNumbers'] !== false,
+		wrapLines: saved['wrapLines'] !== false,
 	};
 }

@@ -5,6 +5,7 @@ import { findFences } from '../blocks';
 import { barPositions } from './bar-positions';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
+import { createLineNumberExtension, createLineNumberRefresh } from './line-number-extension';
 import type { RunBar } from './run-bar-view';
 
 /** Bars by their element. CodeMirror may keep the element but swap in an equal widget. */
@@ -35,8 +36,13 @@ class RunBarWidget extends WidgetType {
 			{ path: this.path, index: this.index, language: this.language, getCode },
 			view.dom.ownerDocument,
 		);
-		barsByElement.set(bar.element, bar);
-		return bar.element;
+		// The gap above the bar is padding on this wrapper. CodeMirror measures block widgets and
+		// mishandles margins on them.
+		const slot = view.dom.ownerDocument.createElement('div');
+		slot.className = 'tinker-bar-slot';
+		slot.append(bar.element);
+		barsByElement.set(slot, bar);
+		return slot;
 	}
 
 	override destroy(dom: HTMLElement): void {
@@ -78,6 +84,17 @@ function buildField(state: EditorState, dependencies: BarDependencies): BarField
 
 /** One run bar under each runnable block while editing, in source mode and live preview. */
 export function createEditorExtension(dependencies: BarDependencies): Extension {
+	return [
+		createBarExtension(dependencies),
+		createLineNumberExtension(
+			() => dependencies.getSettings(),
+			(state) => pathOf(state) !== undefined,
+		),
+		createLineNumberRefresh((listener) => dependencies.onSettingsChange(listener)),
+	];
+}
+
+function createBarExtension(dependencies: BarDependencies): Extension {
 	return StateField.define<BarField>({
 		create: (state) => buildField(state, dependencies),
 		update: (value, transaction) =>

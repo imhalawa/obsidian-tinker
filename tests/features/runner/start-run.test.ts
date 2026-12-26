@@ -161,12 +161,27 @@ describe('startRun', () => {
 	});
 
 	it('keeps the real exit code when Stop comes just after the program exited', async () => {
-		const { run } = begin(`
+		// The program prints its id and exits. A sleeper it leaves behind holds the output pipe open,
+		// so the result is not final yet. The sleeper is in its own process group, so the cleanup after
+		// the exit cannot kill it. The test stops the run only once the program's process is gone.
+		const { run, text } = begin(`
 			const { spawn } = require('node:child_process');
-			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'inherit' });
+			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], {
+				stdio: 'inherit',
+				detached: process.platform !== 'win32',
+			}).unref();
+			console.log('pid ' + process.pid);
 			process.exit(5);
 		`);
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		const parent = await vi.waitFor(
+			() => {
+				const found = /pid (\d+)/.exec(text('stdout'));
+				if (!found) throw new Error('The program has not printed its id yet.');
+				return Number(found[1]);
+			},
+			{ timeout: 10000 },
+		);
+		await vi.waitFor(() => expect(isAlive(parent)).toBe(false), { timeout: 10000 });
 		await run.stop();
 		expect(exited(await run.result).exitCode).toBe(5);
 	});
