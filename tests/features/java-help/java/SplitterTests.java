@@ -9,6 +9,7 @@ public class SplitterTests {
 		return Splitter.split(block).stream()
 				.map(piece -> piece.kind() + " " + piece.start() + " [" + piece.text().replace("\n", "|") + "]"
 						+ (piece.broken() ? " broken" : "")
+						+ (piece.bare() ? " bare" : "")
 						+ (piece.missingSemicolon() ? " no-semicolon" : ""))
 				.collect(Collectors.joining("\n"));
 	}
@@ -50,10 +51,13 @@ public class SplitterTests {
 		splits("says when a last expression has no semicolon",
 				"int x = 1;\nx + 1",
 				"DECLARATION 0 [int x = 1;]",
-				"STATEMENT 11 [x + 1] no-semicolon");
+				"STATEMENT 11 [x + 1] bare no-semicolon");
 		splits("accepts a bare expression as a statement, as JShell does",
 				"1 + 2;",
-				"STATEMENT 0 [1 + 2;]");
+				"STATEMENT 0 [1 + 2;] bare");
+		splits("labels an unnamed variable as a statement",
+				"var _ = 5;",
+				"STATEMENT 0 [var _ = 5;]");
 		splits("marks two lines JShell cannot cut as one broken statement",
 				"int n = 5\nString s = \"a\";",
 				"STATEMENT 0 [int n = 5|String s = \"a\";] broken");

@@ -1,5 +1,6 @@
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParameterizedTypeTree;
@@ -47,10 +48,11 @@ final class Splitter {
 
 	/**
 	 * `text` is the block's own text from `start`. `broken` means javac cannot read it.
-	 * `missingSemicolon` means JShell accepts it and javac wants a `;` after it.
+	 * `missingSemicolon` means JShell accepts it and javac wants a `;` after it. `bare` is an
+	 * expression that is no statement to javac, such as `x + 1`, which JShell accepts.
 	 */
 	record Piece(Kind kind, String text, int start, boolean broken, boolean missingSemicolon,
-			List<Declared> declared) {}
+			boolean bare, List<Declared> declared) {}
 
 	/** What javac read: the tree, where things are in it, and what is wrong. */
 	record Reading(JavacTask task, CompilationUnitTree unit, Trees trees,
@@ -199,11 +201,14 @@ final class Splitter {
 			var statements = readStatements(text + added);
 			// A bare expression like `1 + 2` is "not a statement" to javac, and JShell shows its value.
 			if (statements.clean() && !statements.trees().isEmpty()) {
-				boolean variables = statements.trees().stream().allMatch(tree -> tree instanceof VariableTree);
+				boolean variables = statements.trees().stream().allMatch(tree -> tree instanceof VariableTree variable
+						// `var _ = 5` names nothing, so there is nothing a later block could use.
+						&& !variable.getName().isEmpty());
 				boolean noSemicolon = !added.isEmpty();
-				return variables
-						? piece(Kind.DECLARATION, text, start, false, noSemicolon, statements)
-						: new Piece(Kind.STATEMENT, text, start, false, noSemicolon, List.of());
+				if (variables) return piece(Kind.DECLARATION, text, start, false, noSemicolon, statements);
+				boolean bare = !statements.reading().problems().isEmpty() && statements.trees().size() == 1
+						&& statements.trees().get(0) instanceof ExpressionStatementTree;
+				return new Piece(Kind.STATEMENT, text, start, false, noSemicolon, bare, List.of());
 			}
 		}
 		var members = readMembers(text);
@@ -211,7 +216,7 @@ final class Splitter {
 		boolean declaration = first instanceof ClassTree || first instanceof MethodTree method && method.getReturnType() != null;
 		return declaration
 				? piece(Kind.DECLARATION, text, start, true, false, members)
-				: new Piece(Kind.STATEMENT, text, start, true, false, List.of());
+				: new Piece(Kind.STATEMENT, text, start, true, false, false, List.of());
 	}
 
 	private static Piece importPiece(String text, int start) {
@@ -227,9 +232,9 @@ final class Splitter {
 					declared.add(new Declared(Member.IMPORT, "import " + simple, -1, -1, -1));
 				}
 			}
-			return new Piece(Kind.IMPORT, text, start, false, !added.isEmpty(), declared);
+			return new Piece(Kind.IMPORT, text, start, false, !added.isEmpty(), false, declared);
 		}
-		return new Piece(Kind.IMPORT, text, start, true, false, List.of());
+		return new Piece(Kind.IMPORT, text, start, true, false, false, List.of());
 	}
 
 	/** The trees of one piece read inside a wrapper, and where the piece starts in that source. */
@@ -271,7 +276,7 @@ final class Splitter {
 		for (Tree tree : wrapped.trees()) {
 			if (isMember(tree)) declared.add(declared(tree, wrapped));
 		}
-		return new Piece(kind, text, start, broken, missingSemicolon, List.copyOf(declared));
+		return new Piece(kind, text, start, broken, missingSemicolon, false, List.copyOf(declared));
 	}
 
 	private static Declared declared(Tree tree, Wrapped wrapped) {

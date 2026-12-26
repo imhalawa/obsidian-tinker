@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,11 +16,9 @@ async function javaTests(suite: string) {
 		for (const [name, text] of Object.entries(javaHelperSources)) {
 			await writeFile(join(folder, name), text);
 		}
-		for (const name of ['Check.java', `${suite}.java`]) {
-			await writeFile(
-				join(folder, name),
-				await readFile(join(import.meta.dirname, 'java', name)),
-			);
+		const tests = join(import.meta.dirname, 'java');
+		for (const name of await readdir(tests)) {
+			await copyFile(join(tests, name), join(folder, name));
 		}
 		const { stdout } = await run(await findJava25(), [join(folder, `${suite}.java`)], {
 			cwd: folder,
@@ -39,7 +37,10 @@ async function javaTests(suite: string) {
 }
 
 const suites = await Promise.all(
-	['SplitterTests'].map(async (suite) => ({ suite, results: await javaTests(suite) })),
+	['SplitterTests', 'JoinerTests'].map(async (suite) => ({
+		suite,
+		results: await javaTests(suite),
+	})),
 );
 
 describe.each(suites)('$suite', ({ results }) => {
