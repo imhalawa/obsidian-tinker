@@ -330,7 +330,13 @@ export function createDomSurface(
 			if (text !== null) {
 				root.scrollTop = root.scrollHeight;
 				// Without wrapping, a long draft can run past the right edge.
-				caret.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				// Only this box moves. scrollIntoView would also scroll the note around it.
+				const caretBox = caret.getBoundingClientRect();
+				const rootBox = root.getBoundingClientRect();
+				if (caretBox.right > rootBox.right)
+					root.scrollLeft += caretBox.right - rootBox.right;
+				else if (caretBox.left < rootBox.left)
+					root.scrollLeft -= rootBox.left - caretBox.left;
 			}
 		},
 		clear() {
