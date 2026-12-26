@@ -59,6 +59,8 @@ Missing command                      Too much output
  (link opens the language map)
 ```
 
+- **Colors:** the 16 standard colors, 256 colors, true color, bold, dim, italic, underline and inverse are drawn. The 16 standard colors follow the theme. Cursor moves and screen clears are dropped.
+- **Code blocks:** a runnable block shows its language word in the Run bar and numbers its lines (setting, on by default). The numbers are drawn by CSS, so copied code has none. In editing view the numbers sit in the block's left padding. The wrap setting (on by default) wraps long lines in editing view and in the output.
 - **Output placement:** below the block, inside the note view, in a terminal at most 16 lines tall (setting), then it scrolls. Full height toggle with `Alt+Enter` on the output or the "expand" button.
 - **Clear:** the clear-output icon, or command "Tinker: clear output of this block". Rerun also replaces the old output.
 - **Kept after closing the note?** Yes. Output is saved in the plugin's data (not the note), keyed by note path and block number, with a hash of the code. If the code changed since, the output shows dimmed with "Output is from older code". Renaming or deleting a note moves or removes its saved output. Per block cap 64 KB; whole store cap 5 MB, oldest dropped first.

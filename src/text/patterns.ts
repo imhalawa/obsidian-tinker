@@ -35,3 +35,6 @@ export const fileExtension = /^[A-Za-z0-9_+-]+$/;
 
 /** One line break in any of the three common forms. */
 export const lineBreak = /\r\n|\r|\n/;
+
+/** The numbers inside a color code, such as `1;31`. The code itself is `ESC [ numbers m`. */
+export const colorCodeNumbers = new RegExp(`^${escapeCharacter}\\[([0-9;:]*)m$`);

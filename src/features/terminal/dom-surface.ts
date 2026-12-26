@@ -1,5 +1,13 @@
 import type { OutputSurface } from './output-surface';
-import { normalizeNewlines, skipEscapeRest, splitUnfinishedEscape, stripAnsi } from '../../text';
+import {
+	normalizeNewlines,
+	parseAnsi,
+	skipEscapeRest,
+	splitUnfinishedEscape,
+	stripAnsi,
+	type AnsiColor,
+	type AnsiStyle,
+} from '../../text';
 
 export interface DomSurfaceOptions {
 	maxLines: number;
@@ -75,6 +83,33 @@ export function createDomSurface(
 		return rest;
 	};
 
+	/** The colors and marks of each program stream carry over from one chunk to the next. */
+	const styles: Record<Stream, AnsiStyle> = { stdout: {}, stderr: {}, input: {} };
+
+	const colorClass = (kind: 'fg' | 'bg', color: AnsiColor | undefined, span: HTMLElement) => {
+		if (!color) return '';
+		if (color.kind === 'palette') return `tinker-${kind}-${color.index}`;
+		span.style.setProperty(`--tinker-${kind}`, color.hex);
+		return `tinker-${kind}-rgb`;
+	};
+
+	const classesFor = (stream: Stream, style: AnsiStyle, span: HTMLElement): string => {
+		// Inverse swaps the two colors. Without a color of its own, a side takes the theme's.
+		const foreground = style.inverse ? style.background : style.foreground;
+		const background = style.inverse ? style.foreground : style.background;
+		return [
+			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '',
+			style.bold ? 'tinker-bold' : '',
+			style.dim ? 'tinker-dim' : '',
+			style.italic ? 'tinker-italic' : '',
+			style.underline ? 'tinker-underline' : '',
+			colorClass('fg', foreground, span) || (style.inverse ? 'tinker-fg-inverse' : ''),
+			colorClass('bg', background, span) || (style.inverse ? 'tinker-bg-inverse' : ''),
+		]
+			.filter(Boolean)
+			.join(' ');
+	};
+
 	const newLine = (): HTMLElement => {
 		const element = document.createElement('div');
 		element.className = 'tinker-line';
@@ -115,7 +150,7 @@ export function createDomSurface(
 		return !open.cut && open.length < maxLineLength;
 	};
 
-	const append = (stream: Stream, chunk: string) => {
+	const append = (stream: Stream, chunk: string, style: AnsiStyle) => {
 		let text = chunk;
 		if (!continuesOpenLine(stream)) open = null;
 		const line = open ?? {
@@ -150,8 +185,7 @@ export function createDomSurface(
 		// An emoji that already passed the limit leaves no room, so keep nothing.
 		const kept = cut ? Math.max(0, room - (splitsPair(text, room) ? 1 : 0)) : text.length;
 		const span = document.createElement('span');
-		span.className =
-			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
+		span.className = classesFor(stream, style, span);
 		span.textContent =
 			room <= 0 ? cutMarker : cut ? `${text.slice(0, kept)}${cutMarker}` : text;
 		line.element.append(span);
@@ -187,6 +221,42 @@ export function createDomSurface(
 		}
 	};
 
+	/**
+	 * A chunk with more lines than the surface keeps is cut before any of it is drawn, so a flood
+	 * of output costs no more than the lines that stay. Returns the cut part and the rest.
+	 */
+	const cutOldLines = (stream: Stream, text: string): { head: string; tail: string } => {
+		const worthKeeping = options.maxLines + 1;
+		const pieces = normalizeNewlines(text).split('\n');
+		if (pieces.length <= worthKeeping) return { head: '', tail: text };
+		const cut = pieces.length - worthKeeping;
+		// The open line is dropped later by `trim`, which counts it.
+		dropped += cut - (continuesOpenLine(stream) ? 1 : 0);
+		open = null;
+		returnPending = false;
+		return {
+			head: `${pieces.slice(0, cut).join('\n')}\n`,
+			tail: pieces.slice(cut).join('\n'),
+		};
+	};
+
+	/** Shows text of one style that has no escape codes left in it. */
+	const writeText = (stream: Stream, text: string, style: AnsiStyle) => {
+		const pieces = normalizeNewlines(text).split('\n');
+		pieces.forEach((piece, index) => {
+			const isLast = index === pieces.length - 1;
+			if (piece === '' && isLast) return;
+			piece.split('\r').forEach((part, partIndex) => {
+				if (partIndex > 0) returnPending = true;
+				append(stream, part, style);
+			});
+			if (!isLast) {
+				open = null;
+				returnPending = false;
+			}
+		});
+	};
+
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
 
 	return {
@@ -199,27 +269,13 @@ export function createDomSurface(
 			const tooLong = unfinished.length > longestUnfinishedEscape;
 			if (tooLong) skippingEscape[stream] = true;
 			unfinishedEscape[stream] = tooLong ? '' : unfinished;
-			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
-			const worthKeeping = options.maxLines + 1;
-			if (pieces.length > worthKeeping) {
-				// The open line is dropped later by `trim`, which counts it.
-				dropped += pieces.length - worthKeeping - (continuesOpenLine(stream) ? 1 : 0);
-				pieces = pieces.slice(pieces.length - worthKeeping);
-				open = null;
-				returnPending = false;
-			}
-			pieces.forEach((piece, index) => {
-				const isLast = index === pieces.length - 1;
-				if (piece === '' && isLast) return;
-				piece.split('\r').forEach((part, partIndex) => {
-					if (partIndex > 0) returnPending = true;
-					append(stream, part);
-				});
-				if (!isLast) {
-					open = null;
-					returnPending = false;
-				}
-			});
+			const text = stream === 'input' ? stripAnsi(complete) : complete;
+			const { head, tail } = cutOldLines(stream, text);
+			// The cut lines are never shown, but their colors still apply to what follows.
+			if (head !== '') styles[stream] = parseAnsi(head, styles[stream]).ended;
+			const { segments, ended } = parseAnsi(tail, styles[stream]);
+			styles[stream] = stream === 'input' ? {} : ended;
+			for (const segment of segments) writeText(stream, segment.text, segment.style);
 			trim();
 			placeDraft();
 			if (follow) root.scrollTop = root.scrollHeight;
@@ -245,6 +301,9 @@ export function createDomSurface(
 			skippingEscape.stdout = false;
 			skippingEscape.stderr = false;
 			skippingEscape.input = false;
+			styles.stdout = {};
+			styles.stderr = {};
+			styles.input = {};
 		},
 		focus() {
 			root.focus();

@@ -316,6 +316,101 @@ describe('DOM output surface', () => {
 		expect(setup(100, false).container.querySelector('.tinker-nowrap')).not.toBeNull();
 	});
 
+	describe('colors', () => {
+		const esc = String.fromCharCode(27);
+		const spans = (container: HTMLElement) => [
+			...container.querySelectorAll('.tinker-line span'),
+		];
+
+		it('shows a colored word with a color class and no code in the text', () => {
+			const { surface, container, lines } = setup();
+			surface.write('stdout', `a ${esc}[31mred${esc}[0m b\n`);
+			expect(lines()).toEqual(['a red b']);
+			expect(spans(container).map((span) => span.className)).toEqual(['', 'tinker-fg-1', '']);
+		});
+
+		it('keeps the color when the text of one line arrives in pieces', () => {
+			const { surface, container, lines } = setup();
+			surface.write('stdout', `${esc}[32mgre`);
+			surface.write('stdout', 'en\n');
+			expect(lines()).toEqual(['green']);
+			expect(spans(container).every((span) => span.className === 'tinker-fg-2')).toBe(true);
+		});
+
+		it('keeps the color over a line break until it is reset', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', `${esc}[1;34mone\ntwo${esc}[0m\nthree\n`);
+			expect(spans(container).map((span) => span.className)).toEqual([
+				'tinker-bold tinker-fg-4',
+				'tinker-bold tinker-fg-4',
+				'',
+			]);
+		});
+
+		it('handles a code split between two chunks', () => {
+			const { surface, container, lines } = setup();
+			surface.write('stdout', `x${esc}[3`);
+			surface.write('stdout', '1my\n');
+			expect(lines()).toEqual(['xy']);
+			expect(spans(container).at(-1)?.className).toBe('tinker-fg-1');
+		});
+
+		it('sets other colors through a custom property, not a class', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', `${esc}[38;2;18;52;86mx${esc}[0m\n`);
+			const span = spans(container)[0] as HTMLElement;
+			expect(span.className).toBe('tinker-fg-rgb');
+			expect(span.style.getPropertyValue('--tinker-fg')).toBe('#123456');
+		});
+
+		it('keeps styles apart for output and error text', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', `${esc}[31mout`);
+			surface.write('stderr', 'err\n');
+			expect(spans(container).map((span) => span.className)).toEqual([
+				'tinker-fg-1',
+				'tinker-stderr',
+			]);
+		});
+
+		it('swaps the colors for inverse instead of dropping them', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', `${esc}[7;31mx\n`);
+			expect(spans(container)[0]?.className).toBe('tinker-fg-inverse tinker-bg-1');
+		});
+
+		it('does not take colors from typed input, and forgets them on clear', () => {
+			const { surface, container } = setup();
+			surface.write('input', `${esc}[31mhi\n`);
+			surface.write('stdout', 'plain\n');
+			expect(spans(container).map((span) => span.className)).toEqual([
+				'tinker-input-echo',
+				'',
+			]);
+			surface.clear();
+			surface.write('stdout', 'again\n');
+			expect(spans(container)[0]?.className).toBe('');
+		});
+
+		it('keeps only the newest lines of a huge colored chunk, with the right color after it', () => {
+			const { surface, container, lines } = setup(3);
+			const chunk = Array.from({ length: 5000 }, (_, i) => `${esc}[32mline ${i}`).join('\n');
+			surface.write('stdout', `${chunk}\n`);
+			expect(lines().slice(-3)).toEqual(['line 4997', 'line 4998', 'line 4999']);
+			expect(container.querySelectorAll('.tinker-line').length).toBeLessThan(10);
+			surface.write('stdout', 'tail\n');
+			expect(spans(container).at(-1)?.className).toBe('tinker-fg-2');
+		});
+
+		it('marks underline, italic, dim and inverse', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', `${esc}[2;3;4;7mx\n`);
+			expect(spans(container)[0]?.className).toBe(
+				'tinker-dim tinker-italic tinker-underline tinker-fg-inverse tinker-bg-inverse',
+			);
+		});
+	});
+
 	describe('draft', () => {
 		it('scrolls to the end when typing, even after the output was scrolled up', () => {
 			const { surface, container } = setup();
