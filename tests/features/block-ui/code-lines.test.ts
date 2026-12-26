@@ -5,6 +5,13 @@ import { defaultLanguages } from '../../../src/features/language-map';
 const languages = defaultLanguages('linux');
 
 describe('codeLineNumbers', () => {
+	it('measures the longest line without counting line ends', () => {
+		const crlf = 'x\r\n```python\r\nab\r\nabcd\r\n```\r\n';
+		expect(codeLineNumbers(crlf, languages).map((entry) => entry.width)).toEqual([4, 4]);
+		const lone = 'x\r```python\rab\rabcd\r```\r';
+		expect(codeLineNumbers(lone, languages).map((entry) => entry.width)).toEqual([4, 4]);
+	});
+
 	it('numbers the lines between the fences, starting at 1', () => {
 		const note = 'intro\n```python\na = 1\nb = 2\n```\nend';
 		expect(codeLineNumbers(note, languages)).toEqual([
