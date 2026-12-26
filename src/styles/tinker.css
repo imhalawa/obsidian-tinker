@@ -196,3 +196,11 @@
 	color: var(--text-error);
 	font-size: var(--font-ui-smaller);
 }
+
+.tinker-visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}

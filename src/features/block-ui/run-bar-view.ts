@@ -124,6 +124,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		}
 	});
 
+	let shownStatus = '';
 	const render = () => {
 		const { state } = session;
 		const running = state.kind === 'running';
@@ -137,7 +138,19 @@ export function createRunBar(context: RunBarContext): RunBar {
 			state.kind === 'running' && state.waitingForInput,
 		);
 		const text = describeState(state, context.isOlderCode());
-		if (status.textContent !== text) status.textContent = text;
+		// The tick is only a picture, so a screen reader is told in words that the run worked.
+		const worked = state.kind === 'finished' && !context.isOlderCode();
+		const key = `${worked}|${text}`;
+		if (key !== shownStatus) {
+			shownStatus = key;
+			const spoken = worked
+				? create(status, 'span', 'tinker-visually-hidden', 'Finished in ')
+				: null;
+			status.replaceChildren(
+				...(spoken ? [spoken] : []),
+				context.document.createTextNode(text),
+			);
+		}
 		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';
 		status.classList.toggle('tinker-error', failed);
 		const mark =
