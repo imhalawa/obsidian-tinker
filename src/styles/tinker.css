@@ -16,13 +16,14 @@
 	align-items: center;
 	gap: 2px;
 	box-sizing: border-box;
-	height: 30px;
+	min-height: 30px;
 	padding: 3px var(--tinker-pad) 3px 8px;
 }
 
-.tinker-button {
+.tinker-bar .tinker-button {
 	display: grid;
 	place-items: center;
+	flex: none;
 	width: 24px;
 	height: 24px;
 	padding: 0;
@@ -34,12 +35,12 @@
 	cursor: pointer;
 }
 
-.tinker-button:hover {
+.tinker-bar .tinker-button:hover {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
 
-.tinker-button.tinker-stop {
+.tinker-bar .tinker-button.tinker-stop {
 	color: var(--text-error);
 }
 
@@ -57,11 +58,14 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	min-width: 0;
 	margin-left: auto;
-	white-space: nowrap;
 }
 
 .tinker-status {
+	min-width: 0;
 	color: var(--text-muted);
 }
 
@@ -156,7 +160,7 @@
 	border-top: var(--border-width) solid var(--background-modifier-border);
 }
 
-.tinker-button[hidden],
+.tinker-bar .tinker-button[hidden],
 .tinker-input[hidden] {
 	display: none;
 }

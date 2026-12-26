@@ -15,7 +15,7 @@ describe('describeState', () => {
 		[
 			'failed',
 			{ kind: 'failed', exitCode: 1, signal: null, durationMs: 2500 },
-			'Exit 1 · 2.5 s',
+			'Failed · exit 1 · 2.5 s',
 		],
 		[
 			'killed by a signal',

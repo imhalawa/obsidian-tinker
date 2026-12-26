@@ -119,11 +119,10 @@ describe('run bar', () => {
 		expect(bar.element.getAttribute('aria-label')).toBe('Run bar for block 2, java');
 	});
 
-	it('uses icon buttons with a name and a tooltip, and no text', () => {
+	it('uses icon buttons with a name and no text', () => {
 		const { bar, button } = setup();
 		const run = button('Run');
 		expect(run?.textContent).toBe('');
-		expect(run?.title).toBe('Run');
 		expect(run?.querySelector('svg')).not.toBeNull();
 		for (const candidate of bar.element.querySelectorAll('button'))
 			expect(candidate.getAttribute('aria-label')).toBeTruthy();
@@ -136,6 +135,26 @@ describe('run bar', () => {
 		expect(second.element.querySelector('.tinker-terminal')?.hasAttribute('hidden')).toBe(
 			false,
 		);
+	});
+
+	it.each([['Run', 'none']])('marks the idle state as %s', (_label, mark) => {
+		expect(setup().bar.element.querySelector('.tinker-mark')?.className).toContain(mark);
+	});
+
+	it('marks running, waiting, finished and failed', async () => {
+		const { button, bar, fireTimer, print, end } = setup();
+		const mark = () => bar.element.querySelector('.tinker-mark');
+		button('Run')?.click();
+		expect(mark()?.className).toContain('tinker-mark-running');
+		print('Name? ');
+		fireTimer();
+		expect(mark()?.className).toContain('tinker-mark-waiting');
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(mark()?.className).toContain('tinker-mark-ok');
+		expect(mark()?.querySelector('svg')).not.toBeNull();
+		button('Run again')?.click();
+		await end({ kind: 'exited', exitCode: 2, signal: null, durationMs: 1 });
+		expect(mark()?.className).toContain('tinker-mark-error');
 	});
 
 	it('does not create the terminal before there is output', () => {

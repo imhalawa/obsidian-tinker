@@ -61,7 +61,7 @@ describe('flows in the editing view', () => {
 		await page.openNote('bad.md', fence('node', 'let = ;'));
 		await page.waitForBars(1);
 		await page.press('Run');
-		await page.waitForStatus('Exit 1');
+		await page.waitForStatus('Failed · exit 1');
 		expect(await page.output()).toContain('SyntaxError');
 		await page.shoot('failed', 'light');
 	});

@@ -39,7 +39,7 @@ Idle (never run)                     Idle (run before, output saved)
 ┌ java ─────────────────────┐        ┌ java ─────────────────────┐
 │ public class Hi { … }     │        │ public class Hi { … }     │
 └───────────────────────────┘        └───────────────────────────┘
- [▶ Run]  java Hi.java                [▶ Run]  Last run 2 days ago · exit 0 · 0.4 s  [Clear]
+ [▶]  java Hi.java                [▶] [⌫]  Last run 2 days ago · Exit 0 · 0.4 s
                                       ┌ output ───────────────────┐
                                       │ hello                     │
                                       └───────────────────────────┘
@@ -50,18 +50,18 @@ Running                              Waiting for input
  └──────────────────────────┘         └──────────────────────────┘
                                        input: [ type here, Enter to send ]
 Finished ok                          Failed
- [▶ Run again]  exit 0 · 0.4 s [Clear]  [▶ Run again]  exit 1 · compile error [Clear]
+ [▶] [⌫]  ✓ Exit 0 · 0.4 s       [▶] [⌫]  ✕ Failed · exit 1 · 0.4 s
                                        ┌ output ─(red text from stderr)┐
 Stopped                               │ Hi.java:3: error: ';' expected │
- [▶ Run again]  Stopped by you · 5 s   └───────────────────────────────┘
+ [▶] [⌫]  Stopped · 5.0 s   └───────────────────────────────┘
 Missing command                      Too much output
- [▶ Run]  "java" was not found.        … 12,000 earlier lines dropped · showing last 5,000
+ [▶]  "java" was not found.        … 12,000 earlier lines dropped · showing last 5,000
  Check the command in Settings → Tinker [Save all]
  (link opens the language map)
 ```
 
 - **Output placement:** below the block, inside the note view, in a terminal at most 16 lines tall (setting), then it scrolls. Full height toggle with `Alt+Enter` on the output or the "expand" button.
-- **Clear:** `Clear` button, or command "Tinker: clear output of this block". Rerun also replaces the old output.
+- **Clear:** the clear-output icon, or command "Tinker: clear output of this block". Rerun also replaces the old output.
 - **Kept after closing the note?** Yes. Output is saved in the plugin's data (not the note), keyed by note path and block number, with a hash of the code. If the code changed since, the output shows dimmed with "Output is from older code". Renaming or deleting a note moves or removes its saved output. Per block cap 64 KB; whole store cap 5 MB, oldest dropped first.
 - **Waiting for input:** pipes give no real signal, so the state is a heuristic: process alive, no output for 400 ms, and the last output does not end with a newline (a prompt). The input line is always usable while running; the hint only highlights it and sets focus there on `Tab` from the terminal.
 - **Typed input:** local line editing in a plain input field. Enter sends the line plus newline and echoes it in the terminal in a dim color. `Ctrl+D` in the input closes stdin (EOF). `Ctrl+C` there stops the program. `Esc` returns focus to the editor.
@@ -93,7 +93,7 @@ Missing command                      Too much output
 - Buttons are small icons. Each has an `aria-label` and a tooltip with the same words ("Run", "Run again", "Stop", "Clear output"), and stays a real button in tab order. `aria-label` on the terminal region: "Output of block N, java"; status text uses `role="status"` with `aria-live="polite"` ("Running", "Exit 0 · 2.7 s", "Waiting for input").
 - The output is plain DOM with `role="log"` so a screen reader announces new lines. Colors come from Obsidian variables; error text also has a prefix word, not color alone ("error:" label in the state line).
 - Contrast: only theme variables (`--text-normal`, `--text-error`, `--background-secondary`). Checked in light and dark in e2e screenshots.
-- Reduced motion: no animations except a cursor blink that follows the system setting.
+- Reduced motion: no animations except a cursor blink and the pulse of the waiting dot, both off with the system setting.
 
 ## Left out, and why
 

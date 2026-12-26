@@ -13,7 +13,7 @@ function describeBare(state: BlockState): string {
 		case 'failed':
 			return state.exitCode === null
 				? `Crashed (${state.signal}) · ${seconds(state.durationMs)}`
-				: `Exit ${state.exitCode} · ${seconds(state.durationMs)}`;
+				: `Failed · exit ${state.exitCode} · ${seconds(state.durationMs)}`;
 		case 'stopped':
 			return `Stopped · ${seconds(state.durationMs)}`;
 		case 'failed-to-start':

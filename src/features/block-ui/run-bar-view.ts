@@ -43,12 +43,11 @@ export function createRunBar(context: RunBarContext): RunBar {
 
 	const controls = create(root, 'div', 'tinker-controls');
 	const iconButton = (icon: IconName, name: string, extra = '') => {
-		const button = create(controls, 'button', `tinker-button clickable-icon ${extra}`.trim());
+		const button = create(controls, 'button', `tinker-button ${extra}`.trim());
 		button.type = 'button';
 		button.append(createIcon(context.document, icon));
 		const rename = (label: string) => {
 			button.setAttribute('aria-label', label);
-			button.title = label;
 		};
 		rename(name);
 		return { button, rename };
