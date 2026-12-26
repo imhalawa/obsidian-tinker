@@ -161,10 +161,9 @@ describe('startRun', () => {
 	});
 
 	it('keeps the real exit code when Stop comes just after the program exited', async () => {
-		// The observer is in its own process group, so the cleanup after the exit cannot kill it. It holds
-		// the output open and prints only after its parent is gone, so Stop comes after the exit.
-		// The sleeper is in its own process group, so the cleanup after the exit cannot kill it. It
-		// holds the output open, so the result is not final yet when Stop comes.
+		// The program prints its id and exits. A sleeper it leaves behind holds the output pipe open,
+		// so the result is not final yet. The sleeper is in its own process group, so the cleanup after
+		// the exit cannot kill it. The test stops the run only once the program's process is gone.
 		const { run, text } = begin(`
 			const { spawn } = require('node:child_process');
 			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], {
