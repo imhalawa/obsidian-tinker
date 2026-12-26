@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { isAlive } from '../../support/is-alive';
 import {
 	MAX_MESSAGE_LENGTH,
 	SessionStartError,
@@ -270,5 +271,26 @@ describe('a consumer that throws', () => {
 		});
 		await session.stop();
 		await expect(session.ended).resolves.toBeUndefined();
+	});
+});
+
+describe('how the end of the process is told', () => {
+	it('reports a crash as died, even when stop is called after the process was gone', async () => {
+		// A grandchild keeps the pipes open, so the exit is handled a moment after the process is gone.
+		const { session, notices } = await startScript(
+			ready +
+				`onMessage(() => {
+	require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => undefined, 3000)'], { stdio: 'inherit' });
+	process.exit(3);
+});`,
+		);
+		const block = beginBlock(session, 'x');
+		const pid = session.pid ?? 0;
+		const deadline = Date.now() + 10000;
+		while (isAlive(pid) && Date.now() < deadline)
+			await new Promise((resolve) => setTimeout(resolve, 2));
+		await session.stop();
+		expect(await block.outcome).toEqual({ kind: 'session-ended', cause: 'died' });
+		expect(notices.map((notice) => notice.type)).toContain('session-died');
 	});
 });

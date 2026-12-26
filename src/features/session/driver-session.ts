@@ -59,7 +59,7 @@ class DriverProcess implements DriverSession {
 	private readonly reader: DriverReader;
 	private readonly stderr: StderrTail = createStderrTail(stderrLimitCharacters);
 	private readonly scheduler: Scheduler;
-	private stopRequested = false;
+	private stopped = false;
 	private violation = false;
 	private startTimedOut = false;
 	private badLines = 0;
@@ -133,10 +133,7 @@ class DriverProcess implements DriverSession {
 	}
 
 	async stop(): Promise<void> {
-		if (this.phase !== 'ended') {
-			this.stopRequested = true;
-			await this.handle.stop();
-		}
+		if (this.phase !== 'ended') await this.handle.stop();
 		await this.ended;
 	}
 
@@ -208,6 +205,8 @@ class DriverProcess implements DriverSession {
 
 	private async handleExit(result: RunResult): Promise<void> {
 		this.reader.end();
+		// Only a kill that really happened is a stop. A crash that Stop met too late stays a crash.
+		this.stopped = result.kind === 'stopped' && !this.violation && !this.startTimedOut;
 		this.scheduler.clearTimer(this.readyTimer);
 		const wasStarting = this.phase === 'starting';
 		this.phase = 'ended';
@@ -222,7 +221,7 @@ class DriverProcess implements DriverSession {
 	}
 
 	private endRunAfterExit(stderrLines: readonly string[]): void {
-		const died = !this.stopRequested;
+		const died = !this.stopped;
 		if (died) {
 			const message = this.violation
 				? `The ${this.options.label} session was stopped: its driver sent too many lines Tinker could not read.`
@@ -255,7 +254,7 @@ class DriverProcess implements DriverSession {
 				`The ${label} session did not become ready in time.${tail}`,
 				stderrLines,
 			);
-		if (this.stopRequested)
+		if (this.stopped)
 			return new SessionStartError(
 				'other',
 				`The ${label} session was stopped while starting.`,
