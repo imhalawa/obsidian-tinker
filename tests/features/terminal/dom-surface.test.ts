@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDomSurface, stripAnsi } from '../../../src/features/terminal';
 
 function setup(maxLines = 100, wrap = true) {
@@ -421,6 +421,15 @@ describe('DOM output surface', () => {
 			output.scrollTop = 0;
 			surface.setDraft('x');
 			expect(output.scrollTop).toBe(500);
+		});
+
+		it('keeps the caret in view sideways while typing', () => {
+			const { surface } = setup(100, false);
+			surface.write('stdout', 'prompt ');
+			const scroll = vi.fn();
+			HTMLElement.prototype.scrollIntoView = scroll;
+			surface.setDraft('a very long answer');
+			expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
 		});
 
 		it('shows typed text on the open prompt line', () => {
