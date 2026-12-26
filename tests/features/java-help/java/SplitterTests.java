@@ -78,6 +78,16 @@ public class SplitterTests {
 		splits("leaves the package line out and keeps the offsets",
 				"package a.b;\nclass Q {}",
 				"DECLARATION 13 [class Q {}]");
+		splits("blanks the modifiers JShell ignores on a variable",
+				"public static final int x = 1;",
+				"DECLARATION 0 [                    int x = 1;]");
+		splits("blanks them after an annotation and a comment too",
+				"@SuppressWarnings(\"final)\") /* final */ final int y = 1;",
+				"DECLARATION 0 [@SuppressWarnings(\"final)\") /* final */       int y = 1;]");
+		splits("keeps the modifiers of a method and a type",
+				"public static void f() {}\nfinal class A {}",
+				"DECLARATION 0 [public static void f() {}]",
+				"DECLARATION 26 [final class A {}]");
 		splits("gives nothing for a comment alone", "// nothing here\n");
 
 		Check.that("finds a package line after comments", () -> {
