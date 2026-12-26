@@ -32,7 +32,7 @@ beforeAll(async () => {
 	tempRoot = await mkdtemp(join(tmpdir(), 'tinker-lang-'));
 });
 afterAll(async () => {
-	await rm(tempRoot, { recursive: true, force: true });
+	await rm(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function begin(language: string, code: string) {
@@ -165,7 +165,8 @@ describe.skipIf(!hasPython)('Python', () => {
 	});
 });
 
-describe.skipIf(!hasGo)('Go', () => {
+// The first Go build of a run compiles the standard library, which is slow on a cold Windows runner.
+describe.skipIf(!hasGo)('Go', { timeout: 120_000 }, () => {
 	it('runs a single file', async () => {
 		const { run, log } = begin(
 			'go',

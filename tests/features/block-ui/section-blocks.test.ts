@@ -55,8 +55,58 @@ describe('blocksInSection', () => {
 });
 
 describe('codeInSection', () => {
+	const part = (text: string) => ({ text, lineStart: 0, lineEnd: text.split('\n').length - 1 });
+
 	it('reads the current code of a block of the section', () => {
-		expect(codeInSection('```python\nnew\n```', 0)).toBe('new');
-		expect(codeInSection('```python\nnew\n```', 1)).toBeUndefined();
+		expect(codeInSection(part('```python\nnew\n```'), 0, 'python')).toBe('new');
+		expect(codeInSection(part('```python\nnew\n```'), 1, 'python')).toBeUndefined();
+	});
+
+	it('gives nothing when the block at that place is another language now', () => {
+		expect(codeInSection(part('```go\nx\n```'), 0, 'python')).toBeUndefined();
+	});
+
+	it('keeps section text that ends with a newline whole', () => {
+		const text = part('```python\nnew\n```\n');
+		expect(codeInSection({ ...text, lineEnd: 2 }, 0, 'python')).toBe('new');
+	});
+
+	it('keeps section text that ends with two CRLFs or a blank line whole', () => {
+		const crlf = { text: '```python\r\nnew\r\n```\r\n\r\n', lineStart: 0, lineEnd: 2 };
+		expect(codeInSection(crlf, 0, 'python')).toBe('new');
+		const blank = { text: '```python\nnew\n```\n  \n', lineStart: 0, lineEnd: 2 };
+		expect(codeInSection(blank, 0, 'python')).toBe('new');
+	});
+
+	it('matches the language of a fence without regard to case', () => {
+		expect(codeInSection(part('```Python\nnew\n```'), 0, 'Python')).toBe('new');
+	});
+
+	it('cuts a section down when the text holds the whole note', () => {
+		const whole = { text: note, lineStart: 6, lineEnd: 8 };
+		expect(codeInSection(whole, 0, 'text')).toBe('x');
+	});
+});
+
+describe('blocksInSection with a whole note as the section text', () => {
+	it('finds the block when text holds the whole note', () => {
+		const whole = { text: note, lineStart: 2, lineEnd: 4 };
+		expect(blocksInSection(note, whole, languages)).toHaveLength(1);
+	});
+});
+
+describe('a whole note that ends in blank lines', () => {
+	const padded = `${note}\n\n  \n`;
+	it('still finds the block of the section', () => {
+		const whole = { text: padded, lineStart: 2, lineEnd: 4 };
+		expect(blocksInSection(padded, whole, languages)).toHaveLength(1);
+		expect(codeInSection(whole, 0, 'python')).toBe('print(1)');
+	});
+
+	it('finds the block of a section that is the whole note', () => {
+		const only = '```python\nprint(1)\n```\n\n';
+		const whole = { text: only, lineStart: 0, lineEnd: 2 };
+		expect(blocksInSection(only, whole, languages)).toHaveLength(1);
+		expect(codeInSection(whole, 0, 'python')).toBe('print(1)');
 	});
 });

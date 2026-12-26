@@ -1,5 +1,5 @@
 import type { OutputSurface } from './output-surface';
-import { normalizeNewlines, splitUnfinishedEscape, stripAnsi } from '../../text';
+import { normalizeNewlines, skipEscapeRest, splitUnfinishedEscape, stripAnsi } from '../../text';
 
 export interface DomSurfaceOptions {
 	maxLines: number;
@@ -15,10 +15,31 @@ interface OpenLine {
 	element: HTMLElement;
 	stream: Stream;
 	length: number;
+	cut: boolean;
+	/** True when the last shown character is a high surrogate waiting for its pair. */
+	endsInHighSurrogate: boolean;
 }
 
 const defaultMaxLineLength = 20_000;
 const compactAfter = 1000;
+/** A color or cursor code is short. A longer unfinished one is noise, not worth keeping. */
+const longestUnfinishedEscape = 64;
+const cutMarker = '…';
+
+/** True when cutting the text at `index` would split a surrogate pair. */
+function splitsPair(text: string, index: number): boolean {
+	const before = text.charCodeAt(index - 1);
+	const after = text.charCodeAt(index);
+	return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
+function isHighSurrogate(code: number): boolean {
+	return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+	return code >= 0xdc00 && code <= 0xdfff;
+}
 
 /** Shows program output as lines of text in an element the plugin owns. */
 export function createDomSurface(
@@ -41,6 +62,16 @@ export function createDomSurface(
 	let open: OpenLine | null = null;
 	let returnPending = false;
 	const unfinishedEscape: Record<Stream, string> = { stdout: '', stderr: '', input: '' };
+	/** True after a too long escape code was discarded and its end has not arrived yet. */
+	const skippingEscape: Record<Stream, boolean> = { stdout: false, stderr: false, input: false };
+
+	/** Drops the end of a discarded escape code from the start of a chunk. */
+	const withoutEscapeRest = (stream: Stream, text: string): string => {
+		if (!skippingEscape[stream]) return text;
+		const { rest, finished } = skipEscapeRest(text);
+		skippingEscape[stream] = !finished;
+		return rest;
+	};
 
 	const newLine = (): HTMLElement => {
 		const element = document.createElement('div');
@@ -75,25 +106,56 @@ export function createDomSurface(
 		showDropped();
 	};
 
-	const append = (stream: Stream, text: string) => {
-		if (open && open.stream !== stream && stream !== 'input') open = null;
-		const line = open ?? { element: newLine(), stream, length: 0 };
+	/** Typed text must show, so it starts its own line when the open one is cut or full. */
+	const continuesOpenLine = (stream: Stream): boolean => {
+		if (open === null) return false;
+		if (stream !== 'input') return open.stream === stream;
+		return !open.cut && open.length < maxLineLength;
+	};
+
+	const append = (stream: Stream, chunk: string) => {
+		let text = chunk;
+		if (!continuesOpenLine(stream)) open = null;
+		const line = open ?? {
+			element: newLine(),
+			stream,
+			length: 0,
+			cut: false,
+			endsInHighSurrogate: false,
+		};
 		open = line;
 		if (text === '') return;
 		if (returnPending && stream !== 'input') {
 			line.element.textContent = '';
 			line.length = 0;
+			line.cut = false;
+			line.endsInHighSurrogate = false;
 		}
 		if (stream !== 'input') returnPending = false;
+		if (line.cut) return;
+		if (line.endsInHighSurrogate && isLowSurrogate(text.charCodeAt(0))) {
+			// Finish the emoji even when it passes the limit by one.
+			const half = document.createElement('span');
+			half.textContent = text.slice(0, 1);
+			line.element.append(half);
+			line.length += 1;
+			line.endsInHighSurrogate = false;
+			text = text.slice(1);
+			if (text === '') return;
+		}
 		const room = maxLineLength - line.length;
-		if (room <= 0) return;
 		const cut = text.length > room;
+		// An emoji that already passed the limit leaves no room, so keep nothing.
+		const kept = cut ? Math.max(0, room - (splitsPair(text, room) ? 1 : 0)) : text.length;
 		const span = document.createElement('span');
 		span.className =
 			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
-		span.textContent = cut ? `${text.slice(0, room)}…` : text;
+		span.textContent =
+			room <= 0 ? cutMarker : cut ? `${text.slice(0, kept)}${cutMarker}` : text;
 		line.element.append(span);
-		line.length += cut ? maxLineLength : text.length;
+		line.cut = cut || room <= 0;
+		line.length += cut ? kept : room <= 0 ? 0 : text.length;
+		line.endsInHighSurrogate = !line.cut && isHighSurrogate(text.charCodeAt(text.length - 1));
 	};
 
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
@@ -102,13 +164,16 @@ export function createDomSurface(
 		write(stream, rawText) {
 			const follow = stickToBottom();
 			const { complete, unfinished } = splitUnfinishedEscape(
-				unfinishedEscape[stream] + rawText,
+				unfinishedEscape[stream] + withoutEscapeRest(stream, rawText),
 			);
-			unfinishedEscape[stream] = unfinished;
+			const tooLong = unfinished.length > longestUnfinishedEscape;
+			if (tooLong) skippingEscape[stream] = true;
+			unfinishedEscape[stream] = tooLong ? '' : unfinished;
 			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
 			const worthKeeping = options.maxLines + 1;
 			if (pieces.length > worthKeeping) {
-				dropped += pieces.length - worthKeeping;
+				// The open line is dropped later by `trim`, which counts it.
+				dropped += pieces.length - worthKeeping - (continuesOpenLine(stream) ? 1 : 0);
 				pieces = pieces.slice(pieces.length - worthKeeping);
 				open = null;
 				returnPending = false;
@@ -139,6 +204,9 @@ export function createDomSurface(
 			unfinishedEscape.stdout = '';
 			unfinishedEscape.stderr = '';
 			unfinishedEscape.input = '';
+			skippingEscape.stdout = false;
+			skippingEscape.stderr = false;
+			skippingEscape.input = false;
 		},
 		focus() {
 			root.focus();

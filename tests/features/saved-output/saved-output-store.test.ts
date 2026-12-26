@@ -90,7 +90,7 @@ describe('SavedOutputStore', () => {
 	});
 
 	it('cuts one block to its last lines that fit the byte limit', () => {
-		const store = new SavedOutputStore({ maxBytesPerBlock: 80, maxBytesTotal: 100_000 });
+		const store = new SavedOutputStore({ maxBytesPerBlock: 140, maxBytesTotal: 100_000 });
 		store.save('a.md', 0, {
 			...entry('x'),
 			lines: ['aaaa', 'bbbb', 'cccc'].map((text) => ({ stream: 'stdout' as const, text })),
@@ -111,12 +111,41 @@ describe('SavedOutputStore', () => {
 	});
 
 	it('keeps the end of a single line that alone is over the block limit', () => {
-		const store = new SavedOutputStore({ maxBytesPerBlock: 60, maxBytesTotal: 100_000 });
+		const store = new SavedOutputStore({ maxBytesPerBlock: 110, maxBytesTotal: 100_000 });
 		store.save('a.md', 0, entry('abcdefghijklmnopqrstuvwxyz0123456789'));
 		const text = store.find('a.md', 0, 'h1')?.entry.lines[0]?.text ?? '';
 		expect(text.length).toBeGreaterThan(0);
 		expect(text.length).toBeLessThan(36);
 		expect('abcdefghijklmnopqrstuvwxyz0123456789'.endsWith(text)).toBe(true);
+	});
+
+	it('keeps an earlier line when the last line has no room for even one character', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 99, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, {
+			...entry('x'),
+			lines: ['a', 'b', '😀'].map((text) => ({ stream: 'stdout' as const, text })),
+		});
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual(['b']);
+	});
+
+	it('saves nothing for a block when its own fields are over the block limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 50, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		expect(store.find('a.md', 0, 'h1')).toBeNull();
+		expect(store.toData().notes).toEqual({});
+	});
+
+	it('forgets the earlier output of a block when the new output cannot be saved', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 70, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		store.save('a.md', 0, { ...entry('y'), signal: 'SIGKILL' });
+		expect(store.find('a.md', 0, 'h1')).toBeNull();
+	});
+
+	it('saves an entry without lines when only its own fields fit the block limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 68, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		expect(store.find('a.md', 0, 'h1')?.entry.lines).toEqual([]);
 	});
 
 	it('drops the oldest saved blocks when the total limit is passed', () => {
@@ -133,6 +162,102 @@ describe('SavedOutputStore', () => {
 		store.save('b.md', 0, entry('bbbbbb', 'h', 1));
 		expect(store.find('b.md', 0, 'h')).not.toBeNull();
 		expect(store.find('a.md', 0, 'h')).toBeNull();
+	});
+
+	it('keeps whole characters when it cuts a very long line', () => {
+		const store = new SavedOutputStore();
+		store.save('a.md', 0, entry('😀'.repeat(60_000)));
+		const text = store.find('a.md', 0, 'h1')?.entry.lines[0]?.text ?? '';
+		expect(text.length).toBeGreaterThan(0);
+		expect(text.startsWith('😀')).toBe(true);
+		expect(text.length % 2).toBe(0);
+	});
+
+	it('keeps the whole entry, not only its lines, inside the block limit', () => {
+		const limit = 300;
+		const store = new SavedOutputStore({ maxBytesPerBlock: limit, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, {
+			...entry('x'),
+			lines: Array.from({ length: 50 }, () => ({ stream: 'stdout' as const, text: 'xxxx' })),
+		});
+		const saved = store.find('a.md', 0, 'h1')?.entry;
+		expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThanOrEqual(limit);
+		store.save('b.md', 0, entry('y'.repeat(1000)));
+		const single = store.find('b.md', 0, 'h1')?.entry;
+		expect(Buffer.byteLength(JSON.stringify(single))).toBeLessThanOrEqual(limit);
+	});
+
+	it('measures the whole saved json against the total limit', () => {
+		const limit = 330;
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: limit });
+		for (let number = 0; number < 6; number++)
+			store.save(`note-${number}.md`, 0, entry('aaaaaa', 'h', number));
+		expect(Buffer.byteLength(JSON.stringify(store.toData()))).toBeLessThanOrEqual(limit);
+		expect(store.find('note-5.md', 0, 'h')).not.toBeNull();
+	});
+
+	it('checks the total limit again after a rename to a longer path', () => {
+		const limit = 400;
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: limit });
+		store.save('a.md', 0, entry('aaaaaa', 'h', 1));
+		store.save('b.md', 0, entry('bbbbbb', 'h', 2));
+		store.rename('b.md', `${'long/'.repeat(30)}b.md`);
+		expect(Buffer.byteLength(JSON.stringify(store.toData()))).toBeLessThanOrEqual(limit);
+	});
+
+	it('keeps the moved output when a rename to a longer path passes the total limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: 400 });
+		store.save('a.md', 0, entry('aaaaaa', 'h', 5));
+		store.save('b.md', 0, entry('bbbbbb', 'h', 1));
+		const longPath = `${'long/'.repeat(30)}b.md`;
+		store.rename('b.md', longPath);
+		expect(store.find(longPath, 0, 'h')).not.toBeNull();
+		expect(store.find('a.md', 0, 'h')).toBeNull();
+	});
+
+	it('ends within the total limit when every output moved with a renamed folder', () => {
+		const size = (store: SavedOutputStore): number =>
+			Buffer.byteLength(JSON.stringify(store.toData()));
+		const probe = new SavedOutputStore();
+		probe.save('dir/a.md', 0, entry('aaaaaa', 'h', 1));
+		probe.save('dir/b.md', 0, entry('bbbbbb', 'h', 2));
+		const limit = size(probe) + 20;
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: limit });
+		store.save('dir/a.md', 0, entry('aaaaaa', 'h', 1));
+		store.save('dir/b.md', 0, entry('bbbbbb', 'h', 2));
+		store.rename('dir', 'a-much-longer-folder-name');
+		expect(size(store)).toBeLessThanOrEqual(limit);
+	});
+
+	it('keeps one line of output that fits the block limit exactly', () => {
+		const exact = Buffer.byteLength(JSON.stringify(entry('x')));
+		const store = new SavedOutputStore({ maxBytesPerBlock: exact, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual(['x']);
+	});
+
+	it('keeps several lines of output that fit the block limit exactly', () => {
+		const full: SavedEntry = {
+			...entry('x'),
+			lines: ['aaaa', 'bbbb', 'cccc'].map((text) => ({ stream: 'stdout' as const, text })),
+		};
+		const exact = Buffer.byteLength(JSON.stringify(full));
+		const store = new SavedOutputStore({ maxBytesPerBlock: exact, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, full);
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual([
+			'aaaa',
+			'bbbb',
+			'cccc',
+		]);
+	});
+
+	it('cuts a long line so the saved entry fills the block limit exactly', () => {
+		const limit = Buffer.byteLength(JSON.stringify(entry('abcde')));
+		const store = new SavedOutputStore({ maxBytesPerBlock: limit, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('0123456789abcde'));
+		const kept = store.find('a.md', 0, 'h1')?.entry;
+		expect(kept?.lines.map((line) => line.text)).toEqual(['abcde']);
+		expect(Buffer.byteLength(JSON.stringify(kept))).toBe(limit);
 	});
 
 	it('does not change stored output when the caller changes what it passed or got', () => {

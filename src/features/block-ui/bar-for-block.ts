@@ -6,8 +6,8 @@ export interface BlockRef {
 	path: string;
 	index: number;
 	language: string;
-	/** Reads the current code of the block when it is needed. */
-	getCode(): string;
+	/** Reads the current code of the block when it is needed. Nothing when the block is gone. */
+	getCode(): string | undefined;
 }
 
 /** Builds the bar for one block, wired to its session, its saved output and the directory. */
@@ -17,14 +17,18 @@ export function createBarForBlock(
 	document: Document,
 ): RunBar {
 	const { registry, directory } = dependencies;
-	const session = registry.sessionFor(block.path, block.index, block.getCode());
+	const session = registry.sessionFor(block.path, block.index, block.getCode() ?? '');
 	const bar = createRunBar({
 		document,
 		session,
 		blockLabel: `block ${block.index + 1}, ${block.language}`,
-		isOlderCode: () => registry.isOlderCode(block.path, block.index, block.getCode()),
-		onRun: () =>
-			dependencies.requestRun(block.path, block.index, block.language, block.getCode()),
+		isOlderCode: () => registry.isOlderCode(block.path, block.index, block.getCode() ?? ''),
+		onRun: () => {
+			const code = block.getCode();
+			// A block that is gone from the section must not run its old code.
+			if (code !== undefined)
+				dependencies.requestRun(block.path, block.index, block.language, code);
+		},
 		onClear: () => registry.clear(block.path, block.index),
 		createSurface: (container) => {
 			const surface = createDomSurface(container, {
