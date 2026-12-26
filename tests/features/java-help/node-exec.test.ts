@@ -43,6 +43,8 @@ describe('nodeExec', () => {
 			exec: (_program, args) => nodeExec(process.execPath, ['-e', standIn, '--', ...args]),
 			minimum: 25,
 			findProgram: () => process.execPath,
+			stat: () => Promise.resolve({ size: 1, mtimeMs: 1 }),
+			platform: process.platform,
 		});
 		expect(result).toEqual({ status: 'ok', path: process.execPath, major: 25 });
 	});

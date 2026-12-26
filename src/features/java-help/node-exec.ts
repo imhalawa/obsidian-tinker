@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 
-const timeoutMilliseconds = 10_000;
+const timeoutMilliseconds = 30_000;
 
 /** Runs a program with an argument array and no shell. Resolves stdout then stderr as one text. */
 export function nodeExec(program: string, args: string[]): Promise<string> {

@@ -18,6 +18,16 @@ describe('parseJavaVersion', () => {
 		expect(parseJavaVersion(output)).toBe(21);
 	});
 
+	it('ignores a notice that contains version "', () => {
+		const output =
+			'Picked up JAVA_TOOL_OPTIONS: -Dx=version "foo"\nopenjdk version "21.0.3" 2024-04-16';
+		expect(parseJavaVersion(output)).toBe(21);
+	});
+
+	it('returns null when only a notice contains version "', () => {
+		expect(parseJavaVersion('Picked up JAVA_TOOL_OPTIONS: -Dx=version "25"')).toBeNull();
+	});
+
 	it.each(['', 'command not found', 'version 25 without quotes', 'openjdk version "abc"'])(
 		'returns null for %j',
 		(output) => {
