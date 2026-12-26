@@ -248,6 +248,32 @@ class Protocol:
             return message
 
 
+WINDOWS_STANDARD_HANDLES = {"input": -10, "output": -11, "error": -12}
+
+
+def set_windows_standard_handle(kind, fd):
+    """On Windows, makes the Win32 standard handle of `kind` follow descriptor `fd`.
+
+    `os.dup2` changes the C runtime descriptors only. A child process that
+    takes the Win32 handles (a native program, a C extension) would still
+    reach the old pipes, among them the protocol. Any failure is ignored: the
+    descriptors are already redirected, and this is a second line of defence.
+    Written without a Windows machine to run it on.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        import msvcrt
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        kernel32.SetStdHandle.restype = ctypes.c_int
+        kernel32.SetStdHandle(WINDOWS_STANDARD_HANDLES[kind] & 0xFFFFFFFF, msvcrt.get_osfhandle(fd))
+    except BaseException:
+        pass
+
+
 class FdCapture:
     """Catches what bypasses sys.stdout and reaches file descriptors 1 and 2.
 
@@ -296,6 +322,8 @@ class FdCapture:
         empty_fd = os.open(os.devnull, os.O_RDONLY)
         os.dup2(empty_fd, 0)
         os.close(empty_fd)
+        for kind, fd in (("input", 0), ("output", 1), ("error", 2)):
+            set_windows_standard_handle(kind, fd)
         return source, sink, notes
 
     def attach(self, output):
