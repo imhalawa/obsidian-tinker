@@ -620,3 +620,34 @@ describe('SessionRegistry', () => {
 		expect(counting.handlers).toBe(1);
 	});
 });
+
+describe('SessionRegistry.runAndWait', () => {
+	it('is ok when the block ends with exit code 0', async () => {
+		const { registry, started } = setup();
+		const done = registry.runAndWait('a.md', 0, 'python', 'print(1)');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(await done).toBe('ok');
+	});
+
+	it('is failed when the block ends with another exit code', async () => {
+		const { registry, started } = setup();
+		const done = registry.runAndWait('a.md', 0, 'python', 'x');
+		started[0]?.finish({ kind: 'exited', exitCode: 1, signal: null, durationMs: 1 });
+		expect(await done).toBe('failed');
+	});
+
+	it('is not-run when the block was stopped', async () => {
+		const { registry, started } = setup();
+		const done = registry.runAndWait('a.md', 0, 'python', 'x');
+		started[0]?.finish({ kind: 'stopped', durationMs: 1 });
+		expect(await done).toBe('not-run');
+	});
+
+	it('is not-run for an unknown language and for a block that already runs', async () => {
+		const { registry, started } = setup();
+		expect(await registry.runAndWait('a.md', 0, 'nope', 'x')).toBe('not-run');
+		void registry.runAndWait('a.md', 1, 'python', 'x');
+		expect(await registry.runAndWait('a.md', 1, 'python', 'x')).toBe('not-run');
+		expect(started).toHaveLength(1);
+	});
+});

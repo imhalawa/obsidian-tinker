@@ -133,6 +133,25 @@ export class SessionRegistry {
 		return { kind: 'started' };
 	}
 
+	/**
+	 * Runs a block and waits until its run has ended and been recorded. `not-run` means that it did
+	 * not start (unknown language, or it already runs) or that it was stopped.
+	 */
+	async runAndWait(
+		path: string,
+		index: number,
+		language: string,
+		code: string,
+	): Promise<'ok' | 'failed' | 'not-run'> {
+		const session = this.sessionFor(path, index, code);
+		if (session.active) return 'not-run';
+		if (this.run(path, index, language, code).kind !== 'started') return 'not-run';
+		await session.settled();
+		const { state } = session;
+		if (state.kind === 'finished') return state.exitCode === 0 ? 'ok' : 'failed';
+		return state.kind === 'failed' ? 'failed' : 'not-run';
+	}
+
 	clear(path: string, index: number): void {
 		const slot = this.slots.get(keyOf(path, index));
 		if (slot?.session.active) return;
