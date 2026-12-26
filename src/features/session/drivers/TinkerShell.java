@@ -1092,7 +1092,7 @@ public final class TinkerShell {
                 } else if (c == ';' && depth == 1) {
                     memberStart = i + 1;
                 } else if (c == '(' && depth == 1) {
-                    int close = masked.indexOf(')', i);
+                    int close = matchingParenthesis(masked, i);
                     if (close < 0) {
                         return -1;
                     }
@@ -1102,6 +1102,20 @@ public final class TinkerShell {
                         return memberStart + firstNonSpace(head);
                     }
                     i = close;
+                }
+            }
+            return -1;
+        }
+
+        /** The `)` that closes the `(` at the offset, counting nested parentheses, or -1. */
+        private static int matchingParenthesis(String masked, int open) {
+            int nesting = 0;
+            for (int i = open; i < masked.length(); i++) {
+                char c = masked.charAt(i);
+                if (c == '(') {
+                    nesting++;
+                } else if (c == ')' && --nesting == 0) {
+                    return i;
                 }
             }
             return -1;

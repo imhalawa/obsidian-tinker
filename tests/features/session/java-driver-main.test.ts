@@ -145,6 +145,14 @@ describe('Java driver: a program with main', () => {
 		expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true })]);
 	});
 
+	it('runs a main with an annotation that has parentheses on its parameter', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'class A { public static void main(@SuppressWarnings("unused") String[] args) { System.out.println("annotated"); } }',
+		);
+		expect(outOf(messages)).toBe('annotated\n');
+	});
+
 	it('does not take main from a comment or a string', async () => {
 		const driver = await startReady();
 		const messages = await driver.run(
