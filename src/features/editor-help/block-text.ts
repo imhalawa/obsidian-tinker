@@ -16,7 +16,7 @@ export function codeBlocks(note: string, language: string): BlockLocation[] {
 
 /** The blocks up to this one as one text, and the line where each of them starts. */
 export function textForBlock(
-	blocks: readonly BlockLocation[],
+	blocks: readonly Pick<BlockLocation, 'body'>[],
 	index: number,
 ): { text: string; startLines: number[] } {
 	const bodies = blocks.slice(0, index + 1).map((block) => block.body);

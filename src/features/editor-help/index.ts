@@ -5,6 +5,7 @@ export type { BlockCompletionSettings } from './block-completion';
 export { blockContext } from './block-context';
 export type { BlockContext } from './block-context';
 export { combineSources } from './combine-sources';
+export { createJavaSource } from './java-source';
 export type {
 	AddedLines,
 	CompletionAnswer,

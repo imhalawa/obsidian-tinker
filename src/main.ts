@@ -9,7 +9,13 @@ import {
 	type BarDependencies,
 } from './features/block-ui';
 import { registerBlockCommands } from './features/commands';
-import { blockCompletion, createErrorExtension, wordsSource } from './features/editor-help';
+import {
+	blockCompletion,
+	combineSources,
+	createErrorExtension,
+	createJavaSource,
+	wordsSource,
+} from './features/editor-help';
 import { askFirstRun, createAskOnce } from './features/first-run';
 import {
 	checkConfiguredJava,
@@ -106,10 +112,6 @@ export default class TinkerPlugin extends Plugin {
 		this.languageSignature = this.signature();
 		this.editorExtensions.push(createEditorExtension(dependencies));
 		this.registerEditorExtension(this.editorExtensions);
-		// Reads the languages when asked, so a settings change needs no rebuild.
-		this.registerEditorExtension(
-			blockCompletion(() => ({ languages: this.settings.languages, source: wordsSource })),
-		);
 		this.registerMarkdownPostProcessor(
 			createReadingViewProcessor(dependencies, async (path) => {
 				const file = this.app.vault.getAbstractFileByPath(path);
@@ -124,7 +126,13 @@ export default class TinkerPlugin extends Plugin {
 				dependencies.requestRun(path, index, language, code),
 			notify: (message) => void new Notice(message),
 		});
-		this.addJavaHelp();
+		const javaHelp = this.addJavaHelp();
+		// The first source with something to say answers, so words stand in while Java cannot.
+		const source = combineSources([createJavaSource(javaHelp), wordsSource]);
+		// Reads the languages when asked, so a settings change needs no rebuild.
+		this.registerEditorExtension(
+			blockCompletion(() => ({ languages: this.settings.languages, source })),
+		);
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
 		this.registerEvent(
@@ -157,7 +165,7 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	/** Underlines errors in Java blocks. Java starts on the first edit in one, not before. */
-	private addJavaHelp(): void {
+	private addJavaHelp(): JavaHelp {
 		const javaHelp = createJavaHelp({
 			command: () => findLanguage(this.settings.languages, 'java')?.command,
 			check: checkConfiguredJava,
@@ -172,6 +180,7 @@ export default class TinkerPlugin extends Plugin {
 			notePath: notePathOf,
 		});
 		this.registerEditorExtension(help.extension);
+		return javaHelp;
 	}
 
 	/**
