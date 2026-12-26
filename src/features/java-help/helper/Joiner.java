@@ -295,18 +295,21 @@ final class Joiner {
 
 	private static void infer(Joined draft, List<Item> items, Map<Integer, String> types, List<Integer> unresolved) {
 		var reading = analyze(draft);
-		var classTree = (ClassTree) reading.unit().getTypeDecls().get(0);
 		var positions = reading.trees().getSourcePositions();
-		for (var member : classTree.getMembers()) {
-			if (!(member instanceof MethodTree method) || !method.getName().contentEquals("$vars")) continue;
-			var body = TreePath.getPath(reading.unit(), method.getBody());
-			for (var statement : method.getBody().getStatements()) {
-				if (!(statement instanceof VariableTree variable)) continue;
-				int at = draft.toSource((int) positions.getStartPosition(reading.unit(), variable));
-				var element = reading.trees().getElement(new TreePath(body, variable));
-				if (element == null) continue;
-				String type = write(element.asType(), 0);
-				if (type != null) types.put(at, type);
+		// Broken code can give javac more than the one class, or none.
+		for (var type : reading.unit().getTypeDecls()) {
+			if (!(type instanceof ClassTree classTree)) continue;
+			for (var member : classTree.getMembers()) {
+				if (!(member instanceof MethodTree method) || !method.getName().contentEquals("$vars")) continue;
+				var body = TreePath.getPath(reading.unit(), method.getBody());
+				for (var statement : method.getBody().getStatements()) {
+					if (!(statement instanceof VariableTree variable)) continue;
+					int at = draft.toSource((int) positions.getStartPosition(reading.unit(), variable));
+					var element = reading.trees().getElement(new TreePath(body, variable));
+					if (element == null) continue;
+					String written = write(element.asType(), 0);
+					if (written != null) types.put(at, written);
+				}
 			}
 		}
 		for (Item item : items) {

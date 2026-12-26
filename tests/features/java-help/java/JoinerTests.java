@@ -156,6 +156,20 @@ public class JoinerTests {
 
 		compiles("compiles blocks with Windows line ends", "int a = 1;\r\nclass Q {}\r", "a++;\r\nnew Q();\r");
 
+		compiles("replaces one of two variables declared without values",
+				"int a, b;", "String a = \"\";", "a.length();\nb = 1;");
+
+		compiles("replaces one of two array variables", "int a[], b[] = {};", "String b = \"\";",
+				"b.length();\na = new int[0];");
+
+		reports("reports a half typed import where it is", "1:17 <identifier> expected",
+				"int a = 1;", "var b = a;\nimport java.util.");
+
+		Check.that("reads a half typed import above other code without failing", () -> {
+			var errors = Note.errors("var a = 1;", "import java.util.\nvar b = a;\nb++;");
+			Check.equal("1:3 ';' expected", errors.lines().findFirst().orElse(""));
+		});
+
 		Check.that("finds the piece at a note offset", () -> {
 			var note = Note.of("int a = 1;\nfoo();");
 			Check.equal(Splitter.Kind.STATEMENT, note.join().pieceAt(note.text().indexOf("foo")).kind());
