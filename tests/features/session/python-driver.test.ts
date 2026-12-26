@@ -427,4 +427,17 @@ describe('Python driver: protocol', () => {
 		expect(outputOf(driver.messages)).toContainEqual(['stdout', 'late\n']);
 		expect(driver.rejected).toEqual([]);
 	});
+
+	it('exits when Tinker closes the pipe even if a block left a thread running', async () => {
+		const driver = await startReady();
+		await driver.run(
+			'import threading, time\nthreading.Thread(target=time.sleep, args=(30,)).start()',
+		);
+		driver.closeInput();
+		const outcome = await Promise.race([
+			driver.exited,
+			new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 5000)),
+		]);
+		expect(outcome).toBe(0);
+	}, 10000);
 });

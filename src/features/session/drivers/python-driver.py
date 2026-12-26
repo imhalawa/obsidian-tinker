@@ -415,6 +415,9 @@ def describe_error(error, filename):
     return message
 
 
+THREAD_GRACE_SECONDS = 1.0
+
+
 def split_lines(code):
     """Split like Python numbers lines: only on \\n, \\r\\n and \\r, keeping the endings."""
     return re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+", code)
@@ -426,11 +429,25 @@ def main():
     if sys.path and here is not None and sys.path[0] == here:
         sys.path[0] = ""
     protocol = Protocol(sys.stdin.buffer, sys.stdout.buffer, sys.stderr)
+    session = Session(protocol)
     try:
-        Session(protocol).serve()
+        session.serve()
+        # Give short background threads a moment to print, then stop waiting.
+        deadline = time.monotonic() + THREAD_GRACE_SECONDS
+        for thread in threading.enumerate():
+            if thread is not threading.current_thread() and not thread.daemon:
+                thread.join(max(0.0, deadline - time.monotonic()))
+        session.output.flush()
     except BrokenPipeError:
         # Tinker went away. There is nobody left to tell.
         pass
+    # A thread a block started would keep the process alive after Tinker left.
+    for stream in (sys.__stdout__, sys.__stderr__):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(0)
 
 
 if __name__ == "__main__":
