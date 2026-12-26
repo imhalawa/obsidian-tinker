@@ -16,7 +16,7 @@ function setup(restart: (note: string, language: string) => Promise<unknown>) {
 describe('restartJavaSession', () => {
 	it('restarts the Java session of the note and says nothing when it worked', async () => {
 		const { manager, calls, notices, notify } = setup(() => Promise.resolve());
-		await restartJavaSession(manager, 'a.md', notify);
+		expect(await restartJavaSession(manager, 'a.md', notify)).toBe(true);
 		expect(calls).toEqual(['a.md java']);
 		expect(notices).toEqual([]);
 	});
@@ -25,7 +25,7 @@ describe('restartJavaSession', () => {
 		const { manager, notices, notify } = setup(() =>
 			Promise.reject(new Error('Tinker needs Java 11 or newer.')),
 		);
-		await restartJavaSession(manager, 'a.md', notify);
+		expect(await restartJavaSession(manager, 'a.md', notify)).toBe(false);
 		expect(notices).toEqual([
 			'Could not restart the Java session: Tinker needs Java 11 or newer.',
 		]);
