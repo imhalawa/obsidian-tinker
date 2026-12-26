@@ -35,6 +35,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	let finish: (result: RunResult) => void = () => undefined;
 	const inputs: string[] = [];
 	const calls = { stop: 0, end: 0, run: 0, clear: 0 };
+	const keys = { held: 0, released: 0 };
 	const session = new BlockSession({
 		start: (_request, given) => {
 			listeners = given;
@@ -70,6 +71,10 @@ function setup(options: { olderCode?: boolean } = {}) {
 			tooltips.set(element, text);
 			tooltipCalls++;
 		},
+		holdKeys: () => {
+			keys.held++;
+			return () => void keys.released++;
+		},
 		onRun: () => {
 			calls.run++;
 			session.run(request);
@@ -104,6 +109,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		tooltipCalls: () => tooltipCalls,
 		focused: () => focused,
 		calls,
+		keys,
 		inputs,
 		button,
 		input,
@@ -278,6 +284,7 @@ describe('run bar', () => {
 			blockLabel: 'b',
 			isOlderCode: () => false,
 			setTooltip: () => undefined,
+			holdKeys: () => () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
 			createSurface: () => ({
@@ -733,5 +740,77 @@ describe('run bar', () => {
 		print('late\n');
 		expect(written.length).toBe(before);
 		expect(surfaceCount()).toBe(1);
+	});
+
+	describe('keys stay in the output', () => {
+		const focusIn = (target: HTMLElement) =>
+			target.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+		const focusOut = (target: HTMLElement, relatedTarget: HTMLElement | null) =>
+			target.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget }));
+		const running = () => {
+			const test = setup();
+			test.session.run({
+				entry: { key: 'java', command: 'java {file}', extension: 'java' },
+				code: 'x',
+				workingDirectory: '/w',
+				tempRoot: '/t',
+			});
+			const field = test.input();
+			if (!field) throw new Error('no input');
+			return { ...test, field };
+		};
+
+		it('holds the app keys when focus enters the output', () => {
+			const { field, keys } = running();
+			focusIn(field);
+			expect(keys).toEqual({ held: 1, released: 0 });
+		});
+
+		it('holds the keys once while focus moves inside the output', () => {
+			const { field, bar, keys } = running();
+			const output = bar.element.querySelector<HTMLElement>('.tinker-terminal');
+			if (!output) throw new Error('no terminal');
+			focusIn(field);
+			focusOut(field, output);
+			focusIn(output);
+			expect(keys).toEqual({ held: 1, released: 0 });
+		});
+
+		it('releases the keys when focus leaves the output', () => {
+			const { field, keys } = running();
+			focusIn(field);
+			focusOut(field, null);
+			expect(keys).toEqual({ held: 1, released: 1 });
+		});
+
+		it('releases the keys when focus goes to a button of the bar', () => {
+			const { field, keys, bar } = running();
+			const stop = bar.element.querySelector<HTMLElement>('.tinker-stop');
+			if (!stop) throw new Error('no stop');
+			focusIn(field);
+			focusOut(field, stop);
+			expect(keys.released).toBe(1);
+		});
+
+		it('releases the keys when the bar is removed while it has focus', () => {
+			const { field, bar, keys } = running();
+			focusIn(field);
+			bar.dispose();
+			expect(keys).toEqual({ held: 1, released: 1 });
+		});
+
+		it('releases nothing when the bar is removed without focus', () => {
+			const { bar, keys } = running();
+			bar.dispose();
+			expect(keys).toEqual({ held: 0, released: 0 });
+		});
+
+		it('holds the keys again after they were released', () => {
+			const { field, keys } = running();
+			focusIn(field);
+			focusOut(field, null);
+			focusIn(field);
+			expect(keys).toEqual({ held: 2, released: 1 });
+		});
 	});
 });
