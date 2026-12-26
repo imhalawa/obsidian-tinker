@@ -214,6 +214,38 @@ describe('Python driver: size limits of rich output', () => {
 	}, 30000);
 });
 
+describe('Python driver: which rich types are sent', () => {
+	const bundleClass = (bundle: string) =>
+		`class Thing:\n    def _repr_mimebundle_(self, include=None, exclude=None):\n        return ${bundle}\n    def __repr__(self):\n        return 'Thing()'\n\nThing()`;
+
+	it('sends only known types and drops the others silently', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			bundleClass(
+				"{'text/html': '<b>x</b>', 'application/x-evil': 'boo', 'application/vnd.plotly.v1+json': '{}', 'image/svg+xml': '<svg/>'}",
+			),
+		);
+		expect(bundlesOf('value', messages)).toEqual([
+			{ 'text/html': '<b>x</b>', 'image/svg+xml': '<svg/>', 'text/plain': 'Thing()' },
+		]);
+		expect(outOf(messages)).toBe('');
+	});
+
+	it('keeps at most 10 types in one bundle', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import gc\n' +
+				"cap = next(o for o in gc.get_objects() if type(o).__name__ == 'FdCapture')\n" +
+				'driver_globals = type(cap).fence.__globals__\n' +
+				'driver_globals["MIME_ALLOWLIST"] = tuple("x/%d" % i for i in range(30))\n' +
+				bundleClass('{"x/%d" % i: "v" for i in range(30)}'),
+		);
+		const bundle = bundlesOf('value', messages)[0] ?? {};
+		expect(Object.keys(bundle)).toHaveLength(10);
+		expect(bundle['text/plain']).toBe('Thing()');
+	});
+});
+
 describe('Python driver: progress lines that rewrite themselves', () => {
 	it('passes carriage returns through and keeps the protocol intact', async () => {
 		const driver = await startReady();
