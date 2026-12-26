@@ -1,5 +1,6 @@
 import type { Editor, Plugin } from 'obsidian';
 import type { LanguageEntry } from '../language-map';
+import { findFences } from '../blocks';
 import { planBatch, type BatchMode } from './plan-batch';
 import { planRunNext } from './plan-next';
 import { describeBatch, runInOrder, type BlockResult } from './run-in-order';
@@ -35,7 +36,26 @@ export function registerBatchCommands(
 	plugin: Plugin,
 	dependencies: BatchCommandDependencies,
 ): void {
+	/** Notes that have a batch in progress. A second one would run the same blocks twice. */
+	const active = new Set<string>();
+
 	async function runBatch(path: string, editor: Editor, mode: BatchMode, restart: boolean) {
+		if (active.has(path)) {
+			dependencies.notify('A batch is already running in this note.');
+			return;
+		}
+		active.add(path);
+		try {
+			await runPlanned(path, editor, mode, restart);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			dependencies.notify(`Could not run the blocks: ${reason}`);
+		} finally {
+			active.delete(path);
+		}
+	}
+
+	async function runPlanned(path: string, editor: Editor, mode: BatchMode, restart: boolean) {
 		const plan = planBatch(
 			editor.getValue(),
 			editor.getCursor().line,
@@ -52,9 +72,15 @@ export function registerBatchCommands(
 			return;
 		}
 		if (restart && !(await dependencies.restartJavaSession(path))) return;
-		const result = await runInOrder(plan.blocks, (block) =>
-			dependencies.runBlock(path, block.index, block.language, block.code),
-		);
+		const blockCount = findFences(editor.getValue()).length;
+		const result = await runInOrder(plan.blocks, (block) => {
+			// The note may be edited while earlier blocks run. Block numbers then point elsewhere.
+			const fences = findFences(editor.getValue());
+			const now = fences[block.index];
+			if (fences.length !== blockCount || now?.body !== block.code)
+				return Promise.resolve('changed');
+			return dependencies.runBlock(path, block.index, block.language, block.code);
+		});
 		const message = describeBatch(result, plan.skipped);
 		if (message) dependencies.notify(message);
 	}

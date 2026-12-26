@@ -1,11 +1,14 @@
 import type { BatchBlock } from './plan-batch';
 
-/** `not-run`: the block was stopped, was busy, or could not start. */
-export type BlockResult = 'ok' | 'failed' | 'not-run';
+/**
+ * `not-run`: the block was stopped, was busy, or could not start. `changed`: the note was edited,
+ * so the block is no longer the one that was planned.
+ */
+export type BlockResult = 'ok' | 'failed' | 'not-run' | 'changed';
 
 export interface BatchResult {
 	ran: number;
-	stoppedAt: { index: number; reason: 'failed' | 'not-run' } | null;
+	stoppedAt: { index: number; reason: 'failed' | 'not-run' | 'changed' } | null;
 	/** Blocks after the one that stopped the batch. */
 	notRun: number;
 }
@@ -39,8 +42,12 @@ export function describeBatch(result: BatchResult, skipped: number): string | nu
 	const parts: string[] = [];
 	if (result.stoppedAt) {
 		const number = result.stoppedAt.index + 1;
-		const why = result.stoppedAt.reason === 'failed' ? 'it failed' : 'it did not run';
-		parts.push(`Stopped at block ${number} because ${why}.`);
+		if (result.stoppedAt.reason === 'changed') {
+			parts.push(`The note changed. Stopped at block ${number}.`);
+		} else {
+			const why = result.stoppedAt.reason === 'failed' ? 'it failed' : 'it did not run';
+			parts.push(`Stopped at block ${number} because ${why}.`);
+		}
 		if (result.notRun > 0) parts.push(`${plural(result.notRun, 'block')} did not run.`);
 	}
 	if (skipped > 0)
