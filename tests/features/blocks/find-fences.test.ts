@@ -170,4 +170,37 @@ describe('findFences', () => {
 	it('keeps a list open through a lazy continuation line', () => {
 		expect(findFences('- item\ntext\n    ```js\n    x\n    ```')).toHaveLength(1);
 	});
+
+	it('measures the closing fence limit from the list item indent', () => {
+		const note = ['- item', '    ```py', '    a', '       ```', '    ```'].join('\n');
+		expect(findFences(note)[0]).toMatchObject({ body: 'a\n   ```', closeLine: 4 });
+	});
+
+	it('measures the closing fence limit from the quote, not from the opening indent', () => {
+		const note = ['>   ```js', '> a', '>     ```', '> ```'].join('\n');
+		expect(findFences(note)[0]).toMatchObject({ body: 'a\n  ```', closeLine: 3 });
+	});
+
+	it('stops looking for the closing fence where the quote ends', () => {
+		expect(findFences(['> ```js', '> a', '', '> ```'].join('\n'))).toEqual([]);
+	});
+
+	it('finds a later block after a quoted fence that the quote ended', () => {
+		const note = ['> ```js', '> a', 'text', '```go', 'b', '```'].join('\n');
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['go']);
+	});
+
+	it('stops at a quote that is less deep than the opening line', () => {
+		const note = ['> > ```js', '> > a', '> text', '> > ```'].join('\n');
+		expect(findFences(note)).toEqual([]);
+	});
+
+	it('keeps an unclosed outer fence open to the end of the note', () => {
+		const note = ['````md', '```js', 'x', '```', 'more'].join('\n');
+		expect(findFences(note)).toEqual([]);
+	});
+
+	it('does not find fences inside an unclosed fence of another kind', () => {
+		expect(findFences('~~~\n```js\nx\n```')).toEqual([]);
+	});
 });

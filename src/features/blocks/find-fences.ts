@@ -156,9 +156,7 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	return { marker, prefix, infoString, quoteDepth, indent, containerIndent };
 }
 
-function closes(open: OpenFence, line: string): boolean {
-	const rest = withoutQuotes(line, open.quoteDepth);
-	if (rest === null) return false;
+function closes(open: OpenFence, rest: Remainder): boolean {
 	if (leadingColumns(rest) > open.containerIndent + maxFenceIndent) return false;
 	const fence = rest.text.trim();
 	const fenceCharacter = open.marker.charAt(0);
@@ -168,6 +166,23 @@ function closes(open: OpenFence, line: string): boolean {
 function stripPrefix(line: string, open: OpenFence): string {
 	const rest = withoutQuotes(line, open.quoteDepth) ?? { text: line, column: 0 };
 	return withoutIndent(rest, open.indent);
+}
+
+/**
+ * The line that closes the fence, or null when it is never closed. An unclosed fence runs to the
+ * end of its container: the note, or the quote that ends it.
+ */
+function findClose(
+	lines: string[],
+	from: number,
+	open: OpenFence,
+): { closeIndex: number | null; next: number } {
+	for (let index = from; index < lines.length; index++) {
+		const rest = withoutQuotes(lines[index] ?? '', open.quoteDepth);
+		if (rest === null) return { closeIndex: null, next: index };
+		if (closes(open, rest)) return { closeIndex: index, next: index + 1 };
+	}
+	return { closeIndex: null, next: lines.length };
 }
 
 /** Finds every closed fenced block in a note. Pure: reads text only. */
@@ -187,10 +202,9 @@ export function findFences(note: string): Fence[] {
 		if (opening.containerIndent > 0) {
 			list = { quoteDepth: opening.quoteDepth, contentIndent: opening.containerIndent };
 		}
-		let closeIndex = index + 1;
-		while (closeIndex < lines.length && !closes(opening, lines[closeIndex] ?? '')) closeIndex++;
-		if (closeIndex >= lines.length) {
-			index++;
+		const { closeIndex, next } = findClose(lines, index + 1, opening);
+		if (closeIndex === null) {
+			index = next;
 			continue;
 		}
 		const body = lines
@@ -205,7 +219,7 @@ export function findFences(note: string): Fence[] {
 			closeLine: closeIndex,
 			prefix: opening.prefix,
 		});
-		index = closeIndex + 1;
+		index = next;
 	}
 	return fences;
 }
