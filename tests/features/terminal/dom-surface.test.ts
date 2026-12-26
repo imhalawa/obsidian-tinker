@@ -231,6 +231,18 @@ describe('DOM output surface', () => {
 		expect(lines().join('')).toContain('hello');
 	});
 
+	it('drops a long escape code cut by a newline in the same write', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}\nhello\n`);
+		expect(lines().join('|')).toBe('|hello');
+	});
+
+	it('drops a short escape code cut by a newline', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'a\u001b[12\nhello\n');
+		expect(lines()).toEqual(['a', 'hello']);
+	});
+
 	it.each([
 		['64 characters, kept until it finishes', 62],
 		['65 characters, discarded', 63],
