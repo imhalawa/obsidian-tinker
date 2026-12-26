@@ -23,7 +23,7 @@ async function waitUntil(done: () => boolean, milliseconds: number): Promise<voi
 // end of the parent tells the driver to leave.
 describe.skipIf(process.platform === 'win32')('Java driver: when its parent process ends', () => {
 	it('ends itself and the Java process of the session', async () => {
-		const script = `( echo "$$" >&2; exec sleep 120 ) | ${javaCommand} "$1" & echo "$!"; wait`;
+		const script = `sh -c 'echo "$$" >&2; exec sleep 120' | ${javaCommand} "$1" & echo "$!"; wait`;
 		const shell = spawn('sh', ['-c', script, 'sh', javaDriverPath], {
 			stdio: ['ignore', 'pipe', 'pipe'],
 		});
