@@ -217,7 +217,9 @@ final class Splitter {
 		}
 		var members = readMembers(text);
 		var first = members.trees().isEmpty() ? null : members.trees().get(0);
-		boolean declaration = first instanceof ClassTree || first instanceof MethodTree method && method.getReturnType() != null;
+		// A method needs a name. javac reads a call that misses its `;` as a method without one.
+		boolean declaration = first instanceof ClassTree || first instanceof MethodTree method
+				&& method.getReturnType() != null && !method.getName().contentEquals("<error>");
 		return declaration
 				? piece(Kind.DECLARATION, text, start, true, false, members)
 				: new Piece(Kind.STATEMENT, text, start, true, false, false, List.of());

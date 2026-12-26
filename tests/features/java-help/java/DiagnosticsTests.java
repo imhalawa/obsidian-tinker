@@ -32,6 +32,8 @@ public class DiagnosticsTests {
 				"int n = 5\nString s = \"a\";");
 		reports("underlines it at the end of the note too", "0:8-0:9 ';' expected",
 				"int n = 5");
+		reports("asks for the semicolon after a call, not for something else", "0:14-0:15 ';' expected",
+				"IO.println(\"a\")\nIO.println(\"b\");");
 		reports("underlines the closing brace of a method without a return",
 				"2:0-2:1 missing return statement",
 				"int f(int a) {\n  if (a > 0) return 1;\n}");
