@@ -6,7 +6,8 @@ Copilot reviews every new pull request by itself, because of the owner's account
 
 Merge a pull request only when all of these hold:
 
-- Copilot has finished its review of the latest commit, and the review recommends approval.
+- Copilot has finished its review of the latest commit. Wait for it. It posts a few minutes after each push.
+- The review says "Approval recommended", or "Needs a closer look" with "No open issues". "Changes recommended", or any open issue, blocks the merge.
 - CI is green.
 - Every review conversation is answered and resolved.
 
@@ -14,7 +15,7 @@ If you push a fix, wait for Copilot's review of the new commits when it makes on
 
 ## Comments
 
-- Read every comment. Fix it in the pull request, or reply with the reason when you disagree.
+- Read every comment. Handle all of them: fix it in the pull request, or reply with the reason when you disagree.
 - When you fix a comment, reply in one plain line that names the commit. When you decline it, reply in one plain line that gives the reason. Then resolve the conversation.
 - Comments can arrive after a merge. At the start of each session, list the comments on merged pull requests and handle the new ones in a small pull request under the same story.
 
