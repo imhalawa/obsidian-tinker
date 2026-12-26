@@ -73,6 +73,22 @@ describe('OutputLog colors kept with a line', () => {
 		expect(log.lines()[0]?.text).toBe(`${esc}[31m${'a'.repeat(10)}`);
 	});
 
+	it('closes a cut line that only inherited its color', () => {
+		const log = new OutputLog(5, 5);
+		log.write('stdout', `${esc}[31mx\n`);
+		log.write('stdout', `aaaaaa${esc}[0m\nplain\n`);
+		const texts = log.lines().map((line) => line.text);
+		expect(texts[1]?.endsWith(`${esc}[0m`)).toBe(true);
+		expect(texts[2]).toBe('plain');
+	});
+
+	it('keeps a very long run of color codes within a small bound', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${`${esc}[31m`.repeat(20_000)}abc\n`);
+		expect(log.lines()[0]?.text.length).toBeLessThan(200);
+		expect(log.lines()[0]?.text.endsWith('abc')).toBe(true);
+	});
+
 	it('tells the colors the stream ends in, also after a cut line', () => {
 		const log = new OutputLog(5, 10);
 		log.write('stdout', `${esc}[31m${'a'.repeat(30)}\n`);

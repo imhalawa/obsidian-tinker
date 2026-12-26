@@ -36,6 +36,8 @@ const escapeCharacter = String.fromCharCode(27);
 const resetCode = `${escapeCharacter}[0m`;
 /** A color or cursor code is short. A longer unfinished one is noise and is left in the text. */
 const longestUnfinishedEscape = 64;
+/** The most characters of color codes a saved line keeps in front of its text. */
+const longestLead = 64;
 
 /** A huge chunk is split in steps of this many lines, so old lines are dropped as it goes. */
 const evictEvery = 2_000;
@@ -233,22 +235,36 @@ export class OutputLog {
 
 	private clip(text: string, start: AnsiStyle = {}): string {
 		// The color codes a saved line starts with are not part of what the limit counts.
-		const lead = leadingCodes(text);
-		return text.length - lead > this.maxLineLength
-			? this.closed(
-					`${text.slice(0, lead)}${firstCharactersOf(text.slice(lead), this.maxLineLength)}${ellipsis}`,
-					start,
-				)
-			: text;
+		const { lead, rest } = this.splitLead(text, start);
+		return rest.length > this.maxLineLength
+			? this.closed(`${lead}${firstCharactersOf(rest, this.maxLineLength)}${ellipsis}`, start)
+			: `${lead}${rest}`;
+	}
+
+	/**
+	 * Splits off the color codes a line starts with. A program can send any number of them, so a long
+	 * run is replaced by the one code that gives the same colors, and the prefix stays short.
+	 */
+	private splitLead(text: string, start: AnsiStyle): { lead: string; rest: string } {
+		const end = leadingCodes(text);
+		const lead = text.slice(0, end);
+		return {
+			lead:
+				lead.length > longestLead
+					? `${resetCode}${styleCodes(endStyle(lead, start))}`
+					: lead,
+			rest: text.slice(end),
+		};
 	}
 
 	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
 	private join(line: PendingLine, text: string, style: AnsiStyle): void {
 		if (line.cut || line.dropped || text === '') return;
 		if (line.text === '') {
-			line.lead = leadingCodes(text);
-			line.text = text.slice(0, line.lead);
-			text = text.slice(line.lead);
+			const { lead, rest } = this.splitLead(text, style);
+			line.lead = lead.length;
+			line.text = lead;
+			text = rest;
 		}
 		const room = this.maxLineLength - (line.text.length - line.lead);
 		if (text.length <= room) {
@@ -313,7 +329,7 @@ export class OutputLog {
 
 	/** Ends a clipped line with a reset when its colors would run on into the next line. */
 	private closed(text: string, start: AnsiStyle): string {
-		if (!text.includes(escapeCharacter)) return text;
+		if (!text.includes(escapeCharacter) && styleCodes(start) === '') return text;
 		return styleCodes(endStyle(text, start)) === '' ? text : `${text}${resetCode}`;
 	}
 

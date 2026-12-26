@@ -38,7 +38,10 @@ const escapeCharacter = String.fromCharCode(27);
 
 /** The end of the escape code that starts at `start`, or the end of the text when it is cut short. */
 function escapeEnd(text: string, start: number): number {
-	if (text[start + 1] !== '[') return Math.min(start + 2, text.length);
+	if (text[start + 1] !== '[') {
+		// A bare escape before a line break or carriage return ends there, so those stay in the text.
+		return text.charCodeAt(start + 1) < 0x20 ? start + 1 : Math.min(start + 2, text.length);
+	}
 	for (let index = start + 2; index < text.length; index++) {
 		const code = text.charCodeAt(index);
 		if (code >= 0x40 && code <= 0x7e) return index + 1;
