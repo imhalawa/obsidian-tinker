@@ -7,7 +7,17 @@ Run the code blocks in your notes, with a terminal under each block. Desktop onl
 1. Download `main.js`, `manifest.json` and `styles.css` from this release.
 2. In your vault, create the folder `.obsidian/plugins/tinker/` (on Windows `<vault>\.obsidian\plugins\tinker\`) and put the three files in it.
 3. In Obsidian, open Settings, Community plugins, turn on community plugins, and enable Tinker.
-4. Install the tools for your language and put them on your PATH: a JDK 25 for Java, Python, or Go.
+4. Install the tools for your language and put them on your PATH (see Requirements).
+
+## Requirements
+
+| Language | Minimum | Notes                                                                                                   |
+| -------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| Java     | 25      | A JDK. 25 is needed for a file with no class around its code. Older JDKs (11 and up) run classic files. |
+| Python   | 3.10    | On Windows the command is `python`, on macOS and Linux `python3`.                                       |
+| Go       | 1.24    | Runs a single file with `go run`.                                                                       |
+
+Obsidian 1.13.1 or newer, on desktop. These versions are tested in CI on Linux and Windows.
 
 ## What works
 
