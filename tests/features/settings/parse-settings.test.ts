@@ -11,6 +11,7 @@ const defaults = {
 	showLineNumbers: true,
 	wrapLines: true,
 	shareJavaDefinitions: true,
+	shiftEnterRuns: true,
 };
 
 describe('parseSettings', () => {
@@ -32,6 +33,7 @@ describe('parseSettings', () => {
 			showLineNumbers: false,
 			wrapLines: false,
 			shareJavaDefinitions: false,
+			shiftEnterRuns: false,
 			languages: [{ key: 'node', command: 'node {file}', extension: 'js' }],
 		};
 		expect(parseSettings(saved, 'linux')).toEqual(saved);
@@ -129,5 +131,11 @@ describe('parseSettings', () => {
 		expect(parseSettings({ shareJavaDefinitions: 'no' }, 'linux').shareJavaDefinitions).toBe(
 			true,
 		);
+	});
+
+	it('lets Shift+Enter run a block unless the user turned that off', () => {
+		expect(parseSettings({}, 'linux').shiftEnterRuns).toBe(true);
+		expect(parseSettings({ shiftEnterRuns: false }, 'linux').shiftEnterRuns).toBe(false);
+		expect(parseSettings({ shiftEnterRuns: 'no' }, 'linux').shiftEnterRuns).toBe(true);
 	});
 });

@@ -11,6 +11,8 @@ export interface TinkerSettings {
 	wrapLines: boolean;
 	/** Java blocks of one note run in one session and see each other's definitions. */
 	shareJavaDefinitions: boolean;
+	/** Shift+Enter inside a block runs it and moves to the next block. */
+	shiftEnterRuns: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -77,5 +79,6 @@ export function parseSettings(data: unknown, platform: NodeJS.Platform): TinkerS
 		showLineNumbers: saved['showLineNumbers'] !== false,
 		wrapLines: saved['wrapLines'] !== false,
 		shareJavaDefinitions: saved['shareJavaDefinitions'] !== false,
+		shiftEnterRuns: saved['shiftEnterRuns'] !== false,
 	};
 }

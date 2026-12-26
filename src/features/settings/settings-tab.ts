@@ -119,6 +119,17 @@ export class TinkerSettingTab extends PluginSettingTab {
 			},
 			{
 				type: 'group',
+				heading: 'Keys',
+				items: [
+					{
+						name: 'Shift+Enter runs the block',
+						desc: 'Inside a block you can run, Shift+Enter runs it and moves to the next block, as in Jupyter. Outside a block it keeps its normal meaning.',
+						control: { type: 'toggle', key: 'shiftEnterRuns', defaultValue: true },
+					},
+				],
+			},
+			{
+				type: 'group',
 				heading: 'Output',
 				items: [
 					{

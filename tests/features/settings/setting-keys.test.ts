@@ -21,6 +21,7 @@ describe('readSettingValue', () => {
 		['a plain setting', 'maxOutputLines', 5000],
 		['a switch', 'wrapLines', true],
 		['the Java sharing switch', 'shareJavaDefinitions', true],
+		['the Shift+Enter switch', 'shiftEnterRuns', true],
 		['an unknown key', 'nothing', undefined],
 		['a language that does not exist', 'languages.9.command', undefined],
 		['an unknown language field', 'languages.0.env', undefined],
@@ -81,5 +82,11 @@ describe('writeSettingValue', () => {
 		const value = settings();
 		writeSettingValue(value, 'shareJavaDefinitions', false);
 		expect(value.shareJavaDefinitions).toBe(false);
+	});
+
+	it('writes the Shift+Enter switch', () => {
+		const value = settings();
+		writeSettingValue(value, 'shiftEnterRuns', false);
+		expect(value.shiftEnterRuns).toBe(false);
 	});
 });
