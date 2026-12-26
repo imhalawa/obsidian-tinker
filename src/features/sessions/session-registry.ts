@@ -3,6 +3,16 @@ import { findLanguage } from '../language-map';
 import { hashCode, type SavedOutputStore } from '../saved-output';
 import type { RunHandle, RunListeners, RunRequest } from '../runner';
 import type { TinkerSettings } from '../settings';
+import type { SessionRunTarget } from './session-runner';
+
+/** Blocks that run in a session shared by the blocks of a note, instead of on their own. */
+export interface SharedRunDependencies {
+	/** True when a block of this language and code runs in the shared session. Read at each run. */
+	accepts(languageKey: string, code: string): boolean;
+	start(target: SessionRunTarget, request: RunRequest, listeners: RunListeners): RunHandle;
+	/** Ends the sessions of a note, or of every note inside a folder. Their variables are lost. */
+	endSessionsInside(path: string): void;
+}
 
 export interface SessionRegistryDependencies {
 	getSettings(): TinkerSettings;
@@ -15,6 +25,8 @@ export interface SessionRegistryDependencies {
 	now(): number;
 	scheduler: Scheduler;
 	start(request: RunRequest, listeners: RunListeners): RunHandle;
+	/** Without it every block runs on its own. */
+	shared?: SharedRunDependencies;
 }
 
 export type RunOutcome = { kind: 'started' } | { kind: 'unknown-language'; language: string };
@@ -54,8 +66,17 @@ export class SessionRegistry {
 	sessionFor(path: string, index: number, code: string): BlockSession {
 		const existing = this.slots.get(keyOf(path, index));
 		if (existing) return existing.session;
+		const shared = this.dependencies.shared;
+		let own: Slot | undefined;
 		const session = new BlockSession({
-			start: (request, listeners) => this.dependencies.start(request, listeners),
+			start: (request, listeners) =>
+				own && shared?.accepts(request.entry.key, request.code)
+					? shared.start(
+							{ note: own.path, blockId: `block-${own.index}` },
+							request,
+							listeners,
+						)
+					: this.dependencies.start(request, listeners),
 			scheduler: this.dependencies.scheduler,
 			waitingAfterMilliseconds: () => this.dependencies.getSettings().waitingMilliseconds,
 			maxLines: () => this.dependencies.getSettings().maxOutputLines,
@@ -69,14 +90,8 @@ export class SessionRegistry {
 				durationMs: saved.entry.durationMs,
 			});
 		}
-		this.slots.set(keyOf(path, index), {
-			session,
-			path,
-			holds: 0,
-			runs: 0,
-			index,
-			stopping: false,
-		});
+		own = { session, path, holds: 0, runs: 0, index, stopping: false };
+		this.slots.set(keyOf(path, index), own);
 		return session;
 	}
 
@@ -89,7 +104,7 @@ export class SessionRegistry {
 		const entry = findLanguage(this.dependencies.getSettings().languages, language);
 		if (!entry) return { kind: 'unknown-language', language };
 		const session = this.sessionFor(path, index, code);
-		if (session.state.kind === 'running') return { kind: 'started' };
+		if (session.active) return { kind: 'started' };
 		session.run({
 			entry,
 			code,
@@ -114,7 +129,7 @@ export class SessionRegistry {
 
 	clear(path: string, index: number): void {
 		const slot = this.slots.get(keyOf(path, index));
-		if (slot?.session.state.kind === 'running') return;
+		if (slot?.session.active) return;
 		slot?.session.clear();
 		this.dependencies.store.forget(path, index);
 		this.dependencies.persist();
@@ -122,6 +137,8 @@ export class SessionRegistry {
 
 	/** Handles a renamed note or folder. */
 	rename(oldPath: string, newPath: string): void {
+		// A session cannot move to another path, so the blocks of the note start a new one.
+		this.dependencies.shared?.endSessionsInside(oldPath);
 		// Obsidian refuses to rename onto an existing note, so nothing at the new path needs to go.
 		this.dependencies.store.rename(oldPath, newPath);
 		for (const [key, slot] of [...this.slots]) {
@@ -138,6 +155,7 @@ export class SessionRegistry {
 
 	/** Handles a deleted note or folder. */
 	removeNote(path: string): void {
+		this.dependencies.shared?.endSessionsInside(path);
 		for (const [key, slot] of [...this.slots]) {
 			if (!isInside(slot.path, path)) continue;
 			slot.session.dispose();
@@ -156,7 +174,7 @@ export class SessionRegistry {
 		for (const slot of [...this.slots.values()]) {
 			if (openPaths.has(slot.path) || slot.holds > 0) continue;
 			const { session } = slot;
-			if (session.state.kind !== 'running') {
+			if (!session.active) {
 				this.letGoAfterSave(slot);
 				continue;
 			}
@@ -214,7 +232,7 @@ export class SessionRegistry {
 		if (this.slots.get(key) !== slot || slot.holds > 0) return;
 		// The note may have been opened again while the stopped run was being saved.
 		if (this.dependencies.openPaths().has(slot.path)) return;
-		if (slot.session.state.kind === 'running') return;
+		if (slot.session.active) return;
 		slot.session.dispose();
 		this.slots.delete(key);
 	}
@@ -254,16 +272,24 @@ export class SessionRegistry {
 			.catch(() => undefined);
 	}
 
+	/** Asks the block to stop and keep its variables. Only blocks that run in a session can be interrupted. */
+	interrupt(path: string, index: number): void {
+		this.slots.get(keyOf(path, index))?.session.interrupt();
+	}
+
+	canInterrupt(path: string, index: number): boolean {
+		return this.slots.get(keyOf(path, index))?.session.canInterrupt ?? false;
+	}
+
 	/** Stops every running program but keeps the sessions and their output. */
 	stopAll(): void {
 		for (const slot of this.slots.values()) {
-			if (slot.session.state.kind === 'running') slot.session.stop().catch(() => undefined);
+			if (slot.session.active) slot.session.stop().catch(() => undefined);
 		}
 	}
 
 	runningCount(): number {
-		return [...this.slots.values()].filter((slot) => slot.session.state.kind === 'running')
-			.length;
+		return [...this.slots.values()].filter((slot) => slot.session.active).length;
 	}
 
 	/**
@@ -279,7 +305,7 @@ export class SessionRegistry {
 	private async stopAndDispose(slot: Slot): Promise<void> {
 		const { session } = slot;
 		try {
-			if (session.state.kind !== 'running') return;
+			if (!session.active) return;
 			let timer: unknown;
 			const timeout = new Promise<void>((resolve) => {
 				timer = this.dependencies.scheduler.setTimer(resolve, unloadWaitMilliseconds);

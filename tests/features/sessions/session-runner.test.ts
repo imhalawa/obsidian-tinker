@@ -284,11 +284,7 @@ describe('session runner: how the block ends', () => {
 			{ kind: 'rejected', reason: 'duplicate-id' },
 			'This block is already queued.',
 		],
-		[
-			'a busy session',
-			{ kind: 'rejected', reason: 'busy' },
-			'The session is busy. Try again.',
-		],
+		['a busy session', { kind: 'rejected', reason: 'busy' }, 'The session is busy. Try again.'],
 	])('cannot start for %s', async (_name, outcome, word) => {
 		const { begin, reached, finish } = setup();
 		const handle = begin();
