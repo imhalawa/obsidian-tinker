@@ -50,7 +50,7 @@ function popupItem(found: Completion, blockStart: number): CompletionItem[] {
 export function createJavaSource(java: Pick<JavaHelp, 'complete'>): CompletionSource {
 	return {
 		async complete({ language, blockText, offsetInBlock, earlierBlocks, explicit }) {
-			if (language !== 'java') return null;
+			if (language.toLowerCase() !== 'java') return null;
 			const wordStart = wordStartBefore(blockText, offsetInBlock);
 			const typed = blockText.slice(wordStart, offsetInBlock);
 			const before = blockText.slice(0, wordStart);

@@ -160,6 +160,14 @@ describe('the Java completion source', () => {
 		expect(asked).toEqual([]);
 	});
 
+	it('asks for a language key written with capitals', async () => {
+		const { source, asked } = setup([found('counter')]);
+
+		await source.complete(request('cou|', { language: 'Java' }));
+
+		expect(asked).toHaveLength(1);
+	});
+
 	it('asks with nothing typed when the list was asked for', async () => {
 		const { source, asked } = setup([found('counter')]);
 
