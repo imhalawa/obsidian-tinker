@@ -61,6 +61,18 @@ function setup(options: { stuckBlocks?: string[] } = {}) {
 	};
 }
 
+class CountingPromise extends Promise<void> {
+	handlers = 0;
+
+	override then<A = void, B = never>(
+		onFulfilled?: ((value: void) => A | PromiseLike<A>) | null,
+		onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+	): Promise<A | B> {
+		this.handlers++;
+		return super.then(onFulfilled, onRejected);
+	}
+}
+
 describe('SessionRegistry', () => {
 	it('gives the same session for the same note and block', () => {
 		const { registry } = setup();
@@ -494,5 +506,37 @@ describe('SessionRegistry', () => {
 			expect(store.find('b.md', 0, hashCode('fine'))?.entry.exitCode).toBeNull(),
 		);
 		expect(registry.runningCount()).toBe(1);
+	});
+
+	it('saves a finished run whose bar went away before the save continuation', async () => {
+		const { registry, started, store } = setup();
+		registry.sessionFor('a.md', 0, 'code');
+		const release = registry.hold('a.md', 0);
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 3 });
+		while (session.state.kind === 'running') await Promise.resolve();
+		release();
+		registry.stopClosedNotes(new Set());
+		await vi.waitFor(() =>
+			expect(store.find('a.md', 0, hashCode('code'))?.entry.exitCode).toBe(0),
+		);
+		await Promise.resolve();
+		expect(registry.sessionFor('a.md', 0, 'code')).not.toBe(session);
+	});
+
+	it('registers one completion handler per run however often a stuck run is checked', async () => {
+		const { registry } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		const session = registry.sessionFor('a.md', 0, 'stuck');
+		// A fake that never settles, like the stuck run, and counts every handler put on it.
+		const counting = new CountingPromise(() => undefined);
+		session.settled = () => counting;
+		for (let attempt = 0; attempt < 20; attempt++) {
+			registry.stopClosedNotes(new Set());
+			await Promise.resolve();
+			await Promise.resolve();
+		}
+		expect(counting.handlers).toBe(1);
 	});
 });

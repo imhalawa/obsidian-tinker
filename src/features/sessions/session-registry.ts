@@ -36,6 +36,10 @@ interface Slot {
 	stopping: boolean;
 	/** Counts the runs started. */
 	runs: number;
+	/** The save of the latest run, until it has happened. */
+	saving?: Promise<void>;
+	/** The run that has a completion watcher. One watcher per run, however often stops are tried. */
+	watching?: number;
 	/** The code of the run in progress. */
 	runCode?: string;
 }
@@ -96,7 +100,14 @@ export class SessionRegistry {
 			slot.runCode = code;
 			slot.runs++;
 		}
-		void session.settled().then(() => this.saveResult(session, code));
+		const saving: Promise<void> = session.settled().then(() => {
+			try {
+				this.saveResult(session, code);
+			} finally {
+				if (slot?.saving === saving) slot.saving = undefined;
+			}
+		});
+		if (slot) slot.saving = saving;
 		return { kind: 'started' };
 	}
 
@@ -145,24 +156,27 @@ export class SessionRegistry {
 			if (openPaths.has(slot.path) || slot.holds > 0) continue;
 			const { session } = slot;
 			if (session.state.kind !== 'running') {
-				this.letGo(slot);
+				this.letGoAfterSave(slot);
 				continue;
 			}
 			if (!stopRunning) continue;
+			const run = slot.runs;
+			// One watcher per run, so failed stops that are retried do not pile up handlers.
+			// Taken before stopping, so a later run of the same block is not waited for.
+			if (slot.watching !== run) {
+				slot.watching = run;
+				const done = () => {
+					if (slot.runs === run) this.letGoAfterSave(slot);
+				};
+				void session.settled().then(done, done);
+			}
 			// One stop at a time. A stop that came back without ending the run can be tried again.
 			if (slot.stopping) continue;
-			const run = slot.runs;
 			slot.stopping = true;
-			// Taken before stopping, so a later run of the same block is not waited for.
-			const ended = session.settled();
 			const attempted = () => {
 				slot.stopping = false;
 			};
 			session.stop().then(attempted, attempted);
-			const done = () => {
-				if (slot.runs === run) this.letGo(slot);
-			};
-			void ended.then(done, done);
 		}
 	}
 
@@ -177,6 +191,20 @@ export class SessionRegistry {
 			released = true;
 			slot.holds--;
 		};
+	}
+
+	/** Waits for the save of the run that just ended, then checks again before letting go. */
+	private letGoAfterSave(slot: Slot): void {
+		const { saving } = slot;
+		if (!saving) {
+			this.letGo(slot);
+			return;
+		}
+		const run = slot.runs;
+		const again = () => {
+			if (slot.runs === run) this.letGo(slot);
+		};
+		void saving.then(again, again);
 	}
 
 	/** Disposes a settled session that no bar shows. Saved output brings it back. */
