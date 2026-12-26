@@ -1,4 +1,4 @@
-import { RangeSetBuilder, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { RangeSetBuilder, StateField, type EditorState } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import type { TinkerSettings } from '../settings';
 import { codeLineNumbers } from './code-lines';
