@@ -1795,10 +1795,8 @@ public final class TinkerShell {
 
     /** Reads messages from Tinker and runs the blocks, one at a time. */
     static final class Driver {
-        private static final Object STOP = new Object();
-
         private final Output output;
-        private final BlockingQueue<Object> runs = new LinkedBlockingQueue<>();
+        private final BlockingQueue<Map<String, Object>> runs = new LinkedBlockingQueue<>();
         private Session session;
         private int runCount;
 
@@ -1818,13 +1816,7 @@ public final class TinkerShell {
                     parent -> parent.onExit().thenRun(this::leave));
             output.send(Json.object("type", "ready"));
             for (;;) {
-                Object next = runs.take();
-                if (next == STOP) {
-                    output.flush();
-                    return;
-                }
-                @SuppressWarnings("unchecked")
-                Map<String, Object> message = (Map<String, Object>) next;
+                Map<String, Object> message = runs.take();
                 handleRun((String) message.get("id"), (String) message.get("code"));
             }
         }
@@ -1835,7 +1827,12 @@ public final class TinkerShell {
                         new InputStreamReader(new FileInputStream(FileDescriptor.in), StandardCharsets.UTF_8), 1 << 16);
                 String line;
                 while ((line = input.readLine()) != null) {
-                    dispatch(line);
+                    try {
+                        dispatch(line);
+                    } catch (RuntimeException | StackOverflowError e) {
+                        // One bad message must not leave the driver deaf to all the next ones.
+                        note("ignored a message that could not be handled: " + e);
+                    }
                 }
             } catch (IOException e) {
                 note("could not read: " + e);
