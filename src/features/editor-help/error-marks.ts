@@ -13,6 +13,8 @@ export interface BlockError {
 interface Mark extends BlockError {
 	/** Which block of the language it belongs to. */
 	block: number;
+	/** The block changed since the error was found, so it waits for a new check. */
+	stale?: boolean;
 }
 
 interface Marks {
@@ -51,6 +53,7 @@ function afterChange(marks: Marks, transaction: Transaction, language: string): 
 		)
 		.map((mark) => ({
 			...mark,
+			stale: mark.stale || mark.block === changed,
 			from: changes.mapPos(mark.from, 1),
 			to: changes.mapPos(mark.to, -1),
 		}));
@@ -74,7 +77,8 @@ export function createErrorMarks(language: string) {
 				if (effect.is(clear)) next = none;
 				if (!effect.is(setErrors)) continue;
 				const { block, bodies, errors } = effect.value;
-				const others = next.errors.filter((mark) => mark.block !== block);
+				// A stale block whose own check was overtaken by this one gets no new result.
+				const others = next.errors.filter((mark) => mark.block !== block && !mark.stale);
 				next = {
 					bodies,
 					errors: [...others, ...errors.map((error) => ({ ...error, block }))],
