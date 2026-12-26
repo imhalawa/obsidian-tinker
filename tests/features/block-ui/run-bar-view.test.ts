@@ -15,6 +15,8 @@ function setup(options: { olderCode?: boolean } = {}) {
 		focus: () => undefined,
 		dispose: () => undefined,
 	};
+	const tooltips = new Map<Element, string>();
+	let tooltipCalls = 0;
 	let timer: (() => void) | null = null;
 	const scheduler: Scheduler = {
 		now: () => 0,
@@ -60,6 +62,10 @@ function setup(options: { olderCode?: boolean } = {}) {
 		session,
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
+		setTooltip: (element, text) => {
+			tooltips.set(element, text);
+			tooltipCalls++;
+		},
 		onRun: () => {
 			calls.run++;
 			session.run(request);
@@ -77,7 +83,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	document.body.append(bar.element);
 	const button = (name: string) =>
 		[...bar.element.querySelectorAll('button')].find(
-			(candidate) => candidate.textContent === name && !candidate.hidden,
+			(candidate) => candidate.getAttribute('aria-label') === name && !candidate.hidden,
 		) ?? null;
 	const input = () => {
 		const field = bar.element.querySelector<HTMLInputElement>('input');
@@ -86,8 +92,11 @@ function setup(options: { olderCode?: boolean } = {}) {
 	const status = () => bar.element.querySelector('[role="status"]')?.textContent;
 	return {
 		bar,
+		context,
 		session,
 		written,
+		tooltips,
+		tooltipCalls: () => tooltipCalls,
 		calls,
 		inputs,
 		button,
@@ -114,8 +123,66 @@ describe('run bar', () => {
 		const { button, status, bar } = setup();
 		expect(button('Run')).not.toBeNull();
 		expect(button('Stop')).toBeNull();
-		expect(status()).toBe('Ready');
+		expect(status()).toBe('');
 		expect(bar.element.getAttribute('aria-label')).toBe('Run bar for block 2, java');
+	});
+
+	it('uses icon buttons with a name and no text', () => {
+		const { bar, button } = setup();
+		const run = button('Run');
+		expect(run?.textContent).toBe('');
+		expect(run?.querySelector('svg')).not.toBeNull();
+		for (const candidate of bar.element.querySelectorAll('button'))
+			expect(candidate.getAttribute('aria-label')).toBeTruthy();
+	});
+
+	it('shows a tooltip with the name of each button, and renames it with the button', async () => {
+		const { button, tooltips, end, print } = setup();
+		const run = button('Run');
+		expect(tooltips.get(run as Element)).toBe('Run');
+		run?.click();
+		print('x\n');
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(tooltips.get(button('Run again') as Element)).toBe('Run again');
+		expect(tooltips.get(button('Clear output') as Element)).toBe('Clear output');
+	});
+
+	it('does not set a tooltip again while the button keeps its name', () => {
+		const { button, tooltipCalls, print } = setup();
+		button('Run')?.click();
+		const before = tooltipCalls();
+		print('a\n');
+		print('b\n');
+		expect(tooltipCalls()).toBe(before);
+	});
+
+	it('shows the terminal for a session that is already running', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		const second = createRunBar({ ...first.context, session: first.session });
+		expect(second.element.querySelector('.tinker-terminal')?.hasAttribute('hidden')).toBe(
+			false,
+		);
+	});
+
+	it.each([['Run', 'none']])('marks the idle state as %s', (_label, mark) => {
+		expect(setup().bar.element.querySelector('.tinker-mark')?.className).toContain(mark);
+	});
+
+	it('marks running, waiting, finished and failed', async () => {
+		const { button, bar, fireTimer, print, end } = setup();
+		const mark = () => bar.element.querySelector('.tinker-mark');
+		button('Run')?.click();
+		expect(mark()?.className).toContain('tinker-mark-running');
+		print('Name? ');
+		fireTimer();
+		expect(mark()?.className).toContain('tinker-mark-waiting');
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(mark()?.className).toContain('tinker-mark-ok');
+		expect(mark()?.querySelector('svg')).not.toBeNull();
+		button('Run again')?.click();
+		await end({ kind: 'exited', exitCode: 2, signal: null, durationMs: 1 });
+		expect(mark()?.className).toContain('tinker-mark-error');
 	});
 
 	it('does not create the terminal before there is output', () => {
@@ -155,7 +222,7 @@ describe('run bar', () => {
 		const { button, status, input, end } = setup();
 		button('Run')?.click();
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400 });
-		expect(status()).toBe('Finished, exit 0, 0.4 s');
+		expect(status()).toBe('Finished in 0.4 s');
 		expect(button('Run again')).not.toBeNull();
 		expect(input()).toBeNull();
 	});
@@ -167,7 +234,7 @@ describe('run bar', () => {
 			exitCode: 0,
 			durationMs: 100,
 		});
-		expect(bar.status()).toBe('Output is from older code. Finished, exit 0, 0.1 s');
+		expect(bar.status()).toBe('Output is from older code. 0.1 s');
 	});
 
 	it('shows saved output in the terminal when the bar is created over a restored session', () => {
@@ -193,6 +260,7 @@ describe('run bar', () => {
 			session,
 			blockLabel: 'b',
 			isOlderCode: () => false,
+			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
 			createSurface: () => ({
@@ -207,12 +275,12 @@ describe('run bar', () => {
 
 	it('offers Clear when there is output and not while running', async () => {
 		const { button, print, end, calls, cleared } = setup();
-		expect(button('Clear')).toBeNull();
+		expect(button('Clear output')).toBeNull();
 		button('Run')?.click();
 		print('x\n');
-		expect(button('Clear')).toBeNull();
+		expect(button('Clear output')).toBeNull();
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
-		button('Clear')?.click();
+		button('Clear output')?.click();
 		expect(calls.clear).toBe(1);
 		expect(cleared()).toBeGreaterThan(0);
 	});
@@ -307,7 +375,7 @@ describe('run bar', () => {
 		button('Run')?.click();
 		print('x\n');
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
-		button('Clear')?.click();
+		button('Clear output')?.click();
 		expect(bar.element.querySelector<HTMLElement>('.tinker-terminal')?.hidden).toBe(true);
 	});
 
