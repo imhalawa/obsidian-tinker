@@ -9,9 +9,11 @@ import { TinkerPage } from './support/tinker-page';
  * export window is another path, so it still needs a hand check. Needs `pdftotext`: CI on Linux
  * has it, and the flow is skipped where it is missing.
  */
-// In CI the tool must exist, so a lost package fails the build instead of skipping the flow.
+// On Linux CI the tool must exist, so a lost package fails the build instead of skipping the flow.
+// The Windows job has no poppler, so the flow is skipped there.
 const pdftotext =
-	process.env['CI'] !== undefined || spawnSync('pdftotext', ['-v']).error === undefined;
+	(process.env['CI'] !== undefined && process.platform === 'linux') ||
+	spawnSync('pdftotext', ['-v']).error === undefined;
 
 let app: ObsidianApp;
 let page: TinkerPage;
