@@ -5,9 +5,13 @@ import type { BlockEvent, BlockState, SavedRun, Scheduler } from './block-state'
 export interface BlockSessionOptions {
 	start(request: RunRequest, listeners: RunListeners): RunHandle;
 	scheduler: Scheduler;
-	waitingAfterMilliseconds: number;
-	maxLines: number;
+	/** A function reads the current setting each time, so changes reach blocks that already exist. */
+	waitingAfterMilliseconds: number | (() => number);
+	maxLines: number | (() => number);
 }
+
+const read = (value: number | (() => number)): number =>
+	typeof value === 'number' ? value : value();
 
 type Listener = (event: BlockEvent) => void;
 
@@ -24,7 +28,7 @@ export class BlockSession {
 	private readonly listeners = new Set<Listener>();
 
 	constructor(private readonly options: BlockSessionOptions) {
-		this.log = new OutputLog(options.maxLines);
+		this.log = new OutputLog(read(options.maxLines));
 	}
 
 	/** True while the program runs and its input has not been ended. */
@@ -38,7 +42,7 @@ export class BlockSession {
 	}
 
 	run(request: RunRequest): void {
-		if (this.state.kind === 'running') return;
+		if (this.disposed || this.state.kind === 'running') return;
 		let handle: RunHandle;
 		try {
 			handle = this.options.start(request, {
@@ -53,7 +57,7 @@ export class BlockSession {
 			});
 			return;
 		}
-		this.log = new OutputLog(this.options.maxLines);
+		this.log = new OutputLog(read(this.options.maxLines));
 		this.lastOutputOpen = false;
 		this.inputClosed = false;
 		this.emit({ kind: 'cleared' });
@@ -98,7 +102,7 @@ export class BlockSession {
 
 	clear(): void {
 		if (this.state.kind === 'running') return;
-		this.log = new OutputLog(this.options.maxLines);
+		this.log = new OutputLog(read(this.options.maxLines));
 		this.emit({ kind: 'cleared' });
 		this.setState({ kind: 'idle' });
 	}
@@ -106,7 +110,7 @@ export class BlockSession {
 	/** Shows output saved from an earlier session of the plugin. */
 	restore(saved: SavedRun): void {
 		if (this.state.kind === 'running') return;
-		this.log = new OutputLog(this.options.maxLines);
+		this.log = new OutputLog(read(this.options.maxLines));
 		for (const line of saved.lines) {
 			if (line.stream === 'input') this.log.writeInput(line.text);
 			else this.log.write(line.stream, `${line.text}\n`);
@@ -142,10 +146,11 @@ export class BlockSession {
 
 	private scheduleWaitingCheck(): void {
 		this.cancelWaitingCheck();
+		if (this.inputClosed) return;
 		this.waitTimer = this.options.scheduler.setTimer(() => {
 			this.waitTimer = null;
 			if (this.state.kind === 'running' && this.lastOutputOpen) this.setWaiting(true);
-		}, this.options.waitingAfterMilliseconds);
+		}, read(this.options.waitingAfterMilliseconds));
 	}
 
 	private cancelWaitingCheck(): void {

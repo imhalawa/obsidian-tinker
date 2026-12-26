@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultLanguages } from '../../../src/features/language-map';
 import { SavedOutputStore, hashCode } from '../../../src/features/saved-output';
 import { SessionRegistry } from '../../../src/features/sessions';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 import { parseSettings } from '../../../src/features/settings';
 
-function setup() {
+function setup(options: { stuckBlocks?: string[] } = {}) {
 	const settings = parseSettings(null, 'linux');
 	const store = new SavedOutputStore();
 	const started: {
@@ -14,6 +14,10 @@ function setup() {
 		finish: (result: RunResult) => void;
 	}[] = [];
 	let persisted = 0;
+	const clock = { now: 0 };
+	let stops = 0;
+	const open = new Set<string>();
+	const timers: { task: () => void; delay: number }[] = [];
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
 		tempRoot: '/tmp/t',
@@ -21,7 +25,12 @@ function setup() {
 		store,
 		persist: () => void persisted++,
 		now: () => 1000,
-		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+		openPaths: () => open,
+		scheduler: {
+			now: () => clock.now,
+			setTimer: (task, delay) => (timers.push({ task, delay }), timers.length),
+			clearTimer: () => undefined,
+		},
 		start: (request, listeners) => {
 			let finish: (result: RunResult) => void = () => undefined;
 			const result = new Promise<RunResult>((resolve) => (finish = resolve));
@@ -32,14 +41,39 @@ function setup() {
 				writeInput: () => undefined,
 				closeInput: () => undefined,
 				stop: () => {
-					finish({ kind: 'stopped', durationMs: 0 });
+					stops++;
+					// A program that survives its kill: stop resolves and the run never ends.
+					if (!options.stuckBlocks?.includes(request.code))
+						finish({ kind: 'stopped', durationMs: 0 });
 					return Promise.resolve();
 				},
 			};
 			return handle;
 		},
 	});
-	return { registry, store, started, settings, persisted: () => persisted };
+	return {
+		registry,
+		store,
+		started,
+		settings,
+		open,
+		clock,
+		timers,
+		stops: () => stops,
+		persisted: () => persisted,
+	};
+}
+
+class CountingPromise extends Promise<void> {
+	handlers = 0;
+
+	override then<A = void, B = never>(
+		onFulfilled?: ((value: void) => A | PromiseLike<A>) | null,
+		onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+	): Promise<A | B> {
+		this.handlers++;
+		return super.then(onFulfilled, onRejected);
+	}
 }
 
 describe('SessionRegistry', () => {
@@ -156,11 +190,11 @@ describe('SessionRegistry', () => {
 		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
 	});
 
-	it('stops every running program when disposed', () => {
+	it('stops every running program when disposed', async () => {
 		const { registry } = setup();
 		registry.run('a.md', 0, 'java', 'x');
 		registry.run('b.md', 0, 'java', 'x');
-		registry.disposeAll();
+		await registry.disposeAll();
 		expect(registry.runningCount()).toBe(0);
 	});
 
@@ -208,7 +242,7 @@ describe('SessionRegistry', () => {
 		const { registry } = setup();
 		registry.run('a.md', 0, 'java', 'x');
 		const session = registry.sessionFor('a.md', 0, 'x');
-		registry.disposeAll();
+		await registry.disposeAll();
 		await session.settled();
 		expect(session.state.kind).toBe('stopped');
 	});
@@ -233,16 +267,6 @@ describe('SessionRegistry', () => {
 		await session.settled();
 		expect(session.state.kind).toBe('stopped');
 		expect(registry.runningCount()).toBe(0);
-	});
-
-	it('stops the session that a rename replaces', async () => {
-		const { registry } = setup();
-		registry.run('b.md', 0, 'java', 'x');
-		const old = registry.sessionFor('b.md', 0, 'x');
-		registry.sessionFor('a.md', 0, 'x');
-		registry.rename('a.md', 'b.md');
-		await old.settled();
-		expect(old.state.kind).toBe('stopped');
 	});
 
 	it('does not clear a block while it runs', () => {
@@ -272,5 +296,309 @@ describe('SessionRegistry', () => {
 		expect(session.state.kind).toBe('stopped');
 		registry.stop('b.md', 3);
 		expect(registry.runningCount()).toBe(0);
+	});
+
+	it('saves the output of a run that unloading stopped', async () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		started[0]?.listeners.onOutput('stdout', 'before unload\n');
+		await registry.disposeAll();
+		expect(store.find('a.md', 0, hashCode('x'))?.entry.lines).toEqual([
+			{ stream: 'stdout', text: 'before unload' },
+		]);
+	});
+
+	it('lets go of finished sessions of closed notes and brings their output back later', () => {
+		const { registry, store } = setup();
+		store.save('a.md', 0, {
+			codeHash: hashCode('x'),
+			exitCode: 0,
+			durationMs: 1,
+			savedAt: 1,
+			lines: [{ stream: 'stdout', text: 'kept' }],
+		});
+		const first = registry.sessionFor('a.md', 0, 'x');
+		registry.stopClosedNotes(new Set());
+		const second = registry.sessionFor('a.md', 0, 'x');
+		expect(second).not.toBe(first);
+		expect(second.log.lines().map((line) => line.text)).toEqual(['kept']);
+	});
+
+	it('reads the output limit from the current settings for blocks that already exist', () => {
+		const { registry, settings } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		settings.maxOutputLines = 7;
+		session.clear();
+		session.log.write('stdout', 'a\n'.repeat(20));
+		expect(session.log.lines()).toHaveLength(7);
+	});
+
+	it('keeps a session that a bar still shows when its note counts as closed', () => {
+		const { registry } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.hold('a.md', 0);
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+	});
+
+	it('lets go of a failed start when its note is closed and no bar shows it', async () => {
+		const { registry, started } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		started[0]?.finish({
+			kind: 'failed-to-start',
+			reason: 'command-not-found',
+			program: 'java',
+			message: 'missing',
+		});
+		await session.settled();
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
+	});
+
+	it('does not remove what a folder rename moved when the notes inside are renamed after it', () => {
+		const { registry } = setup();
+		registry.run('dirA/x.md', 0, 'java', 'x');
+		const session = registry.sessionFor('dirA/x.md', 0, 'x');
+		registry.rename('dirA', 'dirB');
+		registry.rename('dirA/x.md', 'dirB/x.md');
+		expect(registry.sessionFor('dirB/x.md', 0, 'x')).toBe(session);
+		expect(session.state.kind).toBe('running');
+	});
+
+	it('does not remove what a note rename moved when the folder is renamed after it', () => {
+		const { registry } = setup();
+		registry.run('dirA/x.md', 0, 'java', 'x');
+		const session = registry.sessionFor('dirA/x.md', 0, 'x');
+		registry.rename('dirA/x.md', 'dirB/x.md');
+		registry.rename('dirA', 'dirB');
+		expect(registry.sessionFor('dirB/x.md', 0, 'x')).toBe(session);
+		expect(session.state.kind).toBe('running');
+	});
+
+	it('saves what a running program printed so far when asked to snapshot', () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		started[0]?.listeners.onOutput('stdout', 'so far\n');
+		registry.snapshotRunning();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry).toMatchObject({
+			exitCode: null,
+			lines: [{ stream: 'stdout', text: 'so far' }],
+		});
+	});
+
+	it('says whether a snapshot stored anything', () => {
+		const { registry } = setup();
+		expect(registry.snapshotRunning()).toBe(false);
+		registry.run('a.md', 0, 'java', 'code');
+		expect(registry.snapshotRunning()).toBe(true);
+	});
+
+	it('saves how long a program ran when the plugin unloads', () => {
+		const { registry, store, clock } = setup();
+		clock.now = 5000;
+		registry.run('a.md', 0, 'java', 'code');
+		clock.now = 12_500;
+		registry.snapshotRunning();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry.durationMs).toBe(7500);
+	});
+
+	it('stops the program of a closed note once, however often the notes are checked', () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set());
+		registry.stopClosedNotes(new Set());
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(1);
+	});
+
+	it('stops a session that a move replaces', async () => {
+		const { registry } = setup();
+		registry.run('b.md', 0, 'java', 'x');
+		const displaced = registry.sessionFor('b.md', 0, 'x');
+		const moving = registry.sessionFor('a.md', 0, 'x');
+		registry.rename('a.md', 'b.md');
+		await displaced.settled();
+		expect(displaced.state.kind).toBe('stopped');
+		expect(registry.sessionFor('b.md', 0, 'x')).toBe(moving);
+	});
+
+	it('still lets go of a session that was renamed while its stop was pending', async () => {
+		const { registry } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stopClosedNotes(new Set());
+		registry.rename('a.md', 'b.md');
+		await session.settled();
+		await vi.waitFor(() => expect(registry.sessionFor('b.md', 0, 'x')).not.toBe(session));
+	});
+
+	it('does not stop a running program that a bar still shows', () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.hold('a.md', 0);
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(0);
+	});
+
+	it('keeps a renamed session that a bar shows under the old name', async () => {
+		const { registry } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.hold('a.md', 0);
+		registry.rename('a.md', 'b.md');
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('b.md', 0, 'x')).toBe(session);
+	});
+
+	it('stops a later run of the same block after an earlier stop settled', async () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		const session = registry.sessionFor('a.md', 0, 'x');
+		registry.stopClosedNotes(new Set());
+		await session.settled();
+		await vi.waitFor(() => expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session));
+		registry.run('a.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(2);
+	});
+
+	it('lets go of a session again after its bars are gone', () => {
+		const { registry } = setup();
+		const session = registry.sessionFor('a.md', 0, 'x');
+		const release = registry.hold('a.md', 0);
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).toBe(session);
+		release();
+		release();
+		registry.stopClosedNotes(new Set());
+		expect(registry.sessionFor('a.md', 0, 'x')).not.toBe(session);
+	});
+
+	it('leaves running programs alone when only idle sessions are to be let go', () => {
+		const { registry, stops } = setup();
+		registry.run('a.md', 0, 'java', 'x');
+		registry.stopClosedNotes(new Set(), false);
+		expect(stops()).toBe(0);
+	});
+
+	it('tries to stop a program again when an earlier stop did not end it', async () => {
+		const { registry, stops } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		registry.stopClosedNotes(new Set());
+		await Promise.resolve();
+		await Promise.resolve();
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(2);
+	});
+
+	it('does not wait for a program that survives its stop when unloading', async () => {
+		const { registry, timers } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		registry.run('b.md', 0, 'java', 'fine');
+		const stuck = registry.sessionFor('a.md', 0, 'stuck');
+		const fine = registry.sessionFor('b.md', 0, 'fine');
+		const done = vi.fn();
+		void registry.disposeAll().then(done);
+		await vi.waitFor(() => expect(timers.some((timer) => timer.delay === 3000)).toBe(true));
+		expect(done).not.toHaveBeenCalled();
+		timers.filter((timer) => timer.delay === 3000).forEach((timer) => timer.task());
+		await vi.waitFor(() => expect(done).toHaveBeenCalled());
+		expect(registry.sessionFor('a.md', 0, 'stuck')).not.toBe(stuck);
+		expect(registry.sessionFor('b.md', 0, 'fine')).not.toBe(fine);
+	});
+
+	it('lets a finished run be disposed at once while another one is stuck', async () => {
+		const { registry, store } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		registry.run('b.md', 0, 'java', 'fine');
+		void registry.disposeAll();
+		await vi.waitFor(() =>
+			expect(store.find('b.md', 0, hashCode('fine'))?.entry.exitCode).toBeNull(),
+		);
+		expect(registry.runningCount()).toBe(1);
+	});
+
+	it('saves a finished run whose bar went away before the save continuation', async () => {
+		const { registry, started, store } = setup();
+		registry.sessionFor('a.md', 0, 'code');
+		const release = registry.hold('a.md', 0);
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 3 });
+		await new Promise<void>((resolve) => {
+			const unsubscribe = session.subscribe((event) => {
+				if (event.kind === 'state' && event.state.kind === 'finished') {
+					unsubscribe();
+					resolve();
+				}
+			});
+		});
+		release();
+		registry.stopClosedNotes(new Set());
+		await vi.waitFor(() =>
+			expect(store.find('a.md', 0, hashCode('code'))?.entry.exitCode).toBe(0),
+		);
+		await Promise.resolve();
+		expect(registry.sessionFor('a.md', 0, 'code')).not.toBe(session);
+	});
+
+	it('saves the output of a run that ended before its save when the plugin unloads', async () => {
+		const { registry, started, store } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		started[0]?.listeners.onOutput('stdout', 'last words\n');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 3 });
+		await new Promise<void>((resolve) => {
+			const unsubscribe = session.subscribe((event) => {
+				if (event.kind === 'state' && event.state.kind === 'finished') {
+					unsubscribe();
+					resolve();
+				}
+			});
+		});
+		registry.snapshotRunning();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry).toMatchObject({
+			exitCode: 0,
+			lines: [{ stream: 'stdout', text: 'last words' }],
+		});
+	});
+
+	it('keeps the session of a note that was opened again before its stopped run was saved', async () => {
+		const { registry, open } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		registry.stopClosedNotes(new Set());
+		open.add('a.md');
+		await session.settled();
+		await new Promise<void>((resolve) => setTimeout(resolve, 0));
+		expect(registry.sessionFor('a.md', 0, 'code')).toBe(session);
+	});
+
+	it('uses a changed waiting delay on a session that already exists', () => {
+		const { registry, started, settings, timers, clock } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		settings.waitingMilliseconds = 250;
+		started[0]?.listeners.onOutput('stdout', 'name? ');
+		const waiting = timers.find((timer) => timer.delay === 250);
+		expect(waiting).toBeDefined();
+		clock.now = 250;
+		waiting?.task();
+		expect(session.state).toMatchObject({ kind: 'running', waitingForInput: true });
+	});
+
+	it('registers one completion handler per run however often a stuck run is checked', async () => {
+		const { registry } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		const session = registry.sessionFor('a.md', 0, 'stuck');
+		// A fake that never settles, like the stuck run, and counts every handler put on it.
+		const counting = new CountingPromise(() => undefined);
+		session.settled = () => counting;
+		for (let attempt = 0; attempt < 20; attempt++) {
+			registry.stopClosedNotes(new Set());
+			await Promise.resolve();
+			await Promise.resolve();
+		}
+		expect(counting.handlers).toBe(1);
 	});
 });

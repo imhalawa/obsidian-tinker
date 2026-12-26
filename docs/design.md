@@ -59,6 +59,8 @@ Missing command                      Too much output
  (link opens the language map)
 ```
 
+- **Colors:** the 16 standard colors, 256 colors, true color, bold, dim, italic, underline and inverse are drawn. The 16 standard colors follow the theme. Cursor moves and screen clears are dropped.
+- **Code blocks:** a runnable block shows its language word in the Run bar and numbers its lines (setting, on by default). The numbers are drawn by CSS, so copied code has none. In editing view the numbers sit in the block's left padding. The wrap setting (on by default) wraps long lines in editing view and in the output.
 - **Output placement:** below the block, inside the note view, in a terminal at most 16 lines tall (setting), then it scrolls. Full height toggle with `Alt+Enter` on the output or the "expand" button.
 - **Clear:** the clear-output icon, or command "Tinker: clear output of this block". Rerun also replaces the old output.
 - **Kept after closing the note?** Yes. Output is saved in the plugin's data (not the note), keyed by note path and block number, with a hash of the code. If the code changed since, the output shows dimmed with "Output is from older code". Renaming or deleting a note moves or removes its saved output. Per block cap 64 KB; whole store cap 5 MB, oldest dropped first.
@@ -71,7 +73,7 @@ Missing command                      Too much output
 - **Too much output:** the terminal keeps the last 5,000 lines; the run is not killed. A line says how many were dropped. Saved output keeps the last 64 KB.
 - **Blocks that share code:** no. Each block runs alone. To study, copy code into one block. This is the simplest thing that serves studying, and it removes hidden state.
 - **Many blocks in a note:** the Run bar is a single line and cheap. Terminals are created when a block has output or is running, and destroyed when scrolled far away or the note closes. Several blocks can run at once; each Run bar shows its own state.
-- **Reading view:** same Run bar and terminal, added by a Markdown post-processor. Editing is off, running works. Typed input works.
+- **Reading view:** same Run bar and terminal, added by a Markdown post-processor. Editing is off, running works. Typed input works. Runnable blocks are drawn by Tinker as one box with numbered code, bar and output (see D30); other blocks keep Obsidian's rendering.
 - **First run after install:** the language map already has Java, Python and Go. Pressing Run on the first block checks the command; if present it runs, if missing it shows the missing-command message. A one-time notice at the first Run: "Tinker runs the commands in Settings → Tinker on this computer. It never runs code unless you press Run." with a Run anyway button; the notice says to look in Settings, Tinker.
 - **Adding a language, without reading docs:** Settings → Tinker → Languages → "Add language". A row: name (the fence word), run command (placeholder `node {file}`), file extension, optional language server command. The row has a "Test" button that runs a hello check and shows the result. Editing a row never needs code.
 

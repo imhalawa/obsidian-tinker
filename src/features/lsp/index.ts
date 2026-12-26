@@ -1,6 +1,6 @@
 export { buildVirtualFile } from './build-virtual-file';
-export { bodyPrefixWidths, mapRangeToNote, noteToVirtual, virtualToNote } from './position-mapping';
-export type { BlockLocation, Position, Range, VirtualFile } from './types';
+export { bodyPrefixes, mapRangeToNote, noteToVirtual, virtualToNote } from './position-mapping';
+export type { BlockLocation, LinePrefix, Position, Range, VirtualFile } from './types';
 export { createStdioTransport, longestRequestTimeoutMs } from './client';
 export type { Transport } from './client';
 export { createEngineHost, EngineUnavailableError } from './engine';

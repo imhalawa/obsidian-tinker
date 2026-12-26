@@ -1,8 +1,20 @@
 import type { OutputSurface } from './output-surface';
-import { normalizeNewlines, skipEscapeRest, splitUnfinishedEscape, stripAnsi } from '../../text';
+import {
+	normalizeNewlines,
+	endStyle,
+	parseAnsi,
+	styleCodes,
+	skipEscapeRest,
+	splitUnfinishedEscape,
+	stripAnsi,
+	type AnsiColor,
+	type AnsiStyle,
+} from '../../text';
 
 export interface DomSurfaceOptions {
 	maxLines: number;
+	/** True wraps long lines. False keeps each line whole and scrolls sideways. */
+	wrap?: boolean;
 	/** Longest line shown. The rest of a longer line is cut, so one endless line cannot fill memory. */
 	maxLineLength?: number;
 }
@@ -21,6 +33,74 @@ interface OpenLine {
 }
 
 const defaultMaxLineLength = 20_000;
+
+const escapeCharacter = String.fromCharCode(27);
+
+/** The end of the escape code that starts at `start`, or the end of the text when it is cut short. */
+function escapeEnd(text: string, start: number): number {
+	if (text[start + 1] !== '[') {
+		// A bare escape before a line break or carriage return ends there, so those stay in the text.
+		return text.charCodeAt(start + 1) < 0x20 ? start + 1 : Math.min(start + 2, text.length);
+	}
+	for (let index = start + 2; index < text.length; index++) {
+		const code = text.charCodeAt(index);
+		if (code >= 0x40 && code <= 0x7e) return index + 1;
+		// Only parameter and intermediate characters belong to a code. A line break or any other
+		// control character ends it unfinished and stays in the text.
+		if (code < 0x20 || code > 0x3f) return index;
+	}
+	return text.length;
+}
+
+/**
+ * Keeps about `limit` visible characters of each line, never cutting an escape code. A carriage
+ * return starts the count again, since what follows draws over the line. Past the limit only the
+ * colors are followed, and a cut line ends with the codes that give the colors it would have ended with.
+ */
+function capLines(text: string, limit: number, start: AnsiStyle): string {
+	if (text.length <= limit) return text;
+	let style = start;
+	return text
+		.split('\n')
+		.map((line) => {
+			if (line.length <= limit) {
+				style = endStyle(line, style);
+				return line;
+			}
+			let kept = '';
+			let visible = 0;
+			let cut = false;
+			let droppedCode = false;
+			let index = 0;
+			while (index < line.length) {
+				if (line[index] === escapeCharacter) {
+					const end = escapeEnd(line, index);
+					const code = line.slice(index, end);
+					style = endStyle(code, style);
+					if (cut) droppedCode = true;
+					else kept += code;
+					index = end;
+				} else if (line[index] === '\r') {
+					// What follows draws over the line, so it needs the colors tracked past the cap.
+					if (droppedCode) kept += `${escapeCharacter}[0m${styleCodes(style)}`;
+					droppedCode = false;
+					kept += '\r';
+					visible = 0;
+					cut = false;
+					index++;
+				} else {
+					if (!cut && visible >= limit) cut = true;
+					if (!cut) {
+						kept += line[index];
+						visible++;
+					}
+					index++;
+				}
+			}
+			return droppedCode ? `${kept}${escapeCharacter}[0m${styleCodes(style)}` : kept;
+		})
+		.join('\n');
+}
 const compactAfter = 1000;
 /** A color or cursor code is short. A longer unfinished one is noise, not worth keeping. */
 const longestUnfinishedEscape = 64;
@@ -45,11 +125,11 @@ function isLowSurrogate(code: number): boolean {
 export function createDomSurface(
 	container: HTMLElement,
 	options: DomSurfaceOptions,
-): OutputSurface {
+): OutputSurface & { setWrap(wrap: boolean): void } {
 	const document = container.ownerDocument;
 	const maxLineLength = options.maxLineLength ?? defaultMaxLineLength;
 	const root = document.createElement('div');
-	root.className = 'tinker-output';
+	root.className = options.wrap === false ? 'tinker-output tinker-nowrap' : 'tinker-output';
 	root.setAttribute('role', 'log');
 	root.setAttribute('tabindex', '0');
 	root.setAttribute('aria-live', 'off');
@@ -71,6 +151,34 @@ export function createDomSurface(
 		const { rest, finished } = skipEscapeRest(text);
 		skippingEscape[stream] = !finished;
 		return rest;
+	};
+
+	/** The colors and marks of each program stream carry over from one chunk to the next. */
+	const styles: Record<Stream, AnsiStyle> = { stdout: {}, stderr: {}, input: {} };
+
+	const colorClass = (kind: 'fg' | 'bg', color: AnsiColor | undefined, span: HTMLElement) => {
+		if (!color) return '';
+		if (color.kind === 'palette') return `tinker-${kind}-${color.index}`;
+		span.style.setProperty(`--tinker-${kind}`, color.hex);
+		return `tinker-${kind}-rgb`;
+	};
+
+	const classesFor = (stream: Stream, style: AnsiStyle, span: HTMLElement): string => {
+		// Inverse swaps the two colors. Without a color of its own, a side takes the theme's.
+		const foreground = style.inverse ? style.background : style.foreground;
+		const background = style.inverse ? style.foreground : style.background;
+		return [
+			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '',
+			style.bold ? 'tinker-bold' : '',
+			style.dim ? 'tinker-dim' : '',
+			style.italic ? 'tinker-italic' : '',
+			style.underline ? 'tinker-underline' : '',
+			colorClass('fg', foreground, span) || (style.inverse ? 'tinker-fg-inverse' : ''),
+			colorClass('bg', background, span) || (style.inverse ? 'tinker-bg-inverse' : ''),
+			style.inverse && background?.kind === 'palette' ? 'tinker-bg-solid' : '',
+		]
+			.filter(Boolean)
+			.join(' ');
 	};
 
 	const newLine = (): HTMLElement => {
@@ -113,7 +221,7 @@ export function createDomSurface(
 		return !open.cut && open.length < maxLineLength;
 	};
 
-	const append = (stream: Stream, chunk: string) => {
+	const append = (stream: Stream, chunk: string, style: AnsiStyle) => {
 		let text = chunk;
 		if (!continuesOpenLine(stream)) open = null;
 		const line = open ?? {
@@ -148,8 +256,7 @@ export function createDomSurface(
 		// An emoji that already passed the limit leaves no room, so keep nothing.
 		const kept = cut ? Math.max(0, room - (splitsPair(text, room) ? 1 : 0)) : text.length;
 		const span = document.createElement('span');
-		span.className =
-			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
+		span.className = classesFor(stream, style, span);
 		span.textContent =
 			room <= 0 ? cutMarker : cut ? `${text.slice(0, kept)}${cutMarker}` : text;
 		line.element.append(span);
@@ -182,6 +289,20 @@ export function createDomSurface(
 		return `…${tail}`;
 	};
 
+	/**
+	 * Without wrapping, a long draft can run past the right edge. Only this box moves.
+	 * scrollIntoView would also scroll the note around it.
+	 */
+	const keepCaretInView = () => {
+		const caretBox = caret.getBoundingClientRect();
+		const rootBox = root.getBoundingClientRect();
+		// The visible part excludes the border and a vertical scrollbar.
+		const visibleLeft = rootBox.left + root.clientLeft;
+		const visibleRight = visibleLeft + root.clientWidth;
+		if (caretBox.right > visibleRight) root.scrollLeft += caretBox.right - visibleRight;
+		else if (caretBox.left < visibleLeft) root.scrollLeft -= visibleLeft - caretBox.left;
+	};
+
 	const placeDraft = () => {
 		detachDraft();
 		if (draftText === null) return;
@@ -193,6 +314,42 @@ export function createDomSurface(
 			draftLine.append(draft);
 			root.append(draftLine);
 		}
+	};
+
+	/**
+	 * A chunk with more lines than the surface keeps is cut before any of it is drawn, so a flood
+	 * of output costs no more than the lines that stay. Returns the cut part and the rest.
+	 */
+	const cutOldLines = (stream: Stream, text: string): { head: string; tail: string } => {
+		const worthKeeping = options.maxLines + 1;
+		const pieces = normalizeNewlines(text).split('\n');
+		if (pieces.length <= worthKeeping) return { head: '', tail: text };
+		const cut = pieces.length - worthKeeping;
+		// The open line is dropped later by `trim`, which counts it.
+		dropped += cut - (continuesOpenLine(stream) ? 1 : 0);
+		open = null;
+		returnPending = false;
+		return {
+			head: `${pieces.slice(0, cut).join('\n')}\n`,
+			tail: pieces.slice(cut).join('\n'),
+		};
+	};
+
+	/** Shows text of one style that has no escape codes left in it. */
+	const writeText = (stream: Stream, text: string, style: AnsiStyle) => {
+		const pieces = normalizeNewlines(text).split('\n');
+		pieces.forEach((piece, index) => {
+			const isLast = index === pieces.length - 1;
+			if (piece === '' && isLast) return;
+			piece.split('\r').forEach((part, partIndex) => {
+				if (partIndex > 0) returnPending = true;
+				append(stream, part, style);
+			});
+			if (!isLast) {
+				open = null;
+				returnPending = false;
+			}
+		});
 	};
 
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
@@ -207,36 +364,33 @@ export function createDomSurface(
 			const tooLong = unfinished.length > longestUnfinishedEscape;
 			if (tooLong) skippingEscape[stream] = true;
 			unfinishedEscape[stream] = tooLong ? '' : unfinished;
-			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
-			const worthKeeping = options.maxLines + 1;
-			if (pieces.length > worthKeeping) {
-				// The open line is dropped later by `trim`, which counts it.
-				dropped += pieces.length - worthKeeping - (continuesOpenLine(stream) ? 1 : 0);
-				pieces = pieces.slice(pieces.length - worthKeeping);
-				open = null;
-				returnPending = false;
-			}
-			pieces.forEach((piece, index) => {
-				const isLast = index === pieces.length - 1;
-				if (piece === '' && isLast) return;
-				piece.split('\r').forEach((part, partIndex) => {
-					if (partIndex > 0) returnPending = true;
-					append(stream, part);
-				});
-				if (!isLast) {
-					open = null;
-					returnPending = false;
-				}
-			});
+			const text = stream === 'input' ? stripAnsi(complete) : complete;
+			const { head, tail } = cutOldLines(stream, text);
+			// The cut lines are never shown, but their colors still apply to what follows.
+			if (head !== '') styles[stream] = endStyle(head, styles[stream]);
+			// Text past the line limit is never shown, so it is not parsed into runs. Its colors still count.
+			const ended = endStyle(tail, styles[stream]);
+			const { segments } = parseAnsi(
+				capLines(tail, maxLineLength * 2, styles[stream]),
+				styles[stream],
+			);
+			styles[stream] = stream === 'input' ? {} : ended;
+			for (const segment of segments) writeText(stream, segment.text, segment.style);
 			trim();
 			placeDraft();
-			if (follow) root.scrollTop = root.scrollHeight;
+			if (follow) {
+				root.scrollTop = root.scrollHeight;
+				if (draftText !== null) keepCaretInView();
+			}
 		},
 		setDraft(text) {
 			draftText = text;
 			placeDraft();
 			// Typing must always be seen, even when the output was scrolled up.
-			if (text !== null) root.scrollTop = root.scrollHeight;
+			if (text !== null) {
+				root.scrollTop = root.scrollHeight;
+				keepCaretInView();
+			}
 		},
 		clear() {
 			draftText = null;
@@ -253,9 +407,17 @@ export function createDomSurface(
 			skippingEscape.stdout = false;
 			skippingEscape.stderr = false;
 			skippingEscape.input = false;
+			styles.stdout = {};
+			styles.stderr = {};
+			styles.input = {};
 		},
 		focus() {
 			root.focus();
+		},
+		setWrap(wrap) {
+			root.classList.toggle('tinker-nowrap', !wrap);
+			// A long draft can now run past the right edge.
+			if (draftText !== null) keepCaretInView();
 		},
 		dispose() {
 			root.remove();
