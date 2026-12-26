@@ -418,6 +418,38 @@ describe('Python driver: output of child processes and raw writes', () => {
 		expect(joinedOut(messages)).not.toContain('LEAK');
 	});
 
+	// Reach the capture object of the running driver, to break it on purpose.
+	const findCapture =
+		'import gc, os, sys, time\n' +
+		"cap = next(o for o in gc.get_objects() if type(o).__name__ == 'FdCapture')\n" +
+		'driver_globals = type(cap).fence.__globals__\n' +
+		'original_emit = type(cap).emit.__get__(cap)\n' +
+		'def slow_emit(seconds, times=None):\n' +
+		'    state = {"left": times}\n' +
+		'    def emit(data):\n' +
+		'        if state["left"] is None or state["left"] > 0:\n' +
+		'            time.sleep(seconds)\n' +
+		'            if state["left"] is not None:\n' +
+		'                state["left"] -= 1\n' +
+		'        original_emit(data)\n' +
+		'    cap.emit = emit\n';
+
+	it('keeps a print after a raw write in order when the monotonic clock is coarse', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			findCapture +
+				'slow_emit(0.1)\n' +
+				'real_monotonic = time.monotonic\n' +
+				'time.monotonic = lambda: 0.0\n' +
+				'try:\n' +
+				"    os.write(1, b'raw ')\n" +
+				"    print('printed')\n" +
+				'finally:\n' +
+				'    time.monotonic = real_monotonic\n',
+		);
+		expect(joinedOut(messages)).toBe('raw printed\n');
+	});
+
 	it('still prints many lines fast', async () => {
 		const driver = await startReady();
 		const started = Date.now();

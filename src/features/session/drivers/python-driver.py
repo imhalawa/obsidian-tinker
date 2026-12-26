@@ -208,7 +208,8 @@ class FdCapture:
 
     def fence(self, force=False):
         """Returns when everything written to the pipe before now was passed on."""
-        now = time.monotonic()
+        # perf_counter: time.monotonic ticks every 15 ms on Windows before Python 3.13.
+        now = time.perf_counter()
         recent = now - self.last_write < FENCE_GAP
         self.last_write = now
         if not self.alive or (recent and not force):
