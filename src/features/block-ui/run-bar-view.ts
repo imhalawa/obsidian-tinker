@@ -204,8 +204,23 @@ export function createRunBar(context: RunBarContext): RunBar {
 				render();
 			}
 		} else if (!field.disabled && !event.ctrlKey && !event.metaKey && !event.altKey) {
-			if (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace')
+			if (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace') {
+				// Focus moving now would drop this key, so it is applied to the field here.
+				event.preventDefault();
 				field.focus();
+				if (event.key === 'Enter') {
+					const line = field.value;
+					field.value = '';
+					sendLine(line);
+					showDraft();
+				} else if (event.key === 'Backspace') {
+					field.value = field.value.slice(0, -1);
+					showDraft();
+				} else {
+					field.value += event.key;
+					takeInput();
+				}
+			}
 		}
 	});
 
