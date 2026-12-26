@@ -5,7 +5,7 @@ import type { TinkerSettings } from './tinker-settings';
 type LanguageField = 'key' | 'command' | 'extension' | 'serverCommand';
 const languageFields: readonly string[] = ['key', 'command', 'extension', 'serverCommand'];
 const numberKeys = ['maxOutputLines', 'terminalLines'] as const;
-const switchKeys = ['showLineNumbers', 'wrapLines'] as const;
+const switchKeys = ['showLineNumbers', 'wrapLines', 'shareJavaDefinitions'] as const;
 
 function parseLanguageKey(key: string): { position: number; field: LanguageField } | null {
 	const parsed = parseLanguageSettingKey(key);
