@@ -1,4 +1,4 @@
-import { normalizeNewlines } from '../../text';
+import { endStyle, normalizeNewlines, styleCodes, type AnsiStyle } from '../../text';
 
 export type LogStream = 'stdout' | 'stderr' | 'input';
 
@@ -82,6 +82,8 @@ export class OutputLog {
 		stdout: emptyPending(),
 		stderr: emptyPending(),
 	};
+	/** The colors where the oldest kept line of each stream starts, after evicted lines ended. */
+	private readonly evictedStyle: Record<ProgramStream, AnsiStyle> = { stdout: {}, stderr: {} };
 	private readonly maxLines: number;
 	private readonly maxLineLength: number;
 
@@ -139,6 +141,11 @@ export class OutputLog {
 		// had when it started, so eviction goes by age and display by finishing order.
 		const finished = this.completed.slice(this.start).filter((entry) => !entry.evicted);
 		return [...finished.map((entry) => entry.line), ...partial];
+	}
+
+	/** The escape code that restores the colors a stream had when its oldest kept line began. */
+	leadingStyle(stream: ProgramStream): string {
+		return styleCodes(this.evictedStyle[stream]);
 	}
 
 	endsWithPartialLine(): boolean {
@@ -211,6 +218,7 @@ export class OutputLog {
 				(oldest === undefined || finished.order < this.pending[oldest].order)
 			) {
 				finished.evicted = true;
+				this.rememberStyle(finished.line);
 				this.live--;
 				this.skipEvicted();
 			} else if (oldest !== undefined) {
@@ -226,6 +234,11 @@ export class OutputLog {
 			this.head = Math.max(0, this.head - this.start);
 			this.start = 0;
 		}
+	}
+
+	private rememberStyle(line: LogLine): void {
+		if (line.stream === 'input') return;
+		this.evictedStyle[line.stream] = endStyle(line.text, this.evictedStyle[line.stream]);
 	}
 
 	private skipEvicted(): void {

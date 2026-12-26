@@ -280,6 +280,11 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const unsubscribe = session.subscribe(onEvent);
 
 	if (session.state.kind === 'running') ensureSurface();
+	for (const stream of ['stdout', 'stderr'] as const) {
+		// Lines cut from the log may have set a color that the kept lines still use.
+		const leading = session.log.leadingStyle(stream);
+		if (leading !== '') ensureSurface().write(stream, leading);
+	}
 	const replayed = session.log.lines();
 	replayed.forEach((line, position) => {
 		const open = position === replayed.length - 1 && session.log.endsWithPartialLine();

@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { OutputLog } from '../../../src/features/output-log';
 
+describe('OutputLog colors', () => {
+	const esc = String.fromCharCode(27);
+
+	it('remembers the color of lines it dropped', () => {
+		const log = new OutputLog(2);
+		log.write('stdout', `${esc}[31mred\none\ntwo\n`);
+		expect(log.leadingStyle('stdout')).toBe(`${esc}[31m`);
+		expect(log.leadingStyle('stderr')).toBe('');
+	});
+
+	it('forgets a color that a dropped line reset', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', `${esc}[31mred${esc}[0m\nplain\n`);
+		expect(log.leadingStyle('stdout')).toBe('');
+	});
+});
+
 describe('OutputLog', () => {
 	it('starts empty', () => {
 		const log = new OutputLog(10);

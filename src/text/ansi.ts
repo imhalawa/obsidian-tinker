@@ -146,3 +146,25 @@ export function endStyle(text: string, style: AnsiStyle): AnsiStyle {
 	}
 	return current;
 }
+
+/** An escape code that sets exactly this style, or '' for the plain style. */
+export function styleCodes(style: AnsiStyle): string {
+	const numbers: string[] = [];
+	if (style.bold) numbers.push('1');
+	if (style.dim) numbers.push('2');
+	if (style.italic) numbers.push('3');
+	if (style.underline) numbers.push('4');
+	if (style.inverse) numbers.push('7');
+	const colorNumbers = (color: AnsiColor, base: number, bright: number, extended: number) => {
+		if (color.kind === 'palette') {
+			return [String(color.index < 8 ? base + color.index : bright + color.index - 8)];
+		}
+		const channels = [1, 3, 5].map((offset) =>
+			parseInt(color.hex.slice(offset, offset + 2), 16),
+		);
+		return [String(extended), '2', ...channels.map(String)];
+	};
+	if (style.foreground) numbers.push(...colorNumbers(style.foreground, 30, 90, 38));
+	if (style.background) numbers.push(...colorNumbers(style.background, 40, 100, 48));
+	return numbers.length === 0 ? '' : `\u001b[${numbers.join(';')}m`;
+}

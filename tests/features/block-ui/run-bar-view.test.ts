@@ -162,6 +162,16 @@ describe('run bar', () => {
 		expect(tooltipCalls()).toBe(before);
 	});
 
+	it('restores the color of cut lines when the output is shown again', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		first.session.log.write('stdout', `${String.fromCharCode(27)}[32mgreen\n`);
+		first.session.log.write('stdout', 'x\n'.repeat(150));
+		const before = first.written.length;
+		createRunBar({ ...first.context, session: first.session });
+		expect(first.written.slice(before)[0]).toBe('stdout:\u001b[32m');
+	});
+
 	it('shows the terminal for a session that is already running', () => {
 		const first = setup();
 		first.button('Run')?.click();
