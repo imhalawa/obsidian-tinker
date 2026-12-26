@@ -1,6 +1,5 @@
 import { findFences, type Fence } from '../blocks';
 import { splitLines } from '../../text';
-import { bodyPrefixWidths } from '../lsp';
 import { findLanguage, type LanguageEntry } from '../language-map';
 import type { CompletionRequest } from './completion-source';
 import { wordEndAfter, wordStartBefore } from './words-source';
@@ -10,6 +9,17 @@ export interface BlockContext extends CompletionRequest {
 	wordFrom: number;
 	/** Note offset where the word under the cursor ends. Equals the cursor at the end of a word. */
 	wordTo: number;
+}
+
+function commonSuffixLength(first: string, second: string): number {
+	let length = 0;
+	while (
+		length < first.length &&
+		length < second.length &&
+		first[first.length - 1 - length] === second[second.length - 1 - length]
+	)
+		length++;
+	return length;
 }
 
 /**
@@ -44,11 +54,15 @@ export function blockContext(
 
 	const bodyLines = splitLines(fence.body);
 	const bodyLine = cursorLine - fence.openLine - 1;
-	const prefixWidth = bodyPrefixWidths(noteLines, fence)[bodyLine] ?? 0;
-	const lineLength = bodyLines[bodyLine]?.length ?? 0;
-	// A cursor inside the removed list indent or quote marker is not in the code.
-	if (cursor - lineStart < prefixWidth) return null;
-	const character = Math.min(cursor - lineStart - prefixWidth, lineLength);
+	const noteLine = noteLines[cursorLine] ?? '';
+	const codeLine = bodyLines[bodyLine] ?? '';
+	// The end both lines share is code. Before it, the note has the removed list indent or quote
+	// marker, and the body has spaces for a tab that was only partly indent.
+	const shared = commonSuffixLength(noteLine, codeLine);
+	const column = cursor - lineStart - (noteLine.length - shared);
+	// A cursor inside what was removed is not in the code.
+	if (column < 0) return null;
+	const character = Math.min(codeLine.length - shared + column, codeLine.length);
 	const lineOffset = bodyLines.slice(0, bodyLine).reduce((sum, line) => sum + line.length + 1, 0);
 	const offsetInBlock = lineOffset + character;
 	const wordLength = offsetInBlock - wordStartBefore(fence.body, offsetInBlock);

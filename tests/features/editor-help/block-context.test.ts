@@ -99,6 +99,39 @@ describe('blockContext', () => {
 		});
 	});
 
+	// The indent of the fence takes two columns of the tab, and the parser writes the other two as spaces.
+	const tabNote = ['- item', '  ```python', '\tcou', '  ```'].join('\n');
+	const tab = tabNote.indexOf('\t');
+
+	it('gives nothing before a tab that is partly list indent', () => {
+		expect(blockContext(tabNote, tab, languages)).toBeNull();
+	});
+
+	it.each([
+		['right after the tab', tab + 1, 2, tab + 1, tab + 1 + 3],
+		['inside the word', tab + 2, 3, tab + 1, tab + 4],
+		['at the end of the word', tab + 4, 5, tab + 1, tab + 4],
+	])(
+		'maps a cursor %s when the tab is partly list indent',
+		(_name, cursor, offsetInBlock, wordFrom, wordTo) => {
+			expect(blockContext(tabNote, cursor, languages)).toMatchObject({
+				blockText: '  cou',
+				offsetInBlock,
+				wordFrom,
+				wordTo,
+			});
+		},
+	);
+
+	it('gives nothing before a tab of which one space is left', () => {
+		const text = ['1. item', '   ```python', '\tcou', '   ```'].join('\n');
+		expect(blockContext(text, text.indexOf('\t'), languages)).toBeNull();
+		expect(blockContext(text, text.indexOf('cou'), languages)).toMatchObject({
+			blockText: ' cou',
+			offsetInBlock: 1,
+		});
+	});
+
 	it('works on an empty body line', () => {
 		const text = '```python\n\n```';
 		expect(blockContext(text, 10, languages)).toMatchObject({
