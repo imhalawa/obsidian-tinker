@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { mapRangeToNote, noteToVirtual, virtualToNote } from '../../../src/features/lsp';
+import {
+	bodyPrefixWidths,
+	mapRangeToNote,
+	noteToVirtual,
+	virtualToNote,
+} from '../../../src/features/lsp';
 
 // Note lines: 4 is the opening fence, 5 and 6 are the body, 7 is the closing fence.
-const plain = { openLine: 4, prefix: '', body: 'abc\nde' };
-const indented = { openLine: 4, prefix: '    ', body: 'abc\nde' };
-const windows = { openLine: 4, prefix: '', body: 'abc\r\nde' };
-const emoji = { openLine: 4, prefix: '', body: 'a😀b\nde' };
+const plain = { openLine: 4, closeLine: 7, prefixWidths: [0, 0], body: 'abc\nde' };
+const indented = { openLine: 4, closeLine: 7, prefixWidths: [4, 4], body: 'abc\nde' };
+const windows = { openLine: 4, closeLine: 7, prefixWidths: [0, 0], body: 'abc\r\nde' };
+const emoji = { openLine: 4, closeLine: 7, prefixWidths: [0, 0], body: 'a😀b\nde' };
 
 describe('noteToVirtual', () => {
 	it.each([
@@ -78,5 +83,84 @@ describe('mapRangeToNote', () => {
 		],
 	])('maps %s', (_name, fence, input, lineOffset, expected) => {
 		expect(mapRangeToNote(input, fence, lineOffset)).toEqual(expected);
+	});
+});
+
+const quoteNote = ['> ```go', '>x', '> ```'];
+const empty = { openLine: 4, closeLine: 5, prefixWidths: [], body: '' };
+const oneBlank = { openLine: 4, closeLine: 6, prefixWidths: [0], body: '' };
+
+describe('bodyPrefixWidths', () => {
+	it.each([
+		[
+			'a quote line that lost only one character',
+			quoteNote,
+			{ openLine: 0, closeLine: 2, body: 'x' },
+			[1],
+		],
+		[
+			'list lines with different indents',
+			['- ```go', '  a', '    b', '  ```'],
+			{ openLine: 0, closeLine: 3, body: 'a\n  b' },
+			[2, 2],
+		],
+		[
+			'carriage returns on both sides',
+			['```', 'ab\r', '```'],
+			{ openLine: 0, closeLine: 2, body: 'ab\r' },
+			[0],
+		],
+		['a fence with no body line', ['```', '```'], { openLine: 0, closeLine: 1, body: '' }, []],
+	])('measures %s', (_name, noteLines, fence, expected) => {
+		expect(bodyPrefixWidths(noteLines, fence)).toEqual(expected);
+	});
+});
+
+describe('prefix widths that differ per line', () => {
+	it('maps a cursor after x in a quote to virtual character 1', () => {
+		const block = { openLine: 0, closeLine: 2, prefixWidths: [1], body: 'x' };
+		expect(noteToVirtual({ line: 1, character: 2 }, block, 0)).toEqual({
+			line: 0,
+			character: 1,
+		});
+	});
+
+	it('maps a virtual character back using the width of its own line', () => {
+		const block = { openLine: 0, closeLine: 3, prefixWidths: [1, 3], body: 'x\ny' };
+		expect(virtualToNote({ line: 1, character: 1 }, block, 0)).toEqual({
+			line: 2,
+			character: 4,
+		});
+	});
+
+	it('maps a range over lines with different widths', () => {
+		const block = { openLine: 0, closeLine: 3, prefixWidths: [1, 3], body: 'x\ny' };
+		const input = { start: { line: 0, character: 0 }, end: { line: 1, character: 1 } };
+		expect(mapRangeToNote(input, block, 0)).toEqual({
+			start: { line: 1, character: 1 },
+			end: { line: 2, character: 4 },
+		});
+	});
+});
+
+describe('a block with no body lines', () => {
+	it('rejects a note position', () => {
+		expect(noteToVirtual({ line: 5, character: 0 }, empty, 0)).toBeNull();
+	});
+
+	it('rejects a virtual position', () => {
+		expect(virtualToNote({ line: 0, character: 0 }, empty, 0)).toBeNull();
+	});
+
+	it('rejects a range', () => {
+		const input = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+		expect(mapRangeToNote(input, empty, 0)).toBeNull();
+	});
+
+	it('still maps the one blank body line of another block', () => {
+		expect(noteToVirtual({ line: 5, character: 0 }, oneBlank, 0)).toEqual({
+			line: 0,
+			character: 0,
+		});
 	});
 });

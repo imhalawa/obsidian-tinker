@@ -13,9 +13,11 @@ export interface Range {
 export interface BlockLocation {
 	/** Zero-based note line of the opening fence. */
 	openLine: number;
-	/** Text removed from the start of every body line, such as a list indent. */
-	prefix: string;
-	/** Code with the prefix already removed. Lines may end in `\r`. */
+	/** Zero-based note line of the closing fence. It tells how many physical body lines exist. */
+	closeLine: number;
+	/** Characters removed from the start of each physical body line, such as a list indent. */
+	prefixWidths: number[];
+	/** Code with the prefixes already removed. Lines may end in `\r`. */
 	body: string;
 }
 

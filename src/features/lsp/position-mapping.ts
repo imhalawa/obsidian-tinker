@@ -2,12 +2,32 @@ import { withoutTrailingCarriageReturn } from '../../text';
 import type { BlockLocation, Position, Range } from './types';
 
 function bodyLines(block: BlockLocation): string[] {
+	// A block with no physical body line has body '', the same as one blank line.
+	if (block.closeLine - block.openLine - 1 <= 0) return [];
 	return block.body.split('\n').map((line) => withoutTrailingCarriageReturn(line));
+}
+
+/**
+ * How many characters were removed from the start of each physical body line. Lines can differ,
+ * for example `> ` on the fence line but only `>` on a later quote line.
+ */
+export function bodyPrefixWidths(
+	noteLines: readonly string[],
+	fence: Pick<BlockLocation, 'openLine' | 'closeLine' | 'body'>,
+): number[] {
+	const count = fence.closeLine - fence.openLine - 1;
+	if (count <= 0) return [];
+	const lines = fence.body.split('\n');
+	return Array.from({ length: count }, (_, index) => {
+		const noteLine = withoutTrailingCarriageReturn(noteLines[fence.openLine + 1 + index] ?? '');
+		const bodyLine = withoutTrailingCarriageReturn(lines[index] ?? '');
+		return noteLine.length - bodyLine.length;
+	});
 }
 
 /** The note position where the block's code starts. */
 function blockStart(block: BlockLocation): Position {
-	return { line: block.openLine + 1, character: block.prefix.length };
+	return { line: block.openLine + 1, character: block.prefixWidths[0] ?? 0 };
 }
 
 function blockEnd(block: BlockLocation): Position {
@@ -15,7 +35,7 @@ function blockEnd(block: BlockLocation): Position {
 	const lastIndex = lines.length - 1;
 	return {
 		line: block.openLine + 1 + lastIndex,
-		character: block.prefix.length + (lines[lastIndex] ?? '').length,
+		character: (block.prefixWidths[lastIndex] ?? 0) + (lines[lastIndex] ?? '').length,
 	};
 }
 
@@ -31,7 +51,10 @@ export function noteToVirtual(
 	const bodyLine = position.line - block.openLine - 1;
 	const lineLength = bodyLines(block)[bodyLine]?.length;
 	if (bodyLine < 0 || lineLength === undefined) return null;
-	const character = Math.min(Math.max(position.character - block.prefix.length, 0), lineLength);
+	const character = Math.min(
+		Math.max(position.character - (block.prefixWidths[bodyLine] ?? 0), 0),
+		lineLength,
+	);
 	return { line: bodyLine + lineOffset, character };
 }
 
@@ -46,7 +69,7 @@ export function virtualToNote(
 	if (bodyLine < 0 || lineLength === undefined) return null;
 	return {
 		line: block.openLine + 1 + bodyLine,
-		character: block.prefix.length + Math.min(position.character, lineLength),
+		character: (block.prefixWidths[bodyLine] ?? 0) + Math.min(position.character, lineLength),
 	};
 }
 
@@ -60,6 +83,7 @@ export function mapRangeToNote(
 	lineOffset: number,
 ): Range | null {
 	const bodyLineCount = bodyLines(block).length;
+	if (bodyLineCount === 0) return null;
 	const endsAtBlockStart =
 		range.end.line === lineOffset && range.end.character === 0 && range.start.line < lineOffset;
 	if (range.end.line < lineOffset || endsAtBlockStart) return null;
