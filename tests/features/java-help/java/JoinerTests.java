@@ -190,6 +190,17 @@ public class JoinerTests {
 				"0:31 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
 				"Runnable r = () -> Thread.sleep(1);");
 
+		compiles("ignores the modifiers of a variable that JShell ignores",
+				"public var a = 1;\nstatic var b = 2;", "private final var c = 3;\nprotected var d = 4;\na = b + c + d;");
+
+		compiles("ignores final on a variable, as JShell does", "final int x = 1;", "final var y = 2;\nx = y;\ny = x;");
+
+		reports("keeps final on a local variable", "0:19 cannot assign a value to final variable k",
+				"{ final int k = 1; k = 2; }");
+
+		reports("keeps final on a class, as JShell does", "1:16 cannot inherit from final A",
+				"final class A {}\nclass B extends A {}");
+
 		Check.that("runs none of the code it joins and checks", () -> {
 			var file = Path.of("ran-by-joiner").toAbsolutePath();
 			var touch = "java.nio.file.Files.createFile(java.nio.file.Path.of(\""

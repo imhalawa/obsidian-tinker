@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.lang.model.element.Modifier;
 import javax.tools.Diagnostic;
@@ -47,7 +48,8 @@ final class Splitter {
 	record Declared(Member member, String key, int staticAt, int nameAt, int varAt) {}
 
 	/**
-	 * `text` is the block's own text from `start`. `broken` means javac cannot read it.
+	 * `text` is the block's own text from `start`, with spaces for the modifiers JShell ignores on a
+	 * variable. `broken` means javac cannot read it.
 	 * `missingSemicolon` means JShell accepts it and javac wants a `;` after it. `bare` is an
 	 * expression that is no statement to javac, such as `x + 1`, which JShell accepts.
 	 */
@@ -61,6 +63,8 @@ final class Splitter {
 	private static final String SEMICOLON = "\n;";
 	private static final String MEMBERS = "class $P {\n";
 	private static final String STATEMENTS = "class $P { void $m() {\n";
+	private static final Set<String> IGNORED_ON_VARIABLES =
+			Set.of("public", "protected", "private", "static", "final", "transient", "volatile");
 	private static final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
 	private static StandardJavaFileManager files;
 	private static SourceCodeAnalysis analysis;
@@ -193,6 +197,69 @@ final class Splitter {
 
 	private static Piece label(String text, int start) {
 		if (startsWithWord(text, codeStart(text, 0), "import")) return importPiece(text, start);
+		String bare = withoutIgnoredModifiers(text);
+		if (!bare.equals(text) && !bare.isBlank()) {
+			var piece = classify(bare, start);
+			if (isForVariables(piece)) return piece;
+		}
+		return classify(text, start);
+	}
+
+	/** JShell keeps the modifiers of a type and of a method, so `final class` stays final. */
+	private static boolean isForVariables(Piece piece) {
+		if (piece.broken()) return piece.kind() == Kind.STATEMENT;
+		return !piece.declared().isEmpty()
+				&& piece.declared().stream().allMatch(declared -> declared.member() == Member.VARIABLE);
+	}
+
+	/** The modifiers in front of a piece that JShell ignores become spaces, so every offset stays. */
+	private static String withoutIgnoredModifiers(String text) {
+		var bare = new StringBuilder(text);
+		int at = codeStart(text, 0);
+		while (at < text.length()) {
+			if (text.charAt(at) == '@') {
+				at = afterAnnotation(text, at);
+			} else {
+				int end = wordEnd(text, at);
+				if (!IGNORED_ON_VARIABLES.contains(text.substring(at, end))) break;
+				for (int index = at; index < end; index++) bare.setCharAt(index, ' ');
+				at = end;
+			}
+			at = codeStart(text, at);
+		}
+		return bare.toString();
+	}
+
+	private static int wordEnd(String text, int at) {
+		while (at < text.length() && Character.isJavaIdentifierPart(text.charAt(at))) at++;
+		return at;
+	}
+
+	/** Where the annotation that starts at `at` ends, with its name in full and its arguments. */
+	private static int afterAnnotation(String text, int at) {
+		int end = wordEnd(text, codeStart(text, at + 1));
+		int next = codeStart(text, end);
+		while (next < text.length() && text.charAt(next) == '.') {
+			end = wordEnd(text, codeStart(text, next + 1));
+			next = codeStart(text, end);
+		}
+		if (next >= text.length() || text.charAt(next) != '(') return end;
+		int depth = 0;
+		for (at = next; at < text.length(); at = codeStart(text, at + 1)) {
+			char found = text.charAt(at);
+			if (found == '(') depth++;
+			else if (found == ')' && --depth == 0) return at + 1;
+			else if (found == '"' || found == '\'') {
+				// To the quote that closes it, past any escaped one.
+				for (at++; at < text.length() && text.charAt(at) != found; at++) {
+					if (text.charAt(at) == '\\') at++;
+				}
+			}
+		}
+		return text.length();
+	}
+
+	private static Piece classify(String text, int start) {
 		for (String added : new String[] {"", SEMICOLON}) {
 			var members = readMembers(text + added);
 			if (members.clean() && !members.trees().isEmpty() && members.trees().stream().allMatch(Splitter::isMember)) {
@@ -308,7 +375,7 @@ final class Splitter {
 				staticAt(variable.getModifiers().getFlags(), at), nameAt, varAt);
 	}
 
-	private static int staticAt(java.util.Set<Modifier> flags, int at) {
+	private static int staticAt(Set<Modifier> flags, int at) {
 		return flags.contains(Modifier.STATIC) ? -1 : at;
 	}
 
