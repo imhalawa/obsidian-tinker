@@ -31,6 +31,8 @@ export interface PythonDriver {
 		since?: number,
 	) => Promise<FromDriverMessage>;
 	readonly closeInput: () => void;
+	/** Sends an operating system signal to the driver process. POSIX only: on Windows it ends the process. */
+	readonly kill: (signal: NodeJS.Signals) => void;
 	readonly exited: Promise<number | null>;
 	readonly stop: () => Promise<void>;
 }
@@ -117,6 +119,9 @@ export function startPythonDriver(scriptPath: string = driverPath): PythonDriver
 		},
 		waitFor,
 		closeInput: () => child.stdin.end(),
+		kill: (signal) => {
+			child.kill(signal);
+		},
 		exited,
 		stop: async () => {
 			child.stdin.end();
