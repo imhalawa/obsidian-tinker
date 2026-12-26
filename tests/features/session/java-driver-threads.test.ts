@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	doneOf,
 	errorsOf,
+	javaMajorVersion,
 	outOf,
 	plainValuesOf,
 	useJavaDrivers,
@@ -9,6 +10,9 @@ import {
 } from '../../support/java-driver';
 
 const startReady = useJavaDrivers();
+
+// Virtual threads are final in Java 21. The driver itself runs on Java 11 and newer.
+const hasVirtualThreads = javaMajorVersion() >= 21;
 
 describe('Java driver: threads that end with the block', () => {
 	const shared = useSharedJavaDriver();
@@ -19,16 +23,6 @@ describe('Java driver: threads that end with the block', () => {
 			'var t = new Thread(() -> System.out.print("from thread"));\nt.start();\nt.join();',
 			'from thread',
 		],
-		[
-			'a virtual thread',
-			'Thread.ofVirtual().start(() -> System.out.print("virtual " + Thread.currentThread().isVirtual())).join();',
-			'virtual true',
-		],
-		[
-			'startVirtualThread',
-			'Thread.startVirtualThread(() -> System.out.print("started")).join();',
-			'started',
-		],
 	])('runs %s', async (_name, code, expected) => {
 		const driver = shared();
 		const messages = await driver.run(code);
@@ -36,13 +30,33 @@ describe('Java driver: threads that end with the block', () => {
 		expect(outOf(messages)).toBe(expected);
 	});
 
-	it('runs a virtual thread executor', async () => {
-		const driver = shared();
-		const messages = await driver.run(
-			'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 0; i < 3; i++) { int n = i; pool.submit(() -> System.out.print("v" + n + ";")); }\n}',
-		);
-		expect(errorsOf(messages)).toEqual([]);
-		expect(outOf(messages).split(';').sort().join(';')).toBe(';v0;v1;v2');
+	describe.skipIf(!hasVirtualThreads)('virtual threads', () => {
+		it.each([
+			[
+				'a virtual thread',
+				'Thread.ofVirtual().start(() -> System.out.print("virtual " + Thread.currentThread().isVirtual())).join();',
+				'virtual true',
+			],
+			[
+				'startVirtualThread',
+				'Thread.startVirtualThread(() -> System.out.print("started")).join();',
+				'started',
+			],
+		])('runs %s', async (_name, code, expected) => {
+			const driver = shared();
+			const messages = await driver.run(code);
+			expect(errorsOf(messages)).toEqual([]);
+			expect(outOf(messages)).toBe(expected);
+		});
+
+		it('runs a virtual thread executor', async () => {
+			const driver = shared();
+			const messages = await driver.run(
+				'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 0; i < 3; i++) { int n = i; pool.submit(() -> System.out.print("v" + n + ";")); }\n}',
+			);
+			expect(errorsOf(messages)).toEqual([]);
+			expect(outOf(messages).split(';').sort().join(';')).toBe(';v0;v1;v2');
+		});
 	});
 
 	it('gets the results of tasks from a fixed thread pool', async () => {
@@ -124,29 +138,32 @@ describe('Java driver: threads that outlive the block', () => {
 		expect(plainValuesOf(driver.messages.slice(since))).toEqual(['"returned"']);
 	});
 
-	it('keeps a virtual thread and an executor running, and a later block can stop them', async () => {
-		const driver = await startReady();
-		await driver.run(
-			[
-				'var ticker = Executors.newSingleThreadScheduledExecutor();',
-				'ticker.scheduleAtFixedRate(() -> System.out.println("tick"), 0, 100, TimeUnit.MILLISECONDS);',
-				'import java.util.concurrent.atomic.*;',
-				'var counter = new AtomicInteger();',
-				'Thread.ofVirtual().start(() -> { while (true) { counter.incrementAndGet(); try { Thread.sleep(50); } catch (InterruptedException e) { return; } } });',
-			].join('\n'),
-		);
-		const first = await driver.waitFor(
-			(message) => message.type === 'out' && message.text.includes('tick'),
-		);
-		const after = driver.messages.indexOf(first) + 1;
-		await driver.waitFor(
-			(message) => message.type === 'out' && message.text.includes('tick'),
-			after,
-		);
-		const messages = await driver.run('ticker.shutdownNow();\ncounter.get() > 0');
-		expect(plainValuesOf(messages)).toEqual(['true']);
-		expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true })]);
-	});
+	it.skipIf(!hasVirtualThreads)(
+		'keeps a virtual thread and an executor running, and a later block can stop them',
+		async () => {
+			const driver = await startReady();
+			await driver.run(
+				[
+					'var ticker = Executors.newSingleThreadScheduledExecutor();',
+					'ticker.scheduleAtFixedRate(() -> System.out.println("tick"), 0, 100, TimeUnit.MILLISECONDS);',
+					'import java.util.concurrent.atomic.*;',
+					'var counter = new AtomicInteger();',
+					'Thread.ofVirtual().start(() -> { while (true) { counter.incrementAndGet(); try { Thread.sleep(50); } catch (InterruptedException e) { return; } } });',
+				].join('\n'),
+			);
+			const first = await driver.waitFor(
+				(message) => message.type === 'out' && message.text.includes('tick'),
+			);
+			const after = driver.messages.indexOf(first) + 1;
+			await driver.waitFor(
+				(message) => message.type === 'out' && message.text.includes('tick'),
+				after,
+			);
+			const messages = await driver.run('ticker.shutdownNow();\ncounter.get() > 0');
+			expect(plainValuesOf(messages)).toEqual(['true']);
+			expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true })]);
+		},
+	);
 
 	it('does not stop a thread of an earlier block when a later block is interrupted', async () => {
 		const driver = await startReady();
