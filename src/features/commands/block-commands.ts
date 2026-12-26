@@ -42,9 +42,14 @@ export function registerBlockCommands(plugin: Plugin, dependencies: CommandDepen
 		id: string,
 		name: string,
 		act: (target: Target) => void,
-		anyLanguage = false,
-		available: (target: Target) => boolean = () => true,
+		options: {
+			/** The block may be of any language, not only one in the language map. */
+			anyLanguage?: boolean;
+			/** The command is offered only when this is true. */
+			available?: (target: Target) => boolean;
+		} = {},
 	) => {
+		const { anyLanguage = false, available = () => true } = options;
 		plugin.addCommand({
 			id,
 			name,
@@ -64,14 +69,16 @@ export function registerBlockCommands(plugin: Plugin, dependencies: CommandDepen
 		'stop-block',
 		'Stop block at cursor',
 		(target) => dependencies.registry.stop(target.path, target.index),
-		true,
+		{ anyLanguage: true },
 	);
 	add(
 		'interrupt-block',
 		'Interrupt block at cursor',
 		(target) => dependencies.registry.interrupt(target.path, target.index),
-		true,
-		(target) => dependencies.registry.canInterrupt(target.path, target.index),
+		{
+			anyLanguage: true,
+			available: (target) => dependencies.registry.canInterrupt(target.path, target.index),
+		},
 	);
 	add('clear-block', 'Clear output of block at cursor', (target) =>
 		dependencies.registry.clear(target.path, target.index),
