@@ -17,13 +17,13 @@ afterAll(async () => {
 
 const fence = (language: string, code: string) => '```' + language + '\n' + code + '\n```\n';
 
-const longComment = `    // ${'a wrapped long line '.repeat(30)}`;
+const longComment = `    // ${Array.from({ length: 30 }, () => 'wrapped').join(' ')}`;
 /** A Java class of 31 lines, one of them far wider than the editor. */
 const lines = [
 	'class Main {',
 	'    public static void main(String[] args) {',
 	longComment,
-	...Array.from({ length: 26 }, (_, index) => `        System.out.println("line ${index + 1}");`),
+	...Array.from({ length: 25 }, (_, index) => `        System.out.println("line ${index + 1}");`),
 	'    }',
 	'}',
 ];
@@ -33,7 +33,7 @@ const wait = (description: string, check: () => Promise<boolean>) =>
 	waitFor(description, async () => ((await check()) ? true : null));
 
 describe.skipIf(!hasJava)('line numbers, label and wrapping while editing', () => {
-	it('numbers each line once, keeps copied code free of numbers, and follows the settings', async () => {
+	it('numbers each line once and keeps copied code free of numbers', async () => {
 		await page.openNote('numbers.md', '# Numbers\n\n' + fence('java', program) + '\nAfter.\n');
 		await page.waitForBars(1);
 		expect(
@@ -64,12 +64,23 @@ describe.skipIf(!hasJava)('line numbers, label and wrapping while editing', () =
 		expect(copied.replaceAll('\r', '').trimEnd()).toBe(program);
 		await page.shoot('java-lines-editing', 'light');
 		await page.shoot('java-lines-editing', 'dark');
+	});
 
+	it('keeps run bars and output when the settings change', async () => {
+		await page.openNote(
+			'settings.md',
+			'# Settings\n\n' + fence('java', program) + '\nAfter.\n',
+		);
+		await page.waitForBars(1);
+		const numbers = () =>
+			page.inView<string[]>(
+				'[...area.querySelectorAll(".cm-line[data-tinker-line]")].map((line) => line.getAttribute("data-tinker-line"))',
+			);
 		// Run once, so output exists to survive the settings changes.
 		await page.press('Run');
 		await page.waitForSuccess();
 		const output = await page.output();
-		expect(output).toContain('line 26');
+		expect(output).toContain('line 25');
 
 		await page.setLineNumbers(false);
 		await wait('the numbers to go', async () => (await numbers()).length === 0);
@@ -140,7 +151,7 @@ describe.skipIf(!hasJava)('the cell in reading view', () => {
 
 		await page.press('Run');
 		await page.waitForSuccess();
-		expect(await page.output()).toContain('line 26');
+		expect(await page.output()).toContain('line 25');
 
 		await page.setLineNumbers(false);
 		await wait('the numbers to go', async () =>
@@ -159,7 +170,12 @@ describe.skipIf(!hasJava)('the cell in reading view', () => {
 		await page.setReadingView(true);
 		await page.waitForBars(1);
 		expect(await page.inView<number>('area.querySelectorAll(".tinker-cell").length')).toBe(0);
-		expect(await page.inView<boolean>('area.querySelector("pre") !== null')).toBe(true);
+		const kept = await page.inView<string>('area.querySelector("pre")?.textContent ?? ""');
+		expect(kept).toContain('// 0');
+		expect(kept).toContain('// 2099');
+		expect(await page.inView<number>('area.querySelectorAll(".tinker-numbered").length')).toBe(
+			0,
+		);
 		expect(
 			await page.inView<boolean>(
 				'area.querySelector("pre").nextElementSibling?.classList.contains("tinker-bar") ?? false',
