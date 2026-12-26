@@ -44,12 +44,17 @@ describe.skipIf(!pdftotext)('the reading view cell in a PDF', () => {
 				? true
 				: null,
 		);
+		// Obsidian prints only a `.print` container and hides the app, as its own export does. This
+		// copies the rendered note into one, so the plugin's print rules apply to what is printed.
+		await page.inView<boolean>(
+			`(() => { const print = document.body.createDiv({ cls: 'print' }); const copy = area.cloneNode(true); copy.classList.add('markdown-rendered'); print.append(copy); return true; })()`,
+		);
 		mkdirSync('docs/screenshots', { recursive: true });
 		const file = 'docs/screenshots/java-reading-print.pdf';
 		await app.printToPdf(file);
 		const text = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' }).stdout;
 		for (const line of ['Print', 'class Main {', 'void run() {}', 'END'])
-			expect(text).toContain(line);
+			expect(text, `PDF text: ${JSON.stringify(text)}`).toContain(line);
 		// Every word of the wide line is there, and it wrapped: its end is not on its first text line.
 		expect(text.match(/\bwide\b/g)).toHaveLength(40);
 		const first = text.split('\n').find((row) => row.includes('wide'));
