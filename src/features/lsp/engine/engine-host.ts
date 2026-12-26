@@ -163,6 +163,12 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				stopRunning = undefined;
 			}
 		};
+		// Set before subscribing: an already closed transport reports the close at once.
+		activeEngine = inner;
+		stopRunning = () => {
+			deliberate = true;
+			inner.close();
+		};
 		// The host needs the close signal too, and a transport has one close handler.
 		inner.onClose(() => {
 			engineClosed = true;
@@ -170,11 +176,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			forget();
 			notify();
 		});
-		activeEngine = inner;
-		stopRunning = () => {
-			deliberate = true;
-			inner.close();
-		};
 		return {
 			send(message) {
 				inner.send(message);

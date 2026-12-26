@@ -98,6 +98,25 @@ describe('createEngineHost with a transport', () => {
 		expect(transports[0]?.closes).toBe(1);
 	});
 
+	it('starts a new engine when the one start returned is already closed', async () => {
+		class ClosedTransport extends FakeTransport {
+			override onClose(handler: () => void) {
+				handler();
+			}
+		}
+		const healthy = new FakeTransport();
+		const engines = [new ClosedTransport(), healthy];
+		const host = createEngineHost({
+			start: () => engines.shift() ?? healthy,
+			idleMs: 1000,
+			requestTimeoutMs: 1000,
+			timers: fakeClock().timers,
+		});
+		(await host.use()).send('hello');
+		expect(healthy.sent).toEqual(['hello']);
+		host.dispose();
+	});
+
 	it('closes a transport that finishes starting after dispose', async () => {
 		const transport = new FakeTransport();
 		let release: (value: FakeTransport) => void = () => undefined;
