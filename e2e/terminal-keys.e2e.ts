@@ -32,6 +32,12 @@ afterAll(async () => {
 
 const fence = (language: string, code: string) => '```' + language + '\n' + code + '\n```\n';
 
+/**
+ * What a Java block says after Stop. Java blocks run in the session of their note, and Stop ends
+ * the whole session, so the block does not say "Stopped" but that the variables are gone.
+ */
+const sessionEnded = 'Session ended. Variables are lost.';
+
 /** Reads lines until the input ends, so a test can answer as often as it likes. */
 const echo = `import java.util.Scanner;
 
@@ -170,7 +176,7 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		await page.pressKeys('Escape');
 		expect(await page.focusInTerminal()).toBe(false);
 		await page.press('Stop');
-		await page.waitForStatus('Stopped');
+		await page.waitForStatus(sessionEnded);
 	});
 
 	it('stops the program on Ctrl+C in the output box', async () => {
@@ -180,6 +186,6 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		await page.waitForOutput('up');
 		await page.focusOutput();
 		await page.pressKeys('Ctrl+C');
-		await page.waitForStatus('Stopped');
+		await page.waitForStatus(sessionEnded);
 	});
 });
