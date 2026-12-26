@@ -235,6 +235,21 @@ describe('signature help', () => {
 		expect(open()).toEqual([]);
 	});
 
+	it('does not show an answer that arrives after the editor lost the focus', async () => {
+		const { view, type, waiting, open } = setup({ held: true });
+		const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+		view.focus();
+		await pause();
+		await type('max(');
+
+		view.contentDOM.blur();
+		await pause();
+		waiting.shift()?.();
+		await settle();
+
+		expect(open()).toEqual([]);
+	});
+
 	it('closes when another note takes the editor', async () => {
 		const { view, type, state, open } = setup();
 		await type('max(');

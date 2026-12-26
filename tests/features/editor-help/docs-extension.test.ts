@@ -20,16 +20,22 @@ afterEach(() => {
 
 const note = 'Prose word\n```java\nxs.add(1);\n```';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** CodeMirror tells of a focus change a moment after it happens. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
 const answer: Hover = { signature: 'boolean add(E e)', text: 'Appends <b>it</b>.' };
 
-function setup(result: Hover | null = answer) {
+function setup(result: Hover | null = answer, options: { held?: boolean } = {}) {
 	const asked: { request: JavaPositionRequest; start: boolean }[] = [];
+	/** Lets the answers that are held back arrive. */
+	const waiting: (() => void)[] = [];
 	const help = createDocsExtension({
 		language: 'java',
 		docs: {
 			hover(request, { start }) {
 				asked.push({ request, start });
-				return Promise.resolve(result);
+				return options.held
+					? new Promise((resolve) => waiting.push(() => resolve(result)))
+					: Promise.resolve(result);
 			},
 		},
 	});
@@ -54,7 +60,11 @@ function setup(result: Hover | null = answer) {
 			.map((tooltip) => tooltip.create(view).dom.textContent)
 			.join('');
 	const cursorTo = (offset: number) => view.dispatch({ selection: { anchor: offset } });
-	return { view, help, asked, at, press, open, shown, cursorTo };
+	const answers = async () => {
+		waiting.splice(0).forEach((give) => give());
+		await settle();
+	};
+	return { view, help, asked, at, press, open, shown, cursorTo, answers };
 }
 
 describe('docs on hover', () => {
@@ -91,6 +101,24 @@ describe('docs on hover', () => {
 		await expect(help.hover(view, at(text), side)).resolves.toBeNull();
 
 		expect(asked).toEqual([]);
+	});
+
+	it('drops an answer that arrives after the pointer left the editor', async () => {
+		const { view, help, at, answers } = setup(answer, { held: true });
+		const found = help.hover(view, at('add'), 1);
+
+		view.dom.dispatchEvent(new MouseEvent('mouseleave'));
+		await answers();
+
+		await expect(found).resolves.toBeNull();
+	});
+
+	it('answers again once the pointer is back', async () => {
+		const { view, help, at } = setup();
+		view.dom.dispatchEvent(new MouseEvent('mouseleave'));
+		view.dom.dispatchEvent(new MouseEvent('mousemove'));
+
+		await expect(help.hover(view, at('add'), 1)).resolves.not.toBeNull();
 	});
 
 	it('shows nothing when there is no answer', async () => {
@@ -161,6 +189,31 @@ describe('docs from the keyboard', () => {
 		press('F1');
 		cursorTo(0);
 		await settle();
+
+		expect(open()).toEqual([]);
+	});
+
+	it('drops an answer that is still on its way at Escape', async () => {
+		const { at, press, open, cursorTo, answers } = setup(answer, { held: true });
+		cursorTo(at('add'));
+		press('F1');
+
+		press('Escape');
+		await answers();
+
+		expect(open()).toEqual([]);
+	});
+
+	it('drops an answer that arrives after the editor lost the focus', async () => {
+		const { view, at, press, open, cursorTo, answers } = setup(answer, { held: true });
+		view.focus();
+		await pause();
+		cursorTo(at('add'));
+		press('F1');
+
+		view.contentDOM.blur();
+		await pause();
+		await answers();
 
 		expect(open()).toEqual([]);
 	});

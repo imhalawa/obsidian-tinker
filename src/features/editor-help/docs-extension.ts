@@ -8,6 +8,7 @@ import {
 	ViewPlugin,
 	type EditorView,
 	type Tooltip,
+	type ViewUpdate,
 } from '@codemirror/view';
 import type { JavaHelp } from '../java-help';
 import type { Hover } from '../lsp';
@@ -67,7 +68,9 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		// The pointer must be over the name, not just beside it.
 		if (!word || (position === word.from && side < 0) || (position === word.to && side > 0))
 			return null;
-		return ask(view, word, false);
+		const found = await ask(view, word, false);
+		// CodeMirror would still show an answer that comes after the pointer has gone.
+		return view.plugin(watch)?.pointerAway() ? null : found;
 	}
 
 	const pointer = hoverTooltip(hover, { hideOnChange: true });
@@ -89,9 +92,10 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		const word = wordAt(view, head);
 		if (!word || !javaPlace(view.state.doc, word.from, language)) return false;
 		const { doc, selection } = view.state;
+		const wanted = view.plugin(watch)?.question();
 		void ask(view, word, true).then((found) => {
 			// The answer is for where the cursor was.
-			if (view.state.doc === doc && view.state.selection === selection)
+			if (wanted?.() && view.state.doc === doc && view.state.selection === selection)
 				view.dispatch({ effects: show.of(found) });
 		});
 		return true;
@@ -100,6 +104,7 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 	function close(view: EditorView): boolean {
 		// The list of completions closes first.
 		if (completionStatus(view.state) !== null) return false;
+		view.plugin(watch)?.drop();
 		if (view.state.field(asked)) {
 			view.dispatch({ effects: show.of(null) });
 			return true;
@@ -109,14 +114,38 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		return true;
 	}
 
-	/** The docs do not stay over another pane. */
-	const blur = ViewPlugin.define((view) => ({
-		update(update) {
-			if (!update.focusChanged || view.hasFocus || !view.state.field(asked)) return;
-			// A change cannot be dispatched from inside an update.
-			queueMicrotask(() => view.dispatch({ effects: show.of(null) }));
-		},
-	}));
+	/** Tells whether an answer that is still on its way is still wanted. */
+	const watch = ViewPlugin.define((view) => {
+		let questions = 0;
+		let away = false;
+		const leave = () => (away = true);
+		const move = () => (away = false);
+		view.dom.addEventListener('mouseleave', leave);
+		view.dom.addEventListener('mousemove', move);
+		const drop = () => void (questions += 1);
+		return {
+			drop,
+			/** Starts a question from the keyboard, and says later whether it still stands. */
+			question() {
+				const mine = ++questions;
+				return () => mine === questions;
+			},
+			pointerAway: () => away,
+			update(update: ViewUpdate) {
+				if (!update.focusChanged || view.hasFocus) return;
+				// The docs do not stay over another pane, nor open there later.
+				drop();
+				if (!view.state.field(asked)) return;
+				// A change cannot be dispatched from inside an update.
+				queueMicrotask(() => view.dispatch({ effects: show.of(null) }));
+			},
+			destroy() {
+				drop();
+				view.dom.removeEventListener('mouseleave', leave);
+				view.dom.removeEventListener('mousemove', move);
+			},
+		};
+	});
 
 	const keys = Prec.highest(
 		keymap.of([
@@ -125,5 +154,5 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		]),
 	);
 
-	return { extension: [asked, pointer, blur, keys], hover };
+	return { extension: [asked, pointer, watch, keys], hover };
 }

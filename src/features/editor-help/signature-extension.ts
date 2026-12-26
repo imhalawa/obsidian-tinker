@@ -113,6 +113,8 @@ export function createSignatureExtension(options: SignatureExtensionOptions): Ex
 		/** One question is out at a time, so fast typing does not pile them up. */
 		let asking = false;
 		let again = false;
+		/** How often the editor lost the focus, so an answer asked before that is dropped. */
+		let left = 0;
 
 		async function ask(): Promise<void> {
 			again = true;
@@ -128,10 +130,11 @@ export function createSignatureExtension(options: SignatureExtensionOptions): Ex
 				const { dismissed } = view.state.field(field);
 				if (!call || open === undefined) continue;
 				if (dismissed !== null && call.open.includes(dismissed)) continue;
+				const before = left;
 				const answer = await help.signatureHelp(call.place.request);
 				// The answer is for the text and the cursor it was asked about.
-				if (destroyed || view.state.doc !== doc || view.state.selection !== selection)
-					continue;
+				if (destroyed || left !== before) continue;
+				if (view.state.doc !== doc || view.state.selection !== selection) continue;
 				const now = view.state.field(field).dismissed;
 				if (now !== null && call.open.includes(now)) continue;
 				view.dispatch({ effects: show.of(answer && { open, answer }) });
@@ -147,6 +150,7 @@ export function createSignatureExtension(options: SignatureExtensionOptions): Ex
 				const noteChanged = path !== undefined && now !== path;
 				path = now;
 				const { shown } = update.state.field(field);
+				if (update.focusChanged && !view.hasFocus) left += 1;
 				const gone = noteChanged || (update.focusChanged && !view.hasFocus);
 				if (gone && shown) {
 					// A change cannot be dispatched from inside an update.
