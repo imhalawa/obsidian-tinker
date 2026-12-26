@@ -18,14 +18,36 @@ export interface EngineHost {
 	/** Starts the engine when needed. Concurrent callers get the same transport. */
 	use(): Promise<Transport>;
 	/**
-	 * Marks activity so the idle stop waits longer. Does nothing while stopped. Callers must call
-	 * it on each request and each response, and nothing else.
+	 * Marks activity so the idle stop waits longer. Does nothing while stopped. The transport
+	 * from use() already counts its own traffic, so this is for other activity.
 	 */
 	touch(): void;
 	dispose(): void;
 }
 
 const nodeTimers: EngineTimers = { setTimeout, clearTimeout };
+
+type RequestId = string | number;
+
+interface Traffic {
+	id?: RequestId;
+	hasMethod: boolean;
+}
+
+/** Reads the JSON-RPC shape of a message. Returns undefined for anything else. */
+function readTraffic(message: string): Traffic | undefined {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(message);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== 'object' || parsed === null) return undefined;
+	const hasMethod = 'method' in parsed;
+	if ('id' in parsed && (typeof parsed.id === 'string' || typeof parsed.id === 'number'))
+		return { id: parsed.id, hasMethod };
+	return { hasMethod };
+}
 
 /**
  * The transport it hands out serves one client at a time: it keeps one close handler and the
@@ -38,6 +60,8 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	let activeEngine: Transport | undefined;
 	let idleTimer: unknown;
 	let disposed = false;
+	/** Requests sent to the active engine that have no response yet. */
+	const outstanding = new Set<RequestId>();
 
 	const clearIdle = () => {
 		if (idleTimer !== undefined) timers.clearTimeout(idleTimer);
@@ -46,6 +70,11 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	const armIdle = () => {
 		clearIdle();
 		idleTimer = timers.setTimeout(() => stopRunning?.(), options.idleMs);
+	};
+	/** The idle countdown runs only while no request waits for a response. */
+	const refreshIdle = () => {
+		if (outstanding.size === 0) armIdle();
+		else clearIdle();
 	};
 
 	async function launch(): Promise<Transport> {
@@ -65,6 +94,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		};
 		const forget = () => {
 			clearIdle();
+			outstanding.clear();
 			if (activeEngine === inner) {
 				running = undefined;
 				activeEngine = undefined;
@@ -80,8 +110,20 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		activeEngine = inner;
 		stopRunning = () => inner.close();
 		return {
-			send: (message) => inner.send(message),
-			onMessage: (handler) => inner.onMessage(handler),
+			send(message) {
+				inner.send(message);
+				const traffic = readTraffic(message);
+				if (traffic?.id !== undefined && traffic.hasMethod) outstanding.add(traffic.id);
+				if (activeEngine === inner) refreshIdle();
+			},
+			onMessage: (handler) =>
+				inner.onMessage((message) => {
+					const traffic = readTraffic(message);
+					if (traffic?.id !== undefined && !traffic.hasMethod)
+						outstanding.delete(traffic.id);
+					if (activeEngine === inner) refreshIdle();
+					handler(message);
+				}),
 			onClose(handler) {
 				callerCloseHandler = handler;
 				if (engineClosed) notify();
@@ -108,20 +150,17 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				const transport = await current;
 				if (disposed) throw new Error('The engine host is disposed.');
 				if (running === current && activeEngine !== undefined) {
-					armIdle();
+					refreshIdle();
 					return transport;
 				}
-				if (running === undefined) {
-					// The engine closed while this call waited. Start again once.
-					if (retried)
-						throw new Error('The engine closed right after it started, twice.');
-					retried = true;
-				}
-				// Otherwise another caller already started a newer engine. Wait for that one.
+				// The engine this call waited for closed. Whether this call starts the next one or
+				// joins a replacement another caller started, it gets one retry in total.
+				if (retried) throw new Error('The engine closed right after it started, twice.');
+				retried = true;
 			}
 		},
 		touch() {
-			if (running && stopRunning) armIdle();
+			if (running && stopRunning) refreshIdle();
 		},
 		dispose() {
 			disposed = true;

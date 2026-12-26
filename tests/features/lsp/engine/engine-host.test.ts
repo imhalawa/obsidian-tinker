@@ -275,4 +275,103 @@ describe('createEngineHost', () => {
 		transport.onClose(handler);
 		expect(closes).toBe(1);
 	});
+
+	it('starts at most two engines for three callers when every engine crashes early', async () => {
+		const workers: FakeWorker[] = [];
+		const host = createEngineHost({
+			start: () => {
+				const worker = new FakeWorker();
+				workers.push(worker);
+				crashSoon(worker);
+				return Promise.resolve(worker);
+			},
+			idleMs: 1000,
+			timers: fakeTimers().timers,
+		});
+		const results = await Promise.allSettled([host.use(), host.use(), host.use()]);
+		expect(results.map((result) => result.status)).toEqual([
+			'rejected',
+			'rejected',
+			'rejected',
+		]);
+		expect(workers).toHaveLength(2);
+	});
+
+	it('does not stop the engine while a request waits for its response', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		clock.advance(5000);
+		expect(workers[0]?.terminated).toBe(0);
+	});
+
+	it('counts idle time from the last response when no request is left', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		clock.advance(5000);
+		workers[0]?.emit('message', { data: '{"jsonrpc":"2.0","id":1,"result":null}' });
+		clock.advance(999);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(1);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('waits for every outstanding request', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		transport.send('{"id":1,"method":"a"}');
+		transport.send('{"id":2,"method":"b"}');
+		workers[0]?.emit('message', { data: '{"id":1,"result":null}' });
+		clock.advance(5000);
+		expect(workers[0]?.terminated).toBe(0);
+		workers[0]?.emit('message', { data: '{"id":2,"error":{}}' });
+		clock.advance(1000);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('restarts the idle wait when a notification is sent', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		clock.advance(800);
+		transport.send('{"jsonrpc":"2.0","method":"textDocument/didChange"}');
+		clock.advance(800);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(200);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('restarts the idle wait when a notification arrives', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		clock.advance(800);
+		workers[0]?.emit('message', { data: '{"jsonrpc":"2.0","method":"window/logMessage"}' });
+		clock.advance(800);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(200);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('still hands every message to the caller handler', async () => {
+		const { host, workers } = setup();
+		const transport = await host.use();
+		const received: string[] = [];
+		transport.onMessage((message) => received.push(message));
+		workers[0]?.emit('message', { data: 'not json' });
+		workers[0]?.emit('message', { data: '{"id":1,"result":1}' });
+		expect(received).toEqual(['not json', '{"id":1,"result":1}']);
+	});
+
+	it('forgets outstanding requests when the engine restarts', async () => {
+		const { host, workers, clock } = setup(1000);
+		const first = await host.use();
+		first.send('{"id":1,"method":"slow"}');
+		workers[0]?.emit('error', {});
+		await host.use();
+		clock.advance(1000);
+		expect(workers[1]?.terminated).toBe(1);
+	});
 });
