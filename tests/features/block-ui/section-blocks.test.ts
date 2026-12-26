@@ -153,3 +153,14 @@ describe('a whole note that ends in blank lines', () => {
 		expect(codeInSection(whole, 0, 'python')).toBe('print(1)');
 	});
 });
+
+describe('a note whose lines end in a lone carriage return', () => {
+	const cr = ['# T', '```python', 'print(1)', '```', 'after'].join('\r');
+
+	it('finds the block of its section', () => {
+		const whole = { text: cr, lineStart: 1, lineEnd: 3 };
+		expect(blocksInSection(cr, whole, languages)).toEqual([
+			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
+	});
+});

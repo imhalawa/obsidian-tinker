@@ -14,6 +14,11 @@ export function normalizeNewlines(text: string): string {
 	return text.replaceAll('\r\n', '\n');
 }
 
+/** Splits text into lines. A line ends with `\n`, `\r\n` or a lone `\r`, as in the editor. */
+export function splitLines(text: string): string[] {
+	return normalizeNewlines(text).replaceAll('\r', '\n').split('\n');
+}
+
 /** Drops one `\r` at the end of a line. */
 export function withoutTrailingCarriageReturn(line: string): string {
 	return line.endsWith('\r') ? line.slice(0, -1) : line;
