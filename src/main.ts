@@ -8,7 +8,11 @@ import {
 	createReadingViewProcessor,
 	type BarDependencies,
 } from './features/block-ui';
-import { registerBlockCommands } from './features/commands';
+import {
+	registerBatchCommands,
+	registerBlockCommands,
+	type BlockResult,
+} from './features/commands';
 import { askFirstRun, createAskOnce } from './features/first-run';
 import { findLanguage } from './features/language-map';
 import { startRun } from './features/runner';
@@ -153,6 +157,17 @@ export default class TinkerPlugin extends Plugin {
 			hasJavaSession,
 			restartJavaSession: restartJava,
 		});
+		registerBatchCommands(this, {
+			getLanguages: () => this.settings.languages,
+			shareJava: () => this.settings.shareJavaDefinitions,
+			runBlock: (path, index, language, code) =>
+				this.runAndWait(registry, path, index, language, code),
+			requestRun: (path, index, language, code) =>
+				dependencies.requestRun(path, index, language, code),
+			restartJavaSession: (note) =>
+				restartJavaSession(manager, note, (message) => void new Notice(message)),
+			notify: (message) => void new Notice(message),
+		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
 		this.registerEvent(
@@ -236,6 +251,15 @@ export default class TinkerPlugin extends Plugin {
 		return write;
 	}
 
+	/** True when the block may run now: its language has a command and the user accepted the notice. */
+	private async mayRun(language: string): Promise<boolean> {
+		if (!findLanguage(this.settings.languages, language)) {
+			new Notice(`Tinker has no command for "${language}". Add one in Settings, Tinker.`);
+			return false;
+		}
+		return (await this.askOnce()) && !this.unloaded;
+	}
+
 	private async requestRun(
 		registry: SessionRegistry,
 		path: string,
@@ -243,11 +267,17 @@ export default class TinkerPlugin extends Plugin {
 		language: string,
 		code: string,
 	): Promise<void> {
-		if (!findLanguage(this.settings.languages, language)) {
-			new Notice(`Tinker has no command for "${language}". Add one in Settings, Tinker.`);
-			return;
-		}
-		if (!(await this.askOnce()) || this.unloaded) return;
-		registry.run(path, index, language, code);
+		if (await this.mayRun(language)) registry.run(path, index, language, code);
+	}
+
+	private async runAndWait(
+		registry: SessionRegistry,
+		path: string,
+		index: number,
+		language: string,
+		code: string,
+	): Promise<BlockResult> {
+		if (!(await this.mayRun(language))) return 'not-run';
+		return registry.runAndWait(path, index, language, code);
 	}
 }
