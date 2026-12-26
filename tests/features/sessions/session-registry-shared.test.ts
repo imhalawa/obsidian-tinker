@@ -147,6 +147,15 @@ describe('SessionRegistry with shared runs', () => {
 		expect(started.map((entry) => entry.calls)).toEqual([['stop'], ['stop']]);
 	});
 
+	it('stops running and waiting blocks when the plugin is unloaded', async () => {
+		const { registry, started } = setup();
+		registry.run('a.md', 0, 'java', 'int x;');
+		registry.run('a.md', 1, 'java', 'int y;');
+		started[1]?.listeners.onWaitingForTurn?.(true);
+		await registry.disposeAll();
+		expect(started.map((entry) => entry.calls)).toEqual([['stop'], ['stop']]);
+	});
+
 	it('stops the running blocks of a note that was closed', () => {
 		const { registry, started } = setup();
 		registry.run('a.md', 0, 'java', 'int x;');
