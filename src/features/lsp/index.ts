@@ -5,3 +5,5 @@ export { createStdioTransport, longestRequestTimeoutMs } from './client';
 export type { Transport } from './client';
 export { createEngineHost, EngineUnavailableError } from './engine';
 export type { EngineHost, EngineHostOptions, EngineTimers } from './engine';
+export { createLspClient, parsePublishedDiagnostics } from './client';
+export type { Diagnostic, LspClient, PublishedDiagnostics } from './client';
