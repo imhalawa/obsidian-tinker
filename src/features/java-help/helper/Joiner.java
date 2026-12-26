@@ -62,12 +62,13 @@ final class Joiner {
 	}
 
 	/**
-	 * The joined file and the way back to the note. `earlierBroken` says that an earlier block has
+	 * The joined file and the way back to the note. The current block starts at `currentStart` in
+	 * `note`, so what maps to an offset before it belongs to another block. `earlierBroken` says that an earlier block has
 	 * code javac cannot read, which was left out. `unresolvedVars` holds the note offsets of each
 	 * `var` whose type could not be found.
 	 */
-	record Joined(String source, boolean earlierBroken, List<Integer> unresolvedVars, List<Span> spans,
-			List<Placed> pieces) {
+	record Joined(String note, int currentStart, String source, boolean earlierBroken,
+			List<Integer> unresolvedVars, List<Span> spans, List<Placed> pieces) {
 		/** The note offset for an offset in `source`, or -1 for what is not from the note. */
 		int toSource(int offset) {
 			for (Span span : spans) {
@@ -108,9 +109,9 @@ final class Joiner {
 		var types = new HashMap<Integer, String>();
 		var unresolved = new ArrayList<Integer>();
 		if (items.stream().anyMatch(item -> item.inferred() != null)) {
-			infer(emit(items, types, true, earlierBroken, unresolved, note.length()), items, types, unresolved);
+			infer(emit(note, blockStarts, items, types, true, earlierBroken, unresolved), items, types, unresolved);
 		}
-		return emit(items, types, false, earlierBroken, unresolved, note.length());
+		return emit(note, blockStarts, items, types, false, earlierBroken, unresolved);
 	}
 
 	/** Reads the joined file as far as it goes, with everything javac says about it. */
@@ -198,8 +199,8 @@ final class Joiner {
 	}
 
 	/** With `inferring`, each `var` is a local of one method, in order, so javac finds its type. */
-	private static Joined emit(List<Item> items, Map<Integer, String> types, boolean inferring,
-			boolean earlierBroken, List<Integer> unresolved, int noteLength) {
+	private static Joined emit(String note, List<Integer> blockStarts, List<Item> items, Map<Integer, String> types,
+			boolean inferring, boolean earlierBroken, List<Integer> unresolved) {
 		var out = new Writer();
 		if (items.stream().anyMatch(Joiner::needsBaseModule)) out.add("import module java.base;\n", -1);
 		for (Item item : of(items, Splitter.Kind.IMPORT)) {
@@ -233,9 +234,9 @@ final class Joiner {
 			else method(out, item, number++);
 		}
 		// javac reports code that stops early at the end of the file, which is the end of the note.
-		out.add("}\n", noteLength);
-		return new Joined(out.source.toString(), earlierBroken, List.copyOf(unresolved), List.copyOf(out.spans),
-				items.stream().map(Item::placed).toList());
+		out.add("}\n", note.length());
+		return new Joined(note, blockStarts.get(blockStarts.size() - 1), out.source.toString(), earlierBroken,
+				List.copyOf(unresolved), List.copyOf(out.spans), items.stream().map(Item::placed).toList());
 	}
 
 	private static List<Item> of(List<Item> items, Splitter.Kind kind) {

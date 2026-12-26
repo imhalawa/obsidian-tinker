@@ -26,7 +26,7 @@ record Note(String text, List<Integer> starts) {
 	static String errors(String... blocks) {
 		var note = of(blocks);
 		var joined = note.join();
-		int current = note.starts().get(note.starts().size() - 1);
+		int current = joined.currentStart();
 		var found = new ArrayList<String>();
 		for (var problem : Joiner.analyze(joined).problems()) {
 			if (problem.getKind() != Diagnostic.Kind.ERROR) continue;

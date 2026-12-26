@@ -170,6 +170,12 @@ public class JoinerTests {
 			Check.equal("1:3 ';' expected", errors.lines().findFirst().orElse(""));
 		});
 
+		Check.that("keeps the note and where its current block starts", () -> {
+			var note = Note.of("int a;", "a++;");
+			Check.equal(note.text(), note.join().note());
+			Check.equal(7, note.join().currentStart());
+		});
+
 		Check.that("finds the piece at a note offset", () -> {
 			var note = Note.of("int a = 1;\nfoo();");
 			Check.equal(Splitter.Kind.STATEMENT, note.join().pieceAt(note.text().indexOf("foo")).kind());
