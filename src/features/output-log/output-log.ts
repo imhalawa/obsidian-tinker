@@ -47,6 +47,10 @@ interface CompletedLine {
 	line: LogLine;
 	/** From the same counter as pending lines, so ages compare across both. */
 	order: number;
+	/** Set when the line is evicted. The entry stays in the array until it is compacted. */
+	evicted: boolean;
+	/** Finished after a newer line, so it is out of order in the array. */
+	late: boolean;
 }
 
 const emptyPending = (): PendingLine => ({
@@ -65,7 +69,14 @@ const emptyPending = (): PendingLine => ({
 export class OutputLog {
 	droppedLines = 0;
 	private readonly completed: CompletedLine[] = [];
+	/** First entry not evicted. */
 	private start = 0;
+	/** First entry not evicted and not late. Entries from here on are in age order. */
+	private head = 0;
+	/** Late lines not yet evicted. There are few, so eviction checks them one by one. */
+	private lateLines: CompletedLine[] = [];
+	private live = 0;
+	private newestOrder = 0;
 	private lineCount = 0;
 	private readonly pending: Record<ProgramStream, PendingLine> = {
 		stdout: emptyPending(),
@@ -96,7 +107,7 @@ export class OutputLog {
 			this.join(waiting, last);
 		} else {
 			this.join(waiting, pieces[0] ?? '');
-			if (!waiting.dropped) this.append({ stream, text: waiting.text });
+			if (!waiting.dropped) this.append({ stream, text: waiting.text }, waiting.order);
 			this.pending[stream] = emptyPending();
 			for (let index = 1; index < pieces.length; index++) {
 				this.append({ stream, text: this.clip(pieces[index] ?? '') });
@@ -124,7 +135,10 @@ export class OutputLog {
 			const text = this.pending[stream].text;
 			if (text !== '') partial.push({ stream, text });
 		}
-		return [...this.completed.slice(this.start).map((entry) => entry.line), ...partial];
+		// Finished lines keep the order they were finished in. A pending line keeps the age it
+		// had when it started, so eviction goes by age and display by finishing order.
+		const finished = this.completed.slice(this.start).filter((entry) => !entry.evicted);
+		return [...finished.map((entry) => entry.line), ...partial];
 	}
 
 	endsWithPartialLine(): boolean {
@@ -173,7 +187,7 @@ export class OutputLog {
 			const line = this.pending[stream];
 			if (line.dropped) continue;
 			this.pending[stream] = emptyPending();
-			if (line.text !== '') this.append({ stream, text: line.text });
+			if (line.text !== '') this.append({ stream, text: line.text }, line.order);
 		}
 	}
 
@@ -188,15 +202,17 @@ export class OutputLog {
 	 * The oldest line of all goes first. An evicted pending line stays dropped until its newline.
 	 */
 	private evict(): void {
-		let total = this.completed.length - this.start + this.countPending();
+		let total = this.live + this.countPending();
 		while (total > this.maxLines) {
 			const oldest = this.oldestPending();
-			const head = this.completed[this.start];
+			const finished = this.oldestFinished();
 			if (
-				head !== undefined &&
-				(oldest === undefined || head.order < this.pending[oldest].order)
+				finished !== undefined &&
+				(oldest === undefined || finished.order < this.pending[oldest].order)
 			) {
-				this.start++;
+				finished.evicted = true;
+				this.live--;
+				this.skipEvicted();
 			} else if (oldest !== undefined) {
 				this.pending[oldest] = { ...emptyPending(), dropped: true };
 			} else {
@@ -207,8 +223,35 @@ export class OutputLog {
 		}
 		if (this.start > this.maxLines) {
 			this.completed.splice(0, this.start);
+			this.head = Math.max(0, this.head - this.start);
 			this.start = 0;
 		}
+	}
+
+	private skipEvicted(): void {
+		while (this.completed[this.start]?.evicted) this.start++;
+		if (this.head < this.start) this.head = this.start;
+		while (
+			this.completed[this.head] !== undefined &&
+			this.isSkipped(this.completed[this.head])
+		) {
+			this.head++;
+		}
+	}
+
+	private isSkipped(entry: CompletedLine | undefined): boolean {
+		return entry === undefined || entry.evicted || entry.late;
+	}
+
+	/** The finished line with the lowest number. */
+	private oldestFinished(): CompletedLine | undefined {
+		let best = this.completed[this.head];
+		if (best !== undefined && this.isSkipped(best)) best = undefined;
+		this.lateLines = this.lateLines.filter((entry) => !entry.evicted);
+		for (const entry of this.lateLines) {
+			if (best === undefined || entry.order < best.order) best = entry;
+		}
+		return best;
 	}
 
 	private oldestPending(): ProgramStream | undefined {
@@ -218,7 +261,15 @@ export class OutputLog {
 		return streams.sort((a, b) => this.pending[a].order - this.pending[b].order)[0];
 	}
 
-	private append(line: LogLine): void {
-		this.completed.push({ line, order: ++this.lineCount });
+	/** A line that started earlier keeps its number from then. A new one takes the next. */
+	private append(line: LogLine, order = 0): void {
+		const kept = order > 0 ? order : ++this.lineCount;
+		const late = kept < this.newestOrder;
+		this.newestOrder = Math.max(this.newestOrder, kept);
+		const entry: CompletedLine = { line, order: kept, evicted: false, late };
+		this.completed.push(entry);
+		if (late) this.lateLines.push(entry);
+		this.live++;
+		this.skipEvicted();
 	}
 }

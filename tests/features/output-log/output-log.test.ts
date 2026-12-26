@@ -301,6 +301,30 @@ describe('OutputLog', () => {
 		expect(log.droppedLines).toBe(1);
 	});
 
+	it('keeps the age of a pending line when its newline arrives', () => {
+		const log = new OutputLog(2);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new\n');
+		log.write('stderr', '\nextra\n');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'new' },
+			{ stream: 'stderr', text: 'extra' },
+		]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('keeps the age of a pending line when it is flushed', () => {
+		const log = new OutputLog(2);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new\n');
+		log.writeInput('typed');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'new' },
+			{ stream: 'input', text: 'typed' },
+		]);
+		expect(log.droppedLines).toBe(1);
+	});
+
 	describe('an unfinished line on one stream and finished lines on the other', () => {
 		it('evicts the older pending stdout line for a finished stderr line', () => {
 			const log = new OutputLog(1);
