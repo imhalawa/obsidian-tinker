@@ -5,7 +5,7 @@ import { SessionRegistry } from '../../../src/features/sessions';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 import { parseSettings } from '../../../src/features/settings';
 
-function setup() {
+function setup(options: { stuckBlocks?: string[] } = {}) {
 	const settings = parseSettings(null, 'linux');
 	const store = new SavedOutputStore();
 	const started: {
@@ -16,6 +16,7 @@ function setup() {
 	let persisted = 0;
 	const clock = { now: 0 };
 	let stops = 0;
+	const timers: { task: () => void; delay: number }[] = [];
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
 		tempRoot: '/tmp/t',
@@ -23,7 +24,11 @@ function setup() {
 		store,
 		persist: () => void persisted++,
 		now: () => 1000,
-		scheduler: { now: () => clock.now, setTimer: () => 1, clearTimer: () => undefined },
+		scheduler: {
+			now: () => clock.now,
+			setTimer: (task, delay) => (timers.push({ task, delay }), timers.length),
+			clearTimer: () => undefined,
+		},
 		start: (request, listeners) => {
 			let finish: (result: RunResult) => void = () => undefined;
 			const result = new Promise<RunResult>((resolve) => (finish = resolve));
@@ -35,7 +40,9 @@ function setup() {
 				closeInput: () => undefined,
 				stop: () => {
 					stops++;
-					finish({ kind: 'stopped', durationMs: 0 });
+					// A program that survives its kill: stop resolves and the run never ends.
+					if (!options.stuckBlocks?.includes(request.code))
+						finish({ kind: 'stopped', durationMs: 0 });
 					return Promise.resolve();
 				},
 			};
@@ -48,6 +55,7 @@ function setup() {
 		started,
 		settings,
 		clock,
+		timers,
 		stops: () => stops,
 		persisted: () => persisted,
 	};
@@ -449,5 +457,42 @@ describe('SessionRegistry', () => {
 		registry.run('a.md', 0, 'java', 'x');
 		registry.stopClosedNotes(new Set(), false);
 		expect(stops()).toBe(0);
+	});
+
+	it('tries to stop a program again when an earlier stop did not end it', async () => {
+		const { registry, stops } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		registry.stopClosedNotes(new Set());
+		await Promise.resolve();
+		await Promise.resolve();
+		registry.stopClosedNotes(new Set());
+		expect(stops()).toBe(2);
+	});
+
+	it('does not wait for a program that survives its stop when unloading', async () => {
+		const { registry, timers } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		registry.run('b.md', 0, 'java', 'fine');
+		const stuck = registry.sessionFor('a.md', 0, 'stuck');
+		const fine = registry.sessionFor('b.md', 0, 'fine');
+		const done = vi.fn();
+		void registry.disposeAll().then(done);
+		await vi.waitFor(() => expect(timers.some((timer) => timer.delay === 3000)).toBe(true));
+		expect(done).not.toHaveBeenCalled();
+		timers.filter((timer) => timer.delay === 3000).forEach((timer) => timer.task());
+		await vi.waitFor(() => expect(done).toHaveBeenCalled());
+		expect(registry.sessionFor('a.md', 0, 'stuck')).not.toBe(stuck);
+		expect(registry.sessionFor('b.md', 0, 'fine')).not.toBe(fine);
+	});
+
+	it('lets a finished run be disposed at once while another one is stuck', async () => {
+		const { registry, store } = setup({ stuckBlocks: ['stuck'] });
+		registry.run('a.md', 0, 'java', 'stuck');
+		registry.run('b.md', 0, 'java', 'fine');
+		void registry.disposeAll();
+		await vi.waitFor(() =>
+			expect(store.find('b.md', 0, hashCode('fine'))?.entry.exitCode).toBeNull(),
+		);
+		expect(registry.runningCount()).toBe(1);
 	});
 });

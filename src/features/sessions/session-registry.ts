@@ -18,6 +18,9 @@ export interface SessionRegistryDependencies {
 
 export type RunOutcome = { kind: 'started' } | { kind: 'unknown-language'; language: string };
 
+/** How long unloading waits for a stopped program to end before it lets the session go. */
+const unloadWaitMilliseconds = 3000;
+
 const keyOf = (path: string, index: number) => `${path}\u0000${index}`;
 
 const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
@@ -29,8 +32,8 @@ interface Slot {
 	index: number;
 	/** How many bars show this block. A rename moves the slot, so the count stays right. */
 	holds: number;
-	/** The run a stop for a closed note was asked for, so a later run is stopped on its own. */
-	releasingRun?: number;
+	/** True while a stop asked for a closed note has not come back. */
+	stopping: boolean;
 	/** Counts the runs started. */
 	runs: number;
 	/** The code of the run in progress. */
@@ -61,7 +64,14 @@ export class SessionRegistry {
 				durationMs: saved.entry.durationMs,
 			});
 		}
-		this.slots.set(keyOf(path, index), { session, path, holds: 0, runs: 0, index });
+		this.slots.set(keyOf(path, index), {
+			session,
+			path,
+			holds: 0,
+			runs: 0,
+			index,
+			stopping: false,
+		});
 		return session;
 	}
 
@@ -139,16 +149,20 @@ export class SessionRegistry {
 				continue;
 			}
 			if (!stopRunning) continue;
-			// One stop for each run, however often the notes are checked.
-			if (slot.releasingRun === slot.runs) continue;
+			// One stop at a time. A stop that came back without ending the run can be tried again.
+			if (slot.stopping) continue;
 			const run = slot.runs;
-			slot.releasingRun = run;
+			slot.stopping = true;
 			// Taken before stopping, so a later run of the same block is not waited for.
 			const ended = session.settled();
+			const attempted = () => {
+				slot.stopping = false;
+			};
+			session.stop().then(attempted, attempted);
 			const done = () => {
 				if (slot.runs === run) this.letGo(slot);
 			};
-			void Promise.all([session.stop(), ended]).then(done, done);
+			void ended.then(done, done);
 		}
 	}
 
@@ -210,16 +224,32 @@ export class SessionRegistry {
 			.length;
 	}
 
-	/** Stops everything. Slots stay until each stopped run has been saved. */
+	/**
+	 * Stops everything. Each slot stays until its stopped run has been saved, but never longer
+	 * than a short wait, so a program that survives its kill cannot hold up the others.
+	 */
 	async disposeAll(): Promise<void> {
 		const slots = [...this.slots.values()];
-		await Promise.allSettled(
-			slots
-				.filter((slot) => slot.session.state.kind === 'running')
-				.map((slot) => slot.session.stop().then(() => slot.session.settled())),
-		);
-		for (const slot of slots) slot.session.dispose();
+		await Promise.allSettled(slots.map((slot) => this.stopAndDispose(slot)));
 		this.slots.clear();
+	}
+
+	private async stopAndDispose(slot: Slot): Promise<void> {
+		const { session } = slot;
+		try {
+			if (session.state.kind !== 'running') return;
+			let timer: unknown;
+			const timeout = new Promise<void>((resolve) => {
+				timer = this.dependencies.scheduler.setTimer(resolve, unloadWaitMilliseconds);
+			});
+			try {
+				await Promise.race([session.stop().then(() => session.settled()), timeout]);
+			} finally {
+				this.dependencies.scheduler.clearTimer(timer);
+			}
+		} finally {
+			session.dispose();
+		}
 	}
 
 	private saveResult(session: BlockSession, code: string): void {

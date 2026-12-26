@@ -24,7 +24,10 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
-	private readonly directory = new BarDirectory(() => this.releaseClosedNotes(false));
+	private readonly directory = new BarDirectory(
+		() => this.releaseClosedNotes(false),
+		(run) => this.runAfterRedraw(run),
+	);
 	private readonly editorExtensions: Extension[] = [];
 	private bars: BarDependencies | null = null;
 	private unloaded = false;
@@ -115,9 +118,19 @@ export default class TinkerPlugin extends Plugin {
 		// Save what running programs printed so far before anything is stopped, because the
 		// plugin may be loaded again at once and cannot wait for the stopped runs.
 		this.registry?.snapshotRunning();
-		if (!this.dataUnreadable) void this.saveAll().catch(() => undefined);
+		if (!this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
 		void this.registry?.disposeAll();
+	}
+
+	/**
+	 * A redrawn note drops its old bar before the new one is added, in the same pass. Running
+	 * after the current work, once for all bars that went, keeps a session the new bar shows.
+	 */
+	private runAfterRedraw(run: () => void): void {
+		queueMicrotask(() => {
+			if (!this.unloaded) run();
+		});
 	}
 
 	/** Stops the programs of notes that are no longer open and lets go of sessions nobody shows. */

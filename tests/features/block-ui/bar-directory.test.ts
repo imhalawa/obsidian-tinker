@@ -71,4 +71,22 @@ describe('BarDirectory', () => {
 		remove();
 		expect(directory.has('a.md', 0)).toBe(false);
 	});
+
+	it('asks for one later check however many blocks lose their last bar', () => {
+		const deferred: (() => void)[] = [];
+		let empty = 0;
+		const directory = new BarDirectory(
+			() => void empty++,
+			(run) => void deferred.push(run),
+		);
+		directory.add('a.md', 0, { focusOutput: () => true })();
+		directory.add('a.md', 1, { focusOutput: () => true })();
+		directory.add('b.md', 0, { focusOutput: () => true })();
+		expect(empty).toBe(0);
+		expect(deferred).toHaveLength(1);
+		deferred[0]?.();
+		expect(empty).toBe(1);
+		directory.add('a.md', 0, { focusOutput: () => true })();
+		expect(deferred).toHaveLength(2);
+	});
 });
