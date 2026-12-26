@@ -5,6 +5,16 @@ import { defaultLanguages } from '../../../src/features/language-map';
 const languages = defaultLanguages('linux');
 
 describe('codeLineNumbers', () => {
+	it('counts the list or quote prefix a line keeps in the editor', () => {
+		const note = '- item\n\n  ```python\n  ab\n  abcd\n  ```\n';
+		expect(codeLineNumbers(note, languages).map((entry) => entry.width)).toEqual([6, 6]);
+	});
+
+	it('measures a block of many lines', () => {
+		const note = '```python\n' + 'x\n'.repeat(200_000) + '```\n';
+		expect(codeLineNumbers(note, languages)[0]?.width).toBe(1);
+	});
+
 	it('measures the longest line without counting line ends', () => {
 		const crlf = 'x\r\n```python\r\nab\r\nabcd\r\n```\r\n';
 		expect(codeLineNumbers(crlf, languages).map((entry) => entry.width)).toEqual([4, 4]);
@@ -45,8 +55,8 @@ describe('codeLineNumbers', () => {
 	it('counts the lines of a block that sits in a list', () => {
 		const note = '- item\n  ```python\n  a\n  b\n  ```';
 		expect(codeLineNumbers(note, languages)).toEqual([
-			{ line: 3, number: 1, width: 1 },
-			{ line: 4, number: 2, width: 1 },
+			{ line: 3, number: 1, width: 3 },
+			{ line: 4, number: 2, width: 3 },
 		]);
 	});
 
