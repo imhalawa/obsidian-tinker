@@ -21,6 +21,7 @@ export interface SessionDriver {
 	readonly closeInput: () => void;
 	/** Sends an operating system signal to the driver process. POSIX only: on Windows it ends the process. */
 	readonly kill: (signal: NodeJS.Signals) => void;
+	readonly pid: number | undefined;
 	readonly exited: Promise<number | null>;
 	readonly stop: () => Promise<void>;
 }
@@ -100,6 +101,7 @@ export function startDriverProcess(command: string, args: readonly string[]): Se
 		kill: (signal) => {
 			child.kill(signal);
 		},
+		pid: child.pid,
 		exited,
 		stop: async () => {
 			child.stdin.end();
