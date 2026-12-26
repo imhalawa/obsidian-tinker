@@ -128,6 +128,26 @@ describe('SavedOutputStore', () => {
 		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual(['b']);
 	});
 
+	it('saves nothing for a block when its own fields are over the block limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 50, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		expect(store.find('a.md', 0, 'h1')).toBeNull();
+		expect(store.toData().notes).toEqual({});
+	});
+
+	it('forgets the earlier output of a block when the new output cannot be saved', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 70, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		store.save('a.md', 0, { ...entry('y'), signal: 'SIGKILL' });
+		expect(store.find('a.md', 0, 'h1')).toBeNull();
+	});
+
+	it('saves an entry without lines when only its own fields fit the block limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 68, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		expect(store.find('a.md', 0, 'h1')?.entry.lines).toEqual([]);
+	});
+
 	it('drops the oldest saved blocks when the total limit is passed', () => {
 		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: 150 });
 		store.save('a.md', 0, entry('aaaaaa', 'h', 1));

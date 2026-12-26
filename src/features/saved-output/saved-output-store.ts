@@ -119,7 +119,8 @@ export class SavedOutputStore {
 			for (const [key, value] of Object.entries(blocks)) {
 				const number = parseBlockNumber(key);
 				const entry = parseEntry(value);
-				if (number !== null && entry) store.set(path, number, store.fitted(entry));
+				const fitted = entry ? store.fitted(entry) : null;
+				if (number !== null && fitted) store.set(path, number, fitted);
 			}
 		}
 		store.enforceTotalLimit();
@@ -151,6 +152,12 @@ export class SavedOutputStore {
 
 	save(path: string, blockNumber: number, entry: SavedEntry): void {
 		const saved = this.fitted(entry);
+		if (saved === null) {
+			// Output that would stay over the limit is not saved, and the older output
+			// of the block goes too, so a block never shows output of an earlier run.
+			this.forget(path, blockNumber);
+			return;
+		}
 		this.set(path, blockNumber, saved);
 		this.enforceTotalLimit({ path, blockNumber });
 	}
@@ -188,9 +195,12 @@ export class SavedOutputStore {
 		this.notes.set(path, blocks);
 	}
 
-	private fitted(entry: SavedEntry): SavedEntry {
+	/** The entry cut to the block limit, or null when its own fields alone are over the limit. */
+	private fitted(entry: SavedEntry): SavedEntry | null {
 		const overhead = Buffer.byteLength(JSON.stringify({ ...entry, lines: [] }));
-		return { ...entry, lines: this.tail(entry.lines, this.limits.maxBytesPerBlock - overhead) };
+		const budget = this.limits.maxBytesPerBlock - overhead;
+		if (budget < 0) return null;
+		return { ...entry, lines: this.tail(entry.lines, budget) };
 	}
 
 	/** The last lines that fit the block budget, which is the block limit without the entry's own fields. A last line that alone is too big is cut from the front. */
