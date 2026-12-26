@@ -28,8 +28,8 @@ interface OpenFence {
 	infoString: string;
 	/** How many `>` markers the opening line sits behind. */
 	quoteDepth: number;
-	/** The column where the container of each quote marker starts, which limits its indent. */
-	quoteBases: number[];
+	/** For each quote marker, columns from the end of the quote before it to where its container starts. */
+	quoteOffsets: number[];
 	/** Columns between the quote markers and the fence. This much is removed from each body line. */
 	indent: number;
 	/** Columns the list item content starts at, or 0 outside a list. The closing fence is measured from here. */
@@ -91,12 +91,12 @@ function withoutQuote(from: Remainder, base: number): Remainder | null {
 	return { text, column };
 }
 
-/** Removes the quote markers of a fence, each measured from its container start in `bases`. */
-function withoutQuotes(line: string, bases: number[]): Remainder | null {
+/** Removes the quote markers of a fence, each measured from the quote before it on this line. */
+function withoutQuotes(line: string, offsets: number[]): Remainder | null {
 	let rest: Remainder | null = { text: line, column: 0 };
-	for (const base of bases) {
+	for (const offset of offsets) {
 		if (!rest) break;
-		rest = withoutQuote(rest, base);
+		rest = withoutQuote(rest, rest.column + offset);
 	}
 	return rest;
 }
@@ -217,19 +217,22 @@ function afterMarker(from: Remainder, marker: ListMarker): Remainder {
 }
 
 /**
- * The container start of each quote marker in an opening prefix, or null when a quote marker, a
- * list marker or the fence is indented four columns past its container, so the line is code.
+ * For each quote marker in an opening prefix, how far its container starts after the end of the
+ * quote before it. Null when a quote marker, a list marker or the fence is indented four columns
+ * past its container, so the line is code.
  */
-function quoteStarts(prefix: string, list: ListItem | null): number[] | null {
-	const bases: number[] = [];
+function quoteOffsetsOf(prefix: string, list: ListItem | null): number[] | null {
+	const offsets: number[] = [];
+	let quoteEnd = 0;
 	let rest: Remainder = { text: prefix, column: 0 };
 	// A marker fixes the container start for what follows it. Null means the list from earlier lines.
 	let fixed: number | null = null;
 	for (;;) {
-		const base = fixed ?? containerStart(rest, bases.length, list);
+		const base = fixed ?? containerStart(rest, offsets.length, list);
 		const quote = withoutQuote(rest, base);
 		if (quote) {
-			bases.push(base);
+			offsets.push(base - quoteEnd);
+			quoteEnd = quote.column;
 			rest = quote;
 			fixed = null;
 			continue;
@@ -238,7 +241,7 @@ function quoteStarts(prefix: string, list: ListItem | null): number[] | null {
 		if (rest.column + leadingColumns(rest) - base > maxFenceIndent) return null;
 		if (rest.text.trimStart().startsWith('>')) return null;
 		const marker = parseListMarkerLine(rest.text);
-		if (!marker) return bases;
+		if (!marker) return offsets;
 		rest = afterMarker(rest, marker);
 		fixed = rest.column;
 	}
@@ -250,9 +253,9 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const { prefix, marker, rest } = opening;
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
-	const quoteBases = quoteStarts(prefix, list);
-	if (!quoteBases) return null;
-	const quoteDepth = quoteBases.length;
+	const offsets = quoteOffsetsOf(prefix, list);
+	if (!offsets) return null;
+	const quoteDepth = offsets.length;
 	const afterQuotes = afterLastQuote(prefix);
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
 	const hasListMarker = parseListMarkerLine(afterQuotes.text) !== null;
@@ -264,7 +267,16 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 		? { quoteDepth, contentIndent: indent, lazy: false, parent: container }
 		: container;
 	const containerIndent = item?.contentIndent ?? 0;
-	return { marker, prefix, infoString, quoteDepth, quoteBases, indent, containerIndent, item };
+	return {
+		marker,
+		prefix,
+		infoString,
+		quoteDepth,
+		quoteOffsets: offsets,
+		indent,
+		containerIndent,
+		item,
+	};
 }
 
 function closes(open: OpenFence, rest: Remainder): boolean {
@@ -280,7 +292,7 @@ function leftItem(open: OpenFence, rest: Remainder): boolean {
 }
 
 function stripPrefix(line: string, open: OpenFence): string {
-	const rest = withoutQuotes(line, open.quoteBases) ?? { text: line, column: 0 };
+	const rest = withoutQuotes(line, open.quoteOffsets) ?? { text: line, column: 0 };
 	return withoutIndent(rest, open.indent);
 }
 
@@ -294,7 +306,7 @@ function findClose(
 	open: OpenFence,
 ): { closeIndex: number | null; next: number } {
 	for (let index = from; index < lines.length; index++) {
-		const rest = withoutQuotes(lines[index] ?? '', open.quoteBases);
+		const rest = withoutQuotes(lines[index] ?? '', open.quoteOffsets);
 		if (rest === null) return { closeIndex: null, next: index };
 		if (leftItem(open, rest)) return { closeIndex: null, next: index };
 		if (closes(open, rest)) return { closeIndex: index, next: index + 1 };

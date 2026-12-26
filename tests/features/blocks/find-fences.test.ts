@@ -422,4 +422,9 @@ describe('findFences', () => {
 	it('treats a quote marker inside an item as code when its list marker is code', () => {
 		expect(findFences('> text\n    - > ```js\n      > x\n      > ```')).toEqual([]);
 	});
+
+	it('measures each nested quote marker from the one before it on the current line', () => {
+		const note = '> > ```python\n>> print(1)\n>> ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['print(1)']);
+	});
 });
