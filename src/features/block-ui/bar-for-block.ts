@@ -22,6 +22,7 @@ export function createBarForBlock(
 		document,
 		session,
 		setTooltip: (element, text) => dependencies.setTooltip(element, text),
+		holdKeys: () => dependencies.holdKeys(),
 		blockLabel: `block ${block.index + 1}, ${block.language}`,
 		isOlderCode: () => registry.isOlderCode(block.path, block.index, block.getCode() ?? ''),
 		onRun: () => {
@@ -43,14 +44,11 @@ export function createBarForBlock(
 		},
 	});
 	const removeFromDirectory = directory.add(block.path, block.index, {
-		focusOutput: () => {
-			const output = bar.element.querySelector<HTMLElement>('.tinker-output');
-			output?.focus();
-			return output !== null && output.ownerDocument.activeElement === output;
-		},
+		focusOutput: () => bar.focusOutput(),
 	});
 	return {
 		element: bar.element,
+		focusOutput: () => bar.focusOutput(),
 		dispose() {
 			removeFromDirectory();
 			bar.dispose();
