@@ -1,8 +1,8 @@
 import {
+	escapeCodeRest,
 	fileExtension,
 	fenceBreakingCharacter,
 	languageSettingKey,
-	openingFenceLine,
 	terminalEscapeCode,
 	unfinishedEscapeCode,
 	whitespaceCharacter,
@@ -12,6 +12,11 @@ import {
 /** Replaces Windows line breaks with `\n`. */
 export function normalizeNewlines(text: string): string {
 	return text.replaceAll('\r\n', '\n');
+}
+
+/** Splits text into lines. A line ends with `\n`, `\r\n` or a lone `\r`, as in the editor. */
+export function splitLines(text: string): string[] {
+	return normalizeNewlines(text).replaceAll('\r', '\n').split('\n');
 }
 
 /** Drops one `\r` at the end of a line. */
@@ -43,18 +48,15 @@ export function splitUnfinishedEscape(text: string): { complete: string; unfinis
 	return { complete: text.slice(0, match.index), unfinished: match[0] };
 }
 
-export interface OpeningFence {
-	prefix: string;
-	marker: string;
-	rest: string;
-}
-
-/** Splits an opening fence line into its prefix, marker and the rest, or returns null. */
-export function parseOpeningFenceLine(line: string): OpeningFence | null {
-	const match = openingFenceLine.exec(line);
-	if (!match) return null;
-	const [, prefix = '', marker = '', rest = ''] = match;
-	return { prefix, marker, rest };
+/**
+ * Drops the end of an escape code from the start of a text, for a code whose start was discarded.
+ * `finished` is false when the text ends before the code does.
+ */
+export function skipEscapeRest(text: string): { rest: string; finished: boolean } {
+	const end = escapeCodeRest.exec(text)?.[0] ?? '';
+	const rest = text.slice(end.length);
+	const lastIsFinal = end.length > 0 && end.charCodeAt(end.length - 1) >= 0x40;
+	return { rest, finished: rest !== '' || lastIsFinal };
 }
 
 /** True when a language name has white space or a fence character in it. */

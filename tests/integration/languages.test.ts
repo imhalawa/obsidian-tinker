@@ -8,7 +8,7 @@ import { OutputLog } from '../../src/features/output-log';
 import { startRun, type RunHandle } from '../../src/features/runner';
 
 /**
- * These tests need a JDK (25 for compact files), Python and Go on the PATH. CI installs them.
+ * These tests need a JDK (25 for compact files), Python (3.10 or newer) and Go (1.24 or newer) on the PATH. CI installs them.
  * On a machine without a toolchain the tests of that language do not run. In CI they always run,
  * so a missing toolchain fails the build.
  */
@@ -32,7 +32,7 @@ beforeAll(async () => {
 	tempRoot = await mkdtemp(join(tmpdir(), 'tinker-lang-'));
 });
 afterAll(async () => {
-	await rm(tempRoot, { recursive: true, force: true });
+	await rm(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function begin(language: string, code: string) {
@@ -165,7 +165,8 @@ describe.skipIf(!hasPython)('Python', () => {
 	});
 });
 
-describe.skipIf(!hasGo)('Go', () => {
+// The first Go build of a run compiles the standard library, which is slow on a cold Windows runner.
+describe.skipIf(!hasGo)('Go', { timeout: 120_000 }, () => {
 	it('runs a single file', async () => {
 		const { run, log } = begin(
 			'go',

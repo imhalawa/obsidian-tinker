@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { join, relative } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { LanguageEntry } from '../../../src/features/language-map';
 import { isAlive } from '../../support/is-alive';
 import { startRun, type RunResult } from '../../../src/features/runner';
@@ -14,7 +14,7 @@ beforeAll(async () => {
 	tempRoot = await mkdtemp(join(tmpdir(), 'tinker-test-'));
 });
 afterAll(async () => {
-	await rm(tempRoot, { recursive: true, force: true });
+	await rm(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function begin(
@@ -129,7 +129,9 @@ describe('startRun', () => {
 
 	it('reports a command that cannot be run, with the reason', async () => {
 		const { run } = begin('x', { key: 'x', command: `"${tempRoot}" {file}`, extension: 'x' });
-		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+		// Windows does not treat a folder as a program at all, so it is reported as not found.
+		const reason = process.platform === 'win32' ? 'command-not-found' : 'other';
+		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason });
 	});
 
 	it('reports a missing working directory as such, not as a missing command', async () => {
@@ -230,7 +232,7 @@ describe('startRun', () => {
 		const folder = run.workDirectory;
 		expect(existsSync(folder)).toBe(true);
 		await run.result;
-		expect(existsSync(folder)).toBe(false);
+		await vi.waitFor(() => expect(existsSync(folder)).toBe(false));
 	});
 
 	it('runs in the working directory it was given', async () => {
@@ -275,5 +277,28 @@ describe('startRun', () => {
 		await Promise.all([first.run.result, second.run.result]);
 		expect(first.text('stdout')).toBe('one\n');
 		expect(second.text('stdout')).toBe('two\n');
+	});
+
+	it('refuses a file extension that could leave the run folder', async () => {
+		const outside = join(tempRoot, 'outside-target');
+		const { run } = begin('x', { ...node, extension: 'x/../../outside-target' });
+		expect(await run.result).toMatchObject({
+			kind: 'failed-to-start',
+			reason: 'invalid-command',
+		});
+		expect(existsSync(outside)).toBe(false);
+	});
+
+	it('works with a temp folder given as a relative path', async () => {
+		const run = startRun(
+			{
+				entry: node,
+				code: 'console.log("relative")',
+				workingDirectory: tmpdir(),
+				tempRoot: relative(process.cwd(), tempRoot),
+			},
+			{ onOutput: () => undefined },
+		);
+		expect(exited(await run.result).exitCode).toBe(0);
 	});
 });

@@ -145,4 +145,17 @@ describe('createBarForBlock', () => {
 		latest.listeners.onOutput('stdout', 'b\n'.repeat(20));
 		expect(shown()).toBeLessThanOrEqual(4);
 	});
+
+	it('does not run anything when the block is gone from its section', () => {
+		const { dependencies, requested } = setup();
+		let code: string | undefined = 'x';
+		const bar = createBarForBlock(
+			dependencies,
+			{ path: 'a.md', index: 1, language: 'java', getCode: () => code },
+			document,
+		);
+		code = undefined;
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(requested).toEqual([]);
+	});
 });

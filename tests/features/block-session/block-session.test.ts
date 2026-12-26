@@ -156,6 +156,20 @@ describe('BlockSession', () => {
 		expect(seen).toEqual(['Mo']);
 	});
 
+	it('echoes typed input clipped like the log, but sends all of it', () => {
+		const { session, request, inputs } = setup();
+		const seen: string[] = [];
+		session.subscribe((event) => {
+			if (event.kind === 'input') seen.push(event.text);
+		});
+		session.run(request);
+		const long = 'x'.repeat(30_000);
+		session.sendInput(long);
+		expect(inputs).toEqual([`${long}\n`]);
+		expect(seen).toEqual([session.log.lines()[0]?.text]);
+		expect(seen[0]?.length).toBeLessThan(long.length);
+	});
+
 	it('ignores input when nothing runs', () => {
 		const { session, inputs } = setup();
 		session.sendInput('x');

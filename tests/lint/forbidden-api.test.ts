@@ -63,12 +63,12 @@ describe('forbidden Obsidian API rules', () => {
 		['a string callback for a timeout', "setTimeout('run()', 1);", 'no-implied-eval'],
 		[
 			'@ts-ignore',
-			'// @ts-ignore\nconst x: number = "a";',
+			'// @ts' + '-ignore\nconst x: number = "a";',
 			'@typescript-eslint/ban-ts-comment',
 		],
 		[
 			'@ts-expect-error',
-			'// @ts-expect-error\nconst x: number = "a";',
+			'// @ts' + '-expect-error\nconst x: number = "a";',
 			'@typescript-eslint/ban-ts-comment',
 		],
 		['a prototype assignment', 'Thing.prototype.run = () => 1;', 'no-restricted-syntax'],

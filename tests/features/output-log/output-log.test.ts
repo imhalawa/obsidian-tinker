@@ -140,4 +140,246 @@ describe('OutputLog', () => {
 			{ stream: 'input', text: 'Ada' },
 		]);
 	});
+	it('cuts a long line on a code point, not inside a surrogate pair', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', '😀😀\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: '😀…' }]);
+	});
+
+	it('cuts the tail text on a code point', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', '😀\n');
+		expect(log.tailText(3)).toBe('');
+		expect(log.tailText(4)).toBe('😀');
+	});
+
+	it('remembers that a pending line was cut, across chunks', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', '😀😀');
+		log.write('stdout', 'x');
+		log.write('stdout', 'y');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: '😀…' }]);
+		log.write('stdout', '\nz\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['😀…', 'z']);
+	});
+
+	it('keeps a pending carriage return apart from the capped text', () => {
+		const log = new OutputLog(10, 5);
+		log.write('stdout', 'abcde\r');
+		log.write('stdout', '\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'abcde' }]);
+	});
+
+	it('clips typed input', () => {
+		const log = new OutputLog(10, 5);
+		log.writeInput('abcdefgh');
+		expect(log.lines()).toEqual([{ stream: 'input', text: 'abcde…' }]);
+	});
+
+	it('counts pending lines when it drops old lines', () => {
+		const log = new OutputLog(2);
+		log.write('stdout', 'a\nb\n');
+		log.write('stdout', 'prompt? ');
+		expect(log.lines().map((line) => line.text)).toEqual(['b', 'prompt? ']);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('never shows more lines than the limit, even from two streams', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'a');
+		log.write('stderr', 'b');
+		expect(log.lines()).toHaveLength(1);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('keeps only the newest lines of one very large chunk', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', 'x\n'.repeat(50_000));
+		expect(log.lines()).toHaveLength(5);
+		expect(log.droppedLines).toBe(49_995);
+	});
+
+	it('counts lines dropped from a large chunk that ends mid-line', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `${'x\n'.repeat(10_000)}tail`);
+		expect(log.lines().map((line) => line.text)).toEqual(['x', 'x', 'x', 'x', 'tail']);
+		expect(log.droppedLines).toBe(9_996);
+	});
+
+	it('keeps a held carriage return when the next chunk does not start a new line', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', '10%\r');
+		log.write('stdout', '20%');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: '10%\r20%' }]);
+	});
+
+	it('keeps a held carriage return when the line is already full', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', 'abc\r');
+		log.write('stdout', 'd');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'abc…' }]);
+	});
+
+	it('cuts the line when a held carriage return does not fit', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', 'ab\r');
+		log.write('stdout', 'cd');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'ab\r…' }]);
+	});
+
+	it('is not mid-line when only a carriage return is held', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'done\n');
+		log.write('stdout', '\r');
+		expect(log.endsWithPartialLine()).toBe(false);
+	});
+
+	it('drops a held carriage return when input is written', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'done\n');
+		log.write('stdout', '\r');
+		log.writeInput('hi');
+		log.write('stdout', 'next\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['done', 'hi', 'next']);
+	});
+
+	it('drops the older pending line first when stderr came before stdout', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('drops the older pending line first when stdout came before stderr', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'old');
+		log.write('stderr', 'new');
+		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('keeps an evicted pending line dropped until its newline and counts it once', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'old');
+		log.write('stderr', 'new');
+		log.write('stderr', '\n');
+		log.write('stdout', '\n');
+		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('numbers a new pending line before a large chunk evicts', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'x\n'.repeat(2001) + 'tail');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'tail' }]);
+	});
+
+	it('keeps the new tail of a huge chunk over an older pending line', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'x\n'.repeat(2002) + 'new');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'new' }]);
+	});
+
+	it('keeps a newer finished line over an older pending line', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'new' }]);
+		log.write('stdout', 'newer\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'newer' }]);
+		expect(log.droppedLines).toBe(2);
+	});
+
+	it('keeps a newer pending line over an older finished line', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'old\n');
+		log.write('stderr', 'new');
+		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('keeps the age of a pending line when its newline arrives', () => {
+		const log = new OutputLog(2);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new\n');
+		log.write('stderr', '\nextra\n');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'new' },
+			{ stream: 'stderr', text: 'extra' },
+		]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('keeps the age of a pending line when it is flushed', () => {
+		const log = new OutputLog(2);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new\n');
+		log.writeInput('typed');
+		expect(log.lines()).toEqual([
+			{ stream: 'stdout', text: 'new' },
+			{ stream: 'input', text: 'typed' },
+		]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	describe('an unfinished line on one stream and finished lines on the other', () => {
+		it('evicts the older pending stdout line for a finished stderr line', () => {
+			const log = new OutputLog(1);
+			log.write('stdout', 'old');
+			log.write('stderr', 'new\n');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+			expect(log.droppedLines).toBe(1);
+		});
+
+		it('keeps only the newest finished stderr lines while stdout stays unfinished', () => {
+			const log = new OutputLog(1);
+			log.write('stdout', 'old');
+			log.write('stderr', 'a\n');
+			log.write('stderr', 'b\n');
+			log.write('stderr', 'c\n');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'c' }]);
+			expect(log.droppedLines).toBe(3);
+		});
+
+		it('keeps the newest two with a limit of 2', () => {
+			const log = new OutputLog(2);
+			log.write('stdout', 'old');
+			log.write('stderr', 'a\n');
+			expect(log.lines()).toEqual([
+				{ stream: 'stderr', text: 'a' },
+				{ stream: 'stdout', text: 'old' },
+			]);
+			log.write('stderr', 'b\n');
+			log.write('stderr', 'c\n');
+			expect(log.lines()).toEqual([
+				{ stream: 'stderr', text: 'b' },
+				{ stream: 'stderr', text: 'c' },
+			]);
+			expect(log.droppedLines).toBe(2);
+		});
+
+		it('keeps an evicted pending line suppressed until its newline', () => {
+			const log = new OutputLog(1);
+			log.write('stdout', 'old');
+			log.write('stderr', 'new\n');
+			log.write('stdout', ' more');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+			log.write('stdout', ' end\n');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+			log.write('stdout', 'fresh');
+			expect(log.lines()).toEqual([{ stream: 'stdout', text: 'fresh' }]);
+		});
+
+		it('evicts the older pending stderr line for a finished stdout line', () => {
+			const log = new OutputLog(1);
+			log.write('stderr', 'old');
+			log.write('stdout', 'new\n');
+			log.write('stdout', 'newer\n');
+			expect(log.lines()).toEqual([{ stream: 'stdout', text: 'newer' }]);
+			expect(log.droppedLines).toBe(2);
+		});
+	});
 });

@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import { setTimeout } from 'node:timers';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { isFileExtension } from '../../text';
 import { buildInvocation } from '../language-map';
 import { killLeftovers, killTree } from './kill-tree';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from './run-types';
@@ -17,21 +19,42 @@ function failedToStart(
 	return { kind: 'failed-to-start', reason, message, program };
 }
 
-/** Starts a program for one block. It never uses a shell and never reads anything from the note except the code. */
-export function startRun(request: RunRequest, listeners: RunListeners): RunHandle {
+/**
+ * Starts a program for one block. It never uses a shell and never reads anything from the note except the code.
+ * `platform` is only for tests. It defaults to the host platform.
+ */
+export function startRun(
+	request: RunRequest,
+	listeners: RunListeners,
+	platform: NodeJS.Platform = process.platform,
+): RunHandle {
 	let workDirectory = '';
 	const removeWorkDirectory = () => {
-		try {
-			if (workDirectory !== '') rmSync(workDirectory, { recursive: true, force: true });
-		} catch {
-			// A file may still be open on Windows. The operating system cleans the temp folder.
-		}
+		if (workDirectory === '') return;
+		// Not awaited, so a locked file on Windows never blocks the window. Retries wait for the handle.
+		void rm(workDirectory, {
+			recursive: true,
+			force: true,
+			maxRetries: 5,
+			retryDelay: 100,
+		}).catch(() => undefined);
 	};
 	const programName = request.entry.command;
 	const filePath = (): string => join(workDirectory, `block.${request.entry.extension}`);
+	if (!isFileExtension(request.entry.extension)) {
+		return inertHandle(
+			workDirectory,
+			failedToStart(
+				'invalid-command',
+				`The file extension "${request.entry.extension}" is not valid`,
+				programName,
+			),
+		);
+	}
 	try {
-		mkdirSync(request.tempRoot, { recursive: true });
-		workDirectory = mkdtempSync(join(request.tempRoot, 'tinker-'));
+		const tempRoot = resolve(request.tempRoot);
+		mkdirSync(tempRoot, { recursive: true });
+		workDirectory = mkdtempSync(join(tempRoot, 'tinker-'));
 		writeFileSync(filePath(), request.code);
 	} catch (error) {
 		removeWorkDirectory();
@@ -58,7 +81,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 			cwd: request.workingDirectory,
 			env: { ...process.env, ...request.entry.env },
 			stdio: ['pipe', 'pipe', 'pipe'],
-			detached: process.platform !== 'win32',
+			detached: platform !== 'win32',
 			windowsHide: true,
 		});
 	} catch (error) {
@@ -68,6 +91,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 	}
 
 	let stopRequested = false;
+	let stopping: Promise<boolean> | undefined;
 	let finished = false;
 	let resolveResult: (result: RunResult) => void = () => undefined;
 	const result = new Promise<RunResult>((resolve) => (resolveResult = resolve));
@@ -117,12 +141,25 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 	child.once('exit', (exitCode, signal) => {
 		const durationMs = Date.now() - startedAt;
 		const settle = () => {
-			killLeftovers(child);
-			finish(
-				stopRequested
-					? { kind: 'stopped', durationMs }
-					: { kind: 'exited', exitCode, signal, durationMs },
-			);
+			killLeftovers(child, platform);
+			// Give the pipes a moment to hand over what is left, now that nothing holds them open.
+			const drained = () =>
+				void (stopping ?? Promise.resolve(false)).then((killed) => {
+					// A Stop that came after the program had already exited on its own keeps the real
+					// exit code. Only a kill that really happened, or our own kill signal, counts.
+					const wasStopped =
+						stopRequested && (signal === 'SIGKILL' || (platform === 'win32' && killed));
+					finish(
+						wasStopped
+							? { kind: 'stopped', durationMs }
+							: { kind: 'exited', exitCode, signal, durationMs },
+					);
+				});
+			if (child.stdout.destroyed && child.stderr.destroyed) drained();
+			else {
+				child.once('close', drained);
+				setTimeout(drained, settleGraceMilliseconds);
+			}
 		};
 		let settled = false;
 		const once = () => {
@@ -148,7 +185,12 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 		async stop() {
 			if (finished || child.exitCode !== null || child.signalCode !== null) return;
 			stopRequested = true;
-			await killTree(child);
+			// Overlapping Stops share one kill. A failed kill counts as not killed.
+			const attempt = (stopping ??= killTree(child, platform).catch(() => false));
+			const killed = await attempt;
+			// If the program is still alive after a failed kill, let the next Stop try again.
+			const alive = child.exitCode === null && child.signalCode === null;
+			if (!killed && alive && stopping === attempt) stopping = undefined;
 		},
 	};
 }

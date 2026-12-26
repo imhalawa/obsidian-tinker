@@ -80,8 +80,8 @@ export class BlockSession {
 	sendInput(line: string): void {
 		if (this.state.kind !== 'running' || !this.handle || this.inputClosed) return;
 		this.handle.writeInput(`${line}\n`);
-		this.log.writeInput(line);
-		this.emit({ kind: 'input', text: line });
+		const kept = this.log.writeInput(line);
+		this.emit({ kind: 'input', text: kept });
 		this.setWaiting(false);
 		this.scheduleWaitingCheck();
 	}

@@ -1,7 +1,7 @@
 import { MarkdownRenderChild, type MarkdownPostProcessorContext } from 'obsidian';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
-import { blocksInSection, codeInSection } from './section-blocks';
+import { blocksInSection, codeInSection, linesBefore } from './section-blocks';
 
 /**
  * Adds the run bar to code blocks in reading view.
@@ -15,11 +15,17 @@ export function createReadingViewProcessor(
 		const section = context.getSectionInfo(element);
 		if (!section) return;
 		const bars: { dispose(): void }[] = [];
+		let unloaded = false;
 		const child = new MarkdownRenderChild(element);
-		child.onunload = () => bars.forEach((bar) => bar.dispose());
+		child.onunload = () => {
+			unloaded = true;
+			bars.forEach((bar) => bar.dispose());
+		};
 		context.addChild(child);
+		// The element may not be in the page yet when this resumes, so only its unload counts.
 		const note = await readNote(context.sourcePath).catch(() => null);
-		if (note === null || !element.isConnected) return;
+		if (note === null || unloaded) return;
+		const before = linesBefore(note, section.lineStart);
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
 		for (const block of blocks) {
 			const bar = createBarForBlock(
@@ -28,11 +34,15 @@ export function createReadingViewProcessor(
 					path: context.sourcePath,
 					index: block.index,
 					language: block.language,
-					getCode: () =>
-						codeInSection(
-							context.getSectionInfo(element)?.text ?? section.text,
-							block.position,
-						) ?? block.code,
+					// Only the code this bar was drawn for. When the note changed, the block at this place
+					// may be another block, so nothing runs until Obsidian draws the section again.
+					getCode: () => {
+						const current = context.getSectionInfo(element);
+						const code = current
+							? codeInSection(current, block.position, block.language, before)
+							: undefined;
+						return code === block.code ? code : undefined;
+					},
 				},
 				element.ownerDocument,
 			);

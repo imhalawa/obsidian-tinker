@@ -27,7 +27,8 @@ for (const root of roots) {
 		continue;
 	}
 	for (const file of [...sourceFiles(root)]) {
-		if (file.startsWith(join('tests', 'lint'))) continue;
+		// The tests of the checker itself must contain the directives as text.
+		if (file === join('tests', 'lint', 'disable-comments.test.ts')) continue;
 		for (const comment of findDisableComments(readFileSync(file, 'utf8'))) {
 			console.error(`${file}:${comment.line}: ${comment.text}`);
 			found++;

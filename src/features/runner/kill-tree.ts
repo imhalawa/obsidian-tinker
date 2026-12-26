@@ -12,14 +12,15 @@ function hasExited(child: ChildProcess): boolean {
  * macOS and Linux: start the child with `detached: true` so it leads its own process group
  * and one signal reaches all of it. Without that, only the child itself is killed.
  * Windows: `taskkill /T` walks the tree.
+ * Resolves to whether the program was actually killed by this call.
  */
 export function killTree(
 	child: ChildProcess,
 	platform: NodeJS.Platform = process.platform,
 	spawnKiller: typeof spawn = spawn,
-): Promise<void> {
+): Promise<boolean> {
 	const pid = child.pid;
-	if (pid === undefined || hasExited(child)) return Promise.resolve();
+	if (pid === undefined || hasExited(child)) return Promise.resolve(false);
 	if (platform === 'win32') {
 		return new Promise((resolve) => {
 			const killer = spawnKiller('taskkill', ['/pid', String(pid), '/T', '/F'], {
@@ -27,12 +28,13 @@ export function killTree(
 				windowsHide: true,
 			});
 			killer.once('error', () => {
-				child.kill();
-				resolve();
+				resolve(child.kill());
 			});
 			killer.once('close', (code) => {
-				if (code !== 0 && code !== taskkillNotFound) child.kill();
-				resolve();
+				// taskkill says 128 when the process was already gone: nothing was killed.
+				if (code === taskkillNotFound) resolve(false);
+				else if (code !== 0) resolve(child.kill());
+				else resolve(true);
 			});
 		});
 	}
@@ -40,9 +42,9 @@ export function killTree(
 		process.kill(-pid, 'SIGKILL');
 	} catch {
 		// The child does not lead a group, or the group is gone: kill the child itself.
-		child.kill('SIGKILL');
+		return Promise.resolve(child.kill('SIGKILL'));
 	}
-	return Promise.resolve();
+	return Promise.resolve(true);
 }
 
 /**
