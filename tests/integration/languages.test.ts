@@ -176,6 +176,17 @@ describe.skipIf(!hasGo)('Go', { timeout: 120_000 }, () => {
 		expect(lines(log, 'stdout')).toEqual(['go ok']);
 	});
 
+	it('answers a prompt that has no newline', async () => {
+		const code =
+			'package main\n\nimport (\n\t"bufio"\n\t"fmt"\n\t"os"\n)\n\nfunc main() {\n\tfmt.Print("name? ")\n\tline, _ := bufio.NewReader(os.Stdin).ReadString(\'\\n\')\n\tfmt.Print("hi ", line)\n}\n';
+		const { run, log } = begin('go', code);
+		await until(() => log.endsWithPartialLine(), 100_000);
+		expect(lines(log, 'stdout')).toEqual(['name? ']);
+		run.writeInput('Mo\n');
+		await run.result;
+		expect(lines(log, 'stdout')).toEqual(['name? hi Mo']);
+	});
+
 	it('reports a compile error', async () => {
 		const { run, log } = begin('go', 'package main\n\nfunc main() { var x int = "a" }\n');
 		const result = await run.result;

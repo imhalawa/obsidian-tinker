@@ -20,6 +20,13 @@ On Windows the folder is `<vault>\.obsidian\plugins\tinker\`. Use `python` inste
 
 Tinker needs a JDK, Python or Go on your PATH for the matching language. Suggested keys (set them in Obsidian's hotkeys): `Mod+Enter` run block, `Mod+.` stop block.
 
+## Limits
+
+Tinker talks to your program through pipes, not a real terminal. So:
+
+- Full-screen programs such as `vim` or `top` do not work.
+- A program may hold back its output when it is not on a terminal. Python is started unbuffered, and Java and Go show a prompt at once. C, C++, Rust, Ruby and Perl keep output until a newline or the end, so flush after a prompt, or set an environment variable in the language entry.
+
 ## Develop
 
 ```bash
