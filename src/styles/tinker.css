@@ -44,6 +44,19 @@
 	color: var(--text-normal);
 }
 
+.tinker-bar .tinker-button.tinker-run {
+	color: var(--text-normal);
+}
+
+.tinker-bar .tinker-button.tinker-run:hover,
+.tinker-bar .tinker-button.tinker-run:focus-visible {
+	color: var(--text-accent);
+}
+
+.tinker-bar .tinker-button.tinker-clear {
+	margin-left: var(--size-4-3);
+}
+
 .tinker-bar .tinker-button.tinker-stop {
 	color: var(--text-error);
 }

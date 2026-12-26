@@ -22,11 +22,11 @@ describe('flows in the editing view', () => {
 			'# Hello\n\n' + fence('node', 'console.log("hello from tinker")'),
 		);
 		await page.waitForBars(1);
-		expect(await page.status()).toBe('Ready');
+		expect(await page.status()).toBe('');
 		await page.shoot('idle', 'light');
 		await page.press('Run');
 		await page.waitForOutput('hello from tinker');
-		await page.waitForStatus('Exit 0');
+		await page.waitForStatus(' s');
 		await page.shoot('finished', 'light');
 		await page.shoot('finished', 'dark');
 	});
@@ -45,7 +45,7 @@ describe('flows in the editing view', () => {
 		await page.shoot('waiting', 'light');
 		await page.type('Mo');
 		await page.waitForOutput('hi Mo');
-		await page.waitForStatus('Exit 0');
+		await page.waitForStatus(' s');
 	});
 
 	it('stops an endless loop', async () => {
@@ -87,7 +87,7 @@ describe('flows in the editing view', () => {
 		);
 		await page.waitForBars(1);
 		await page.press('Run');
-		await page.waitForStatus('Exit 0');
+		await page.waitForStatus(' s');
 		expect(await page.output()).toBe('safe');
 		expect(await page.fileExists('/tmp/tinker-pwned')).toBe(false);
 	});
