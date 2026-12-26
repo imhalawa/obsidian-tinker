@@ -26,7 +26,11 @@ export interface SessionDriver {
 	readonly stop: () => Promise<void>;
 }
 
-export function startDriverProcess(command: string, args: readonly string[]): SessionDriver {
+export function startDriverProcess(
+	command: string,
+	args: readonly string[],
+	waitMilliseconds = 15000,
+): SessionDriver {
 	const child: ChildProcessWithoutNullStreams = spawn(command, [...args], {
 		stdio: ['pipe', 'pipe', 'pipe'],
 		windowsHide: true,
@@ -66,7 +70,7 @@ export function startDriverProcess(command: string, args: readonly string[]): Se
 		predicate: (message: FromDriverMessage) => boolean,
 		since = 0,
 	): Promise<FromDriverMessage> {
-		const deadline = Date.now() + 15000;
+		const deadline = Date.now() + waitMilliseconds;
 		for (;;) {
 			const found = messages.slice(since).find(predicate);
 			if (found) return found;

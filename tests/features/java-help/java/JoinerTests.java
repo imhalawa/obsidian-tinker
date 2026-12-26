@@ -16,18 +16,33 @@ public class JoinerTests {
 			var source = Note.of("import java.util.List;\nint n = 1;", "void f() {}\nn++;\nf();\nclass A {}")
 					.join().source();
 			Check.equal(String.join("\n",
-					"import module java.base;",
+					"import java.io.*;",
+					"import java.math.*;",
+					"import java.net.*;",
+					"import java.nio.file.*;",
+					"import java.util.*;",
+					"import java.util.concurrent.*;",
+					"import java.util.function.*;",
+					"import java.util.prefs.*;",
+					"import java.util.regex.*;",
+					"import java.util.stream.*;",
 					"import java.util.List;",
 					"class $Tinker {",
 					"static int n = 1;",
 					"",
 					"static void f() {}",
 					"static class A {}",
-					"static void $s0() throws Throwable {",
+					"static Object $s0() throws Throwable {",
+					"if (true) {",
 					"n++;",
 					"}",
-					"static void $s1() throws Throwable {",
+					"return null;",
+					"}",
+					"static Object $s1() throws Throwable {",
+					"if (true) {",
 					"f();",
+					"}",
+					"return null;",
 					"}",
 					"}",
 					""), source);
@@ -75,20 +90,31 @@ public class JoinerTests {
 		reports("looks inside a bare expression", "0:0 cannot find symbol / symbol: variable nothing",
 				"nothing + 1");
 
-		reports("asks for the semicolon of a declaration in the current block", "0:9 ';' expected", "int x = 5");
+		compiles("lets the last declaration leave its semicolon out, as JShell does", "int x = 5");
+
+		compiles("lets the last import leave its semicolon out", "import java.time.*");
+
+		compiles("lets a return take a value, as JShell does", "int a = 1;\nif (a > 0) return a;");
+
+		reports("asks a return for a value, as JShell does", "0:0 incompatible types: missing return value",
+				"return;");
+
+		compiles("accepts a switch that gives a value on its own, as JShell does",
+				"var d = 1;\nswitch (d) { case 1 -> 5; default -> { yield 6; } }\nd++;");
 
 		compiles("adds the semicolon an earlier declaration left out", "int x = 5", "x++;");
 
 		reports("sends loose code after a syntax error to javac as it is", "0:9 ';' expected",
 				"int n = 5\nString s = \"a\";");
 
-		compiles("imports java.base for loose code", "List<String> xs = new ArrayList<>();");
+		compiles("imports what the Run session imports", "List<String> xs = new ArrayList<>();");
 
-		reports("does not import java.base for a block of types alone",
-				"0:10 cannot find symbol / symbol: class List / location: class A",
-				"class A { List<String> names; }");
+		compiles("imports it for a block of types alone too", "class A { List<String> names; }");
 
-		compiles("imports java.base when an earlier block has loose variables",
+		reports("imports no more than the session does, also for loose code",
+				"0:0 cannot find symbol / symbol: class LocalDate", "LocalDate day = null;");
+
+		compiles("knows them beside the variables of an earlier block",
 				"List<String> names = new ArrayList<>();",
 				"class Printer { void print() { for (var name : names) name.strip(); } }");
 

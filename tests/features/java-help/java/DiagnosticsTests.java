@@ -30,8 +30,9 @@ public class DiagnosticsTests {
 				"int a;\nint b;\n    undefinedThing++;");
 		reports("underlines the last character before a missing semicolon", "0:8-0:9 ';' expected",
 				"int n = 5\nString s = \"a\";");
-		reports("underlines it at the end of the note too", "0:8-0:9 ';' expected",
-				"int n = 5");
+		reports("asks for no semicolon after the last piece, as JShell does", "", "int n = 5");
+		reports("underlines one missing inside the last piece", "0:19-0:20 ';' expected",
+				"void f() { int a = 1 }");
 		reports("asks for the semicolon after a call, not for something else", "0:14-0:15 ';' expected",
 				"IO.println(\"a\")\nIO.println(\"b\");");
 		reports("underlines the closing brace of a method without a return",
@@ -122,6 +123,58 @@ public class DiagnosticsTests {
 		reports("still reports it inside a lambda",
 				"0:19-0:34 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
 				"Runnable r = () -> Thread.sleep(1);");
+		reports("lets one block declare a name again, as JShell does", "",
+				"int a = 1;\nint b = a + 1;\nString a = \"x\";\nString s = a;");
+		reports("lets one block declare a method and a class again", "",
+				"int f() { return 1; }\nint x = f();\nString f() { return \"\"; }\nString y = f();\n"
+						+ "class A { int old; }\nclass A { int now; }\nint z = new A().now;");
+		reports("reads what follows a new declaration with the new one",
+				"2:8-2:9 incompatible types: java.lang.String cannot be converted to int",
+				"int a = 1;\nString a = \"x\";\nint b = a;");
+		reports("gives a piece the earlier block's name until this block declares it again", "",
+				"int f() { return 1; }", "int x = f();\nString f() { return \"\"; }");
+		reports("lets a method use what is declared after a name is declared again", "",
+				"void a() { b(); }\nint x = 1;\nint x = 2;\nvoid b() {}");
+		reports("still reports a name that a method uses and nothing declares",
+				"0:11-0:18 cannot find symbol / symbol: method missing()",
+				"void a() { missing(); }\nint x = 1;\nint x = 2;");
+		reports("does not let a statement see what is declared below it",
+				"0:0-0:1 cannot find symbol / symbol: method f()", "f();\nvoid f() {}");
+		reports("does not let a value see a class declared below it",
+				"0:0-0:1 cannot find symbol / symbol: class A",
+				"A a = null;\nclass A {}");
+		reports("lets a method see what is declared below it", "",
+				"int a() { return b(); }\nint b() { return 1; }\nint r = a();");
+
+		reports("refuses a compact constructor that is not public, as JShell does",
+				"0:18-0:19 invalid canonical constructor in record P / (write public before it)",
+				"record P(int x) { P {} }");
+		reports("refuses a canonical constructor that is not public",
+				"0:18-0:19 invalid canonical constructor in record P / (write public before it)",
+				"record P(int x) { P(int x) { this.x = x; } }");
+		reports("accepts other constructors of a record", "",
+				"record P(int x) { P() { this(1); } }\nclass A { record Q(int x) { Q {} } }");
+		reports("refuses a sealed type without permits", "0:0-0:6 sealed class must have subclasses",
+				"sealed interface S {}\nrecord A() implements S {}");
+		reports("accepts one with permits", "",
+				"sealed interface S permits A {}\nfinal class A implements S {}");
+		reports("refuses synchronized on a method outside a class",
+				"0:0-0:12 Modifier 'synchronized' not permitted", "synchronized void f() {}");
+		reports("refuses native on a method outside a class", "0:0-0:6 Modifier 'native' not permitted",
+				"native void f();");
+		reports("refuses a method named like one of Object",
+				"0:8-0:14 JShell method names must not match Object methods: equals",
+				"boolean equals(int a) { return true; }\nclass A { boolean equals(int a) { return true; } }");
+		reports("refuses a private member of another piece", "1:8-1:17 x has private access in A",
+				"class A { private int x; }\nint y = new A().x;");
+		reports("refuses a private constructor of an earlier block", "1:8-1:15 A() has private access in A",
+				"class A { private A() {} }", "var a = new A();");
+		reports("lets a piece use its own private members", "",
+				"class A { private int x; class B { int y = x; } int f() { return new A().x; } }\n"
+						+ "private int z = 1;\nint w = z;");
+		reports("refuses loose code in a block with a package line",
+				"0:0-0:7 compact source file should not have package declaration", "package p;\nint x = 1;");
+
 		reports("still reports it inside a class written in a value",
 				"0:37-0:52 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
 				"Object o = new Object() { void f() { Thread.sleep(1); } };");

@@ -131,7 +131,7 @@ describe('the real Java helper', () => {
 	it('completes at a place in the text, with the import line the name needs', async () => {
 		const { client } = await startClient();
 		client.notify('tinker/blocks', { uri, startLines: [0, 1] });
-		client.didOpen(uri, 'java', 'int a = 1;\nclass A {\n  ArrayLis\n}');
+		client.didOpen(uri, 'java', 'int a = 1;\nclass A {\n  LocalDat\n}');
 
 		const result = await client.request('textDocument/completion', {
 			textDocument: { uri },
@@ -143,17 +143,18 @@ describe('the real Java helper', () => {
 			isIncomplete: true,
 			items: [
 				{
-					label: 'ArrayList',
+					label: 'LocalDate',
 					kind: 7,
-					detail: 'java.util',
+					detail: 'java.time',
 					sortText: '0000',
 					additionalTextEdits: [
 						{
 							range: { start: top, end: top },
-							newText: 'import java.util.ArrayList;\n',
+							newText: 'import java.time.LocalDate;\n',
 						},
 					],
 				},
+				expect.objectContaining({ label: 'LocalDateTime' }),
 			],
 		});
 		await client.shutdown();

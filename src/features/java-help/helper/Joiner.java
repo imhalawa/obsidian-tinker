@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.tools.Diagnostic;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.NestingKind;
@@ -34,7 +35,7 @@ import javax.lang.model.util.Elements;
 /**
  * Makes one Java file of a note's blocks, for the compiler to read. The last block is the one being
  * edited. Earlier blocks give only their imports and declarations, and a later name replaces an
- * earlier one. Imports go on top, declarations become members of a hidden class and statements go
+ * earlier one. The imports are those of the Run session. Imports go on top, declarations become members of a hidden class and statements go
  * into its hidden methods. Nothing here runs any code.
  */
 final class Joiner {
@@ -42,6 +43,10 @@ final class Joiner {
 	static final String CLASS = "$Tinker";
 	/** Stands for a `var` type that cannot be found. javac then says nothing more about that variable. */
 	private static final String UNKNOWN = "$Unknown";
+	/** What a block can use without an import: the packages the Run session imports by itself. */
+	private static final List<String> SESSION_IMPORTS = List.of("java.io", "java.math", "java.net", "java.nio.file",
+			"java.util", "java.util.concurrent", "java.util.function", "java.util.prefs", "java.util.regex",
+			"java.util.stream");
 	private static final String UNREPORTED = "compiler.err.unreported.exception.need.to.catch.or.throw";
 	private static final Pattern OWN_LOCATION = Pattern.compile("\\s*location:\\s+class \\$Tinker");
 	private static final Pattern IN_OWN_PLACE = Pattern.compile(" in ((class )?\\$Tinker|method \\$\\w+\\(\\))(?![\\w.])");
@@ -78,14 +83,18 @@ final class Joiner {
 	}
 
 	/**
-	 * The joined file and the way back to the note. The current block starts at `currentStart` in
-	 * `note`, so what maps to an offset before it belongs to another block. `earlierBroken` says that an earlier block has
+	 * The joined file and the way back to the note. The last of `blockStarts` is where the current
+	 * block starts in `note`, so what maps to an offset before it belongs to another block. `earlierBroken` says that an earlier block has
 	 * code javac cannot read, which was left out. `unresolvedVars` holds the note offsets of each
 	 * `var` whose type could not be found. `silenced` is the file to read for errors when some `var`
 	 * has a type that lacks members of the real one, or null.
 	 */
-	record Joined(String note, int currentStart, String source, boolean earlierBroken,
+	record Joined(String note, List<Integer> blockStarts, String source, boolean earlierBroken,
 			List<Integer> unresolvedVars, List<Span> spans, List<Placed> pieces, Joined silenced) {
+		int currentStart() {
+			return blockStarts.get(blockStarts.size() - 1);
+		}
+
 		/** In this one javac says nothing about a `var` whose written type would give false errors. */
 		Joined forErrors() {
 			return silenced == null ? this : silenced;
@@ -107,14 +116,14 @@ final class Joiner {
 		 */
 		int toJoined(int offset) {
 			int copied = copied(offset);
-			return copied >= 0 || offset < currentStart || !isBlank(offset) ? copied : besideCode(offset);
+			return copied >= 0 || offset < currentStart() || !isBlank(offset) ? copied : besideCode(offset);
 		}
 
 		private int copied(int offset) {
 			int end = -1;
 			for (Span span : spans) {
 				// An earlier block may end where the current one starts.
-				if (!span.copied() || offset >= currentStart && span.source() < currentStart) continue;
+				if (!span.copied() || offset >= currentStart() && span.source() < currentStart()) continue;
 				int within = offset - span.source();
 				if (within >= 0 && within < span.length()) return span.at() + within;
 				if (within == span.length()) end = span.at() + within;
@@ -146,8 +155,8 @@ final class Joiner {
 			while (next < note.length() && isBlank(next) && note.charAt(next) != '\n') next++;
 			if (next < note.length() && !isBlank(next) && copied(next) >= 0) return copied(next);
 			int before = offset - 1;
-			while (before >= currentStart && isBlank(before)) before--;
-			if (before >= currentStart) return copied(before) < 0 ? -1 : copied(before) + 1;
+			while (before >= currentStart() && isBlank(before)) before--;
+			if (before >= currentStart()) return copied(before) < 0 ? -1 : copied(before) + 1;
 			while (next < note.length() && isBlank(next)) next++;
 			// An empty block gets the place where the hidden class closes.
 			return next < note.length() ? copied(next) : source.length() - "}\n".length();
@@ -155,11 +164,76 @@ final class Joiner {
 
 		/** The piece at a note offset, or null. */
 		Splitter.Piece pieceAt(int offset) {
-			Splitter.Piece found = null;
+			var placed = placedAt(offset);
+			return placed == null ? null : placed.piece();
+		}
+
+		/** Whether two note offsets are in one piece. */
+		boolean samePiece(int one, int other) {
+			return placedAt(one) == placedAt(other);
+		}
+
+		private Placed placedAt(int offset) {
+			Placed found = null;
 			for (Placed placed : pieces) {
-				if (offset >= placed.at() && offset <= placed.end()) found = placed.piece();
+				if (offset >= placed.at() && offset <= placed.end()) found = placed;
 			}
 			return found;
+		}
+
+		/** Whether this offset of `source` was copied from the note, and not added here. */
+		boolean isCopied(int offset) {
+			return spans.stream()
+					.anyMatch(span -> span.copied() && offset >= span.at() && offset < span.at() + span.length());
+		}
+
+		/**
+		 * Where the current block is cut to read it as the Run session does, piece by piece. A
+		 * statement or a variable sees only what is declared by then, and a name may be declared
+		 * anew. Each offset is where a piece starts that must not be seen by those before it. A block
+		 * with a package line is read as one file, so it is never cut.
+		 */
+		List<Integer> cuts() {
+			var cuts = new ArrayList<Integer>();
+			if (Splitter.hasPackage(note.substring(currentStart()))) return cuts;
+			var part = new ArrayList<Splitter.Piece>();
+			for (Placed placed : pieces) {
+				if (!placed.current()) continue;
+				if (part.stream().anyMatch(earlier -> mustNotSee(earlier, placed.piece()))) {
+					cuts.add(placed.at());
+					part.clear();
+				}
+				part.add(placed.piece());
+			}
+			return cuts;
+		}
+
+		/** The names the current block declares from a note offset on. */
+		Set<String> namesFrom(int offset) {
+			return pieces.stream()
+					.filter(placed -> placed.current() && placed.at() >= offset)
+					.flatMap(placed -> placed.piece().declared().stream())
+					.map(Splitter.Declared::name)
+					.collect(Collectors.toSet());
+		}
+
+		/**
+		 * Whether the piece at a note offset runs when it is reached. What is inside a method or a type
+		 * may use what is declared later.
+		 */
+		boolean runsAtOnce(int offset) {
+			var piece = pieceAt(offset);
+			return piece != null && runsAtOnce(piece);
+		}
+
+		private static boolean runsAtOnce(Splitter.Piece piece) {
+			return piece.kind() == Splitter.Kind.STATEMENT
+					|| piece.declared().stream().anyMatch(declared -> declared.member() == Splitter.Member.VARIABLE);
+		}
+
+		private static boolean mustNotSee(Splitter.Piece earlier, Splitter.Piece later) {
+			return later.declared().stream().anyMatch(name -> earlier.declared().stream().anyMatch(name::sameAs)
+					|| runsAtOnce(earlier) && Splitter.hasWord(earlier.text(), name.name()));
 		}
 	}
 
@@ -330,9 +404,10 @@ final class Joiner {
 			source.append(placed.piece().text(), from, to);
 		}
 
-		void semicolon(Item item, boolean wanted) {
+		/** The Run session accepts a last piece without one. */
+		void semicolon(Item item) {
 			// On its own line, so a comment at the end of the piece cannot swallow it.
-			if (wanted && item.piece().missingSemicolon()) add("\n;", item.placed().end());
+			if (item.piece().missingSemicolon()) add("\n;", item.placed().end());
 		}
 	}
 
@@ -340,10 +415,13 @@ final class Joiner {
 	private static Joined emit(String note, List<Integer> blockStarts, List<Item> items, Map<Integer, String> types,
 			boolean inferring, boolean earlierBroken, List<Integer> unresolved, Joined silenced) {
 		var out = new Writer();
-		if (items.stream().anyMatch(Joiner::needsBaseModule)) out.add("import module java.base;\n", -1);
+		// A block with a package line runs as a file of its own, which imports none of these.
+		if (!Splitter.hasPackage(note.substring(blockStarts.get(blockStarts.size() - 1)))) {
+			SESSION_IMPORTS.forEach(name -> out.add("import " + name + ".*;\n", -1));
+		}
 		for (Item item : of(items, Splitter.Kind.IMPORT)) {
 			out.copy(item.placed(), 0, item.piece().text().length());
-			out.semicolon(item, !item.placed().current());
+			out.semicolon(item);
 			out.add("\n", item.placed().end());
 		}
 		out.add("class " + CLASS + " {\n", -1);
@@ -362,7 +440,7 @@ final class Joiner {
 					from += "var".length();
 				}
 				out.copy(item.placed(), from, item.piece().text().length());
-				out.semicolon(item, !item.placed().current());
+				out.semicolon(item);
 				out.add("\n", item.placed().end());
 			}
 			out.add("}\n", -1);
@@ -379,18 +457,13 @@ final class Joiner {
 		}
 		// javac reports code that stops early at the end of the file, which is the end of the note.
 		out.add("}\n", note.length());
-		return new Joined(note, blockStarts.get(blockStarts.size() - 1), out.source.toString(), earlierBroken,
+		return new Joined(note, List.copyOf(blockStarts), out.source.toString(), earlierBroken,
 				List.copyOf(unresolved), List.copyOf(out.spans), items.stream().map(Item::placed).toList(),
 				silenced);
 	}
 
 	private static List<Item> of(List<Item> items, Splitter.Kind kind) {
 		return items.stream().filter(item -> item.piece().kind() == kind).toList();
-	}
-
-	/** Loose code gets all of java.base, like a compact source file. A block of types alone does not. */
-	private static boolean needsBaseModule(Item item) {
-		return isLoose(item.piece()) && (!item.piece().declared().isEmpty() || item.placed().current());
 	}
 
 	private static boolean isLoose(Splitter.Piece piece) {
@@ -400,11 +473,17 @@ final class Joiner {
 
 	/** Puts a statement into a method of its own, so it does not see the locals of another. */
 	private static void method(Writer out, Item item, int number) {
-		out.add("static void $s" + number + "() throws Throwable {\n", item.placed().at());
+		// JShell runs a statement where `return value` is allowed. Unfinished code is put as it is, so
+		// javac says what it misses.
+		boolean whole = !item.piece().broken();
+		out.add("static " + (whole ? "Object" : "void") + " $s" + number + "() throws Throwable {\n", item.placed().at());
+		if (whole) out.add("if (true) {\n", item.placed().at());
 		// javac looks inside an expression only when something takes its value.
 		if (item.piece().bare()) out.add("Object $value = ", item.placed().at());
 		out.copy(item.placed(), 0, item.piece().text().length());
-		out.semicolon(item, true);
+		out.semicolon(item);
+		// The `if` keeps what follows reachable when the statement always returns or throws.
+		if (whole) out.add("\n}\nreturn null;", item.placed().end());
 		out.add("\n}\n", item.placed().end());
 	}
 
@@ -436,7 +515,7 @@ final class Joiner {
 			from = edit.at() + edit.length();
 		}
 		out.copy(item.placed(), from, item.piece().text().length());
-		out.semicolon(item, !item.placed().current());
+		out.semicolon(item);
 		out.add("\n", item.placed().end());
 	}
 

@@ -6,6 +6,7 @@ import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
@@ -311,9 +312,12 @@ final class Splitter {
 						&& !variable.getName().isEmpty());
 				boolean noSemicolon = !added.isEmpty();
 				if (variables) return piece(Kind.DECLARATION, text, start, false, noSemicolon, statements);
-				boolean bare = !statements.reading().problems().isEmpty() && statements.trees().size() == 1
-						&& statements.trees().get(0) instanceof ExpressionStatementTree;
-				return new Piece(Kind.STATEMENT, text, start, false, noSemicolon, bare, List.of());
+				boolean notStatement = !statements.reading().problems().isEmpty() && statements.trees().size() == 1;
+				// A switch whose arms are values is one value to JShell, and needs a `;` as one.
+				boolean valueSwitch = notStatement && statements.trees().get(0) instanceof SwitchTree;
+				boolean bare = valueSwitch
+						|| notStatement && statements.trees().get(0) instanceof ExpressionStatementTree;
+				return new Piece(Kind.STATEMENT, text, start, false, noSemicolon || valueSwitch, bare, List.of());
 			}
 		}
 		var members = readMembers(text);

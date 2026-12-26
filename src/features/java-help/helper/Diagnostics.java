@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.lang.model.element.Element;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
@@ -39,11 +40,35 @@ final class Diagnostics {
 	private static final int ERROR = 1;
 	private static final String CANNOT_INFER = "compiler.err.cant.infer.local.var.type";
 
+	private static final Pattern MISSING_NAME = Pattern.compile("symbol:\\s+\\w+ ([\\w$]+)");
+
 	static List<Found> find(Joiner.Joined note) {
-		var joined = note.forErrors();
-		var reading = Joiner.analyze(joined);
 		var syntax = new LinkedHashSet<Found>();
 		var found = new LinkedHashSet<Found>();
+		var cuts = note.cuts();
+		if (cuts.isEmpty()) {
+			check(note, Set.of(), syntax, found);
+		} else {
+			// Each part is checked as a block of its own after the parts before it.
+			var starts = new ArrayList<>(note.blockStarts());
+			for (int cut : cuts) {
+				check(Joiner.join(note.note().substring(0, cut), starts), note.namesFrom(cut), syntax, found);
+				starts.add(cut);
+			}
+			check(Joiner.join(note.note(), starts), Set.of(), syntax, found);
+		}
+		// As javac does: code with syntax errors is not judged for what it means.
+		return List.copyOf(syntax.isEmpty() ? found : syntax);
+	}
+
+	/**
+	 * Adds what is wrong in the last block of a joined note. `later` holds the names the block
+	 * declares after its end.
+	 */
+	private static void check(Joiner.Joined note, Set<String> later, Set<Found> syntax, Set<Found> found) {
+		var joined = note.forErrors();
+		var reading = Joiner.analyze(joined);
+		boolean unreadable = false;
 		// Pieces javac says something about, whether or not it is shown.
 		var explained = new HashSet<Splitter.Piece>();
 		int index = 0;
@@ -54,13 +79,18 @@ final class Diagnostics {
 			String message = Joiner.clean(problem.getMessage(Locale.ENGLISH));
 			if (at < joined.currentStart() || message == null) continue;
 			explained.add(joined.pieceAt(at));
-			if (!isSyntax && mayBeDeclaredEarlier(joined, problem)) continue;
+			if (!isSyntax && (mayBeDeclaredEarlier(joined, problem)
+					|| !joined.runsAtOnce(at) && isMissing(problem, message, later))) continue;
+			unreadable |= isSyntax;
 			(isSyntax ? syntax : found).add(cover(joined, problem, at, message));
 		}
-		// As javac does: code with syntax errors is not judged for what it means.
-		if (!syntax.isEmpty()) return List.copyOf(syntax);
+		if (unreadable) return;
 		found.addAll(untypedVars(joined, reading, explained));
-		return List.copyOf(found);
+		for (var refused : AsRun.check(joined, reading)) {
+			// javac may have said the same of it.
+			if (found.stream().noneMatch(one -> one.message().equals(refused.message())
+					&& joined.samePiece(one.from(), refused.from()))) found.add(refused);
+		}
 	}
 
 	/** A broken earlier block is left out, so what it declares looks unknown or out of place. */
@@ -68,6 +98,12 @@ final class Diagnostics {
 		String code = problem.getCode();
 		return joined.earlierBroken()
 				&& (code.startsWith("compiler.err.cant.resolve") || code.startsWith("compiler.err.non-static"));
+	}
+
+	private static boolean isMissing(Diagnostic<?> problem, String message, Set<String> names) {
+		if (!problem.getCode().startsWith("compiler.err.cant.resolve")) return false;
+		var name = MISSING_NAME.matcher(message);
+		return name.find() && names.contains(name.group(1));
 	}
 
 	/** A `var` whose type javac cannot find, when nothing else says why. */

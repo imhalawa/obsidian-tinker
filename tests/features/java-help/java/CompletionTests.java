@@ -105,15 +105,17 @@ public class CompletionTests {
 		offers("offers a class of an earlier block", List.of("Dog"), List.of(), DOG, "Do|");
 		offers("hides the helper's own names", List.of(), List.of("$Tinker", "$s0"), "int a = 1;\n$|");
 
-		imports("adds an import for a class that needs one", "java.util.ArrayList", 0, "ArrayList",
-				"class A {\n  ArrayL|\n}");
-		imports("puts the import at the top of the current block", "java.util.ArrayList", 1, "ArrayList",
-				"int earlier = 1;", "class A {\n  ArrayL|\n}");
-		imports("puts the import before the imports that are there", "java.util.ArrayList", 1, "ArrayList",
-				"// a list\nimport java.io.File;\nclass A {\n  ArrayL|\n}");
+		imports("adds an import for a class that needs one", "java.time.LocalDate", 0, "LocalDate",
+				"class A {\n  LocalDat|\n}");
+		imports("adds one in loose code too", "java.time.LocalDate", 0, "LocalDate", "LocalDat|");
+		imports("puts the import at the top of the current block", "java.time.LocalDate", 1, "LocalDate",
+				"int earlier = 1;", "class A {\n  LocalDat|\n}");
+		imports("puts the import before the imports that are there", "java.time.LocalDate", 1, "LocalDate",
+				"// a list\nimport java.io.File;\nclass A {\n  LocalDat|\n}");
 		imports("puts the import after a package line", "java.util.ArrayList", 1, "ArrayList",
 				"package demo;\nclass A {\n  ArrayL|\n}");
-		noImport("adds no import in loose code, which has all of java.base", "ArrayList", "ArrayL|");
+		noImport("adds no import for what the session imports by itself", "ArrayList", "ArrayL|");
+		noImport("adds none of those in a class either", "ArrayList", "class A {\n  ArrayL|\n}");
 		noImport("adds no import for a class that is imported", "ArrayList",
 				"import java.util.ArrayList;\nclass A {\n  ArrayL|\n}");
 		noImport("adds no import under a star import", "ArrayList", "import java.util.*;\nclass A {\n  ArrayL|\n}");

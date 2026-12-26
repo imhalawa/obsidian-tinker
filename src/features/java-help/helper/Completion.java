@@ -352,10 +352,12 @@ final class Completion {
 			var everywhere = new java.util.HashSet<String>();
 			var positions = reading.trees().getSourcePositions();
 			for (ImportTree line : reading.unit().getImports()) {
-				// The helper's own import does not make a class known to a block of types alone.
-				if (joined.toSource((int) positions.getStartPosition(reading.unit(), line)) < 0 || line.isStatic()) continue;
+				if (line.isStatic()) continue;
 				String name = line.getQualifiedIdentifier().toString();
-				if (line.isModule()) {
+				// What the session imports by itself needs no import line, and is not listed unasked.
+				if (joined.toSource((int) positions.getStartPosition(reading.unit(), line)) < 0) {
+					everywhere.add(name);
+				} else if (line.isModule()) {
 					everywhere.add(name);
 				} else if (name.endsWith(".*")) {
 					everywhere.add(name);
@@ -367,14 +369,13 @@ final class Completion {
 				}
 			}
 			if (typed.isEmpty()) return;
-			// Loose code is run as a compact source file, which imports all of java.base.
-			boolean loose = joined.currentIsLoose() || everywhere.contains("java.base");
+			boolean whole = everywhere.contains("java.base");
 			for (String qualified : baseTypes()) {
 				int dot = qualified.lastIndexOf('.');
 				String name = qualified.substring(dot + 1);
 				String within = qualified.substring(0, dot);
 				if (!matches(name) || taken.contains(name)) continue;
-				boolean known = loose || within.equals("java.lang") || everywhere.contains(within + ".*");
+				boolean known = whole || within.equals("java.lang") || everywhere.contains(within + ".*");
 				int group = within.equals("java.lang") || within.equals("java.util") ? COMMON_TYPE : TYPE;
 				offer(qualified, new Candidate(name, CLASS, group, within, known ? null : qualified, 0));
 			}

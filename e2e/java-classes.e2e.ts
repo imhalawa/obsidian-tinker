@@ -104,12 +104,13 @@ describe('a class of one Java block, used in a later one', () => {
 	it('adds the import line when a class that needs one is accepted', async () => {
 		await open('classes-import');
 		await page.setCursor(21, 2);
-		await typeUntilOffered('ArrayLi', 's', 'ArrayList');
+		// Run imports java.util by itself, but not java.time.
+		await typeUntilOffered('LocalDat', 'e', 'LocalDate');
 		await app.press('Tab');
 		const expected = [...lines];
-		expected[21] = '  ArrayList';
+		expected[21] = '  LocalDate';
 		// The import goes to the top of the block that is being written.
-		expected.splice(19, 0, 'import java.util.ArrayList;');
+		expected.splice(19, 0, 'import java.time.LocalDate;');
 		expect(await page.noteText()).toBe(expected.join('\n'));
 	});
 

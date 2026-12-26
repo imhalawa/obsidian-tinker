@@ -127,11 +127,11 @@ describe('Java completion', () => {
 	it('adds the import with the class that needs it', async () => {
 		const view = editor('- Java\n\n  ```java\n  class Zoo {\n    |\n  }\n  ```\n');
 
-		type(view, 'ArrayLis');
-		await accept(view, 'ArrayList');
+		type(view, 'LocalDat');
+		await accept(view, 'LocalDate');
 
 		expect(view.state.doc.toString()).toBe(
-			'- Java\n\n  ```java\n  import java.util.ArrayList;\n  class Zoo {\n    ArrayList\n  }\n  ```\n',
+			'- Java\n\n  ```java\n  import java.time.LocalDate;\n  class Zoo {\n    LocalDate\n  }\n  ```\n',
 		);
 	});
 });
