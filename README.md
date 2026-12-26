@@ -25,7 +25,7 @@ Tinker needs a JDK, Python or Go on your PATH for the matching language. Suggest
 Tinker talks to your program through pipes, not a real terminal. So:
 
 - Full-screen programs such as `vim` or `top` do not work.
-- A program may hold back its output when it is not on a terminal. Python is started unbuffered, and Java and Go show a prompt at once. C, C++, Rust, Ruby and Perl keep output until a newline or the end, so flush after a prompt, or set an environment variable in the language entry.
+- A program may hold back its output when it is not on a terminal. Python is started unbuffered, and Java and Go show a prompt at once. Other languages differ: C and C++ usually buffer a pipe until it is full or the program ends, so flush after a prompt (`fflush(stdout)`). Rust, Ruby and Perl have their own flush calls or settings. Add what your language needs to its entry in the settings, such as an environment variable.
 
 ## Develop
 
