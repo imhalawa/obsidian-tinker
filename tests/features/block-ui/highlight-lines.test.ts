@@ -51,7 +51,7 @@ describe('highlightLines', () => {
 		]);
 	});
 
-	it('gives a token with an alias both classes, and nested tokens all of theirs', () => {
+	it('gives a token with an alias both classes, and a nested token only its own', () => {
 		const highlighter: Highlighter = {
 			tokenize: () => [
 				{
@@ -63,14 +63,7 @@ describe('highlightLines', () => {
 		expect(highlightLines('"x', 'python', highlighter)).toEqual([
 			[
 				{ text: '"', classes: ['tinker-tok-string', 'tinker-tok-triple-quoted-string'] },
-				{
-					text: 'x',
-					classes: [
-						'tinker-tok-string',
-						'tinker-tok-triple-quoted-string',
-						'tinker-tok-interpolation',
-					],
-				},
+				{ text: 'x', classes: ['tinker-tok-interpolation'] },
 			],
 		]);
 	});

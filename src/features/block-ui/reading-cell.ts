@@ -4,6 +4,7 @@ import { createIcon } from './icons';
 export interface ReadingCode {
 	element: HTMLElement;
 	setWrap(wrap: boolean): void;
+	setNumbers(numbers: boolean): void;
 }
 
 export interface ReadingCodeOptions {
@@ -24,7 +25,7 @@ const copiedForMilliseconds = 1500;
  */
 export function createReadingCode(document: Document, options: ReadingCodeOptions): ReadingCode {
 	const root = document.createElement('div');
-	root.className = options.numbers ? 'tinker-code tinker-numbered' : 'tinker-code';
+	root.className = 'tinker-code';
 	root.setAttribute('role', 'group');
 	root.setAttribute('aria-label', `Code of ${options.label}`);
 	const body = document.createElement('div');
@@ -78,5 +79,7 @@ export function createReadingCode(document: Document, options: ReadingCodeOption
 	root.append(body, copy);
 	const setWrap = (wrap: boolean) => root.classList.toggle('tinker-nowrap', !wrap);
 	setWrap(options.wrap);
-	return { element: root, setWrap };
+	const setNumbers = (numbers: boolean) => root.classList.toggle('tinker-numbered', numbers);
+	setNumbers(options.numbers);
+	return { element: root, setWrap, setNumbers };
 }

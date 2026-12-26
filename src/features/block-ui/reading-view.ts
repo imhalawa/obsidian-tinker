@@ -4,7 +4,7 @@ import { createBarForBlock } from './bar-for-block';
 import { createReadingCode } from './reading-cell';
 import { blocksInSection, codeInSection, linesBefore, type SectionBlock } from './section-blocks';
 
-const trimEnd = (text: string | null) => (text ?? '').trimEnd();
+const trimEnd = (text: string) => text.trimEnd();
 
 /**
  * Adds the run bar to code blocks in reading view.
@@ -34,14 +34,16 @@ export function createReadingViewProcessor(
 		const highlighter =
 			blocks.length > 0 ? await dependencies.loadHighlighter().catch(() => null) : null;
 		if (unloaded) return;
-		// Obsidian's code box is replaced only when each runnable block of the section has one.
+		// Obsidian's code box is replaced only when the section has one box for each of its fenced
+		// blocks, runnable or not, and the box holds the code of the block.
 		const boxes = [...element.querySelectorAll('pre')];
-		// A box counts only when its text is the code of the block, so a raw HTML `pre` that
-		// happens to stand at the same place is never replaced.
-		const boxFor = (position: number) => {
-			const box = boxes.length === blocks.length ? boxes[position] : undefined;
-			const code = blocks[position]?.code;
-			return box && code !== undefined && trimEnd(box.textContent) === trimEnd(code)
+		const boxFor = (block: SectionBlock) => {
+			const box = boxes.length === block.fenceCount ? boxes[block.position] : undefined;
+			const code = box?.querySelector('code')?.textContent;
+			return box &&
+				code !== undefined &&
+				code !== null &&
+				trimEnd(code) === trimEnd(block.code)
 				? box
 				: undefined;
 		};
@@ -63,9 +65,11 @@ export function createReadingViewProcessor(
 				const cell = element.ownerDocument.createElement('div');
 				cell.className = 'tinker-cell';
 				cell.append(code.element, barElement);
-				stopListening = dependencies.onSettingsChange(() =>
-					code.setWrap(dependencies.getSettings().wrapLines),
-				);
+				stopListening = dependencies.onSettingsChange(() => {
+					const current = dependencies.getSettings();
+					code.setWrap(current.wrapLines);
+					code.setNumbers(current.showLineNumbers);
+				});
 				box.replaceWith(cell);
 				bars.push({ dispose: stopListening });
 				return true;
@@ -74,7 +78,7 @@ export function createReadingViewProcessor(
 				return false;
 			}
 		};
-		for (const [position, block] of blocks.entries()) {
+		for (const block of blocks) {
 			const bar = createBarForBlock(
 				dependencies,
 				{
@@ -94,7 +98,7 @@ export function createReadingViewProcessor(
 				element.ownerDocument,
 			);
 			bars.push(bar);
-			const box = boxFor(position);
+			const box = boxFor(block);
 			if (!box || !drawCell(box, block, bar.element)) {
 				element.append(bar.element);
 			}

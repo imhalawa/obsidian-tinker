@@ -34,10 +34,12 @@ export function highlightLines(
 	const walk = (tokens: HighlightToken[], classes: string[]): void => {
 		for (const token of tokens) {
 			if (typeof token !== 'string') {
-				walk(token.content, [
-					...classes,
-					...token.types.map((name) => `tinker-tok-${name}`),
-				]);
+				// Only the token's own types: a nested token takes its colour from itself, not from
+				// the token around it, so a number inside a string is a number.
+				walk(
+					token.content,
+					token.types.map((name) => `tinker-tok-${name}`),
+				);
 				continue;
 			}
 			token.split('\n').forEach((text, position) => {

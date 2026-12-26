@@ -205,6 +205,50 @@ describe('createReadingViewProcessor', () => {
 			expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
 		});
 
+		it('draws a runnable block that sits next to a block that cannot run', async () => {
+			const text = '# T\n\n```text\nhello\n```\n\n```python\nprint(1)\n```\n';
+			const { process, context } = setup(() => Promise.resolve(text));
+			const element = withBoxes('hello', 'print(1)');
+			await process(element, {
+				...context,
+				getSectionInfo: () => ({ text, lineStart: 2, lineEnd: 8 }),
+			});
+			const boxes = [...element.querySelectorAll('pre')];
+			expect(boxes.map((box) => box.textContent)).toEqual(['hello']);
+			expect(element.querySelector('.tinker-row')?.textContent).toBe('print(1)');
+		});
+
+		it('matches a box by its code, not by the buttons next to it', async () => {
+			const { process, context } = setup();
+			const element = withBoxes('print(1)\n');
+			element
+				.querySelector('pre')
+				?.appendChild(document.createElement('button'))
+				.append('Copy');
+			await process(element, context);
+			expect(element.querySelector('pre')).toBeNull();
+			expect(element.querySelector('.tinker-cell')).not.toBeNull();
+		});
+
+		it('follows the line number setting', async () => {
+			let notify: () => void = () => undefined;
+			let numbers = true;
+			const settings = parseSettings(null, 'linux');
+			const { process, context } = setup(undefined, {
+				getSettings: () => ({ ...settings, showLineNumbers: numbers }),
+				onSettingsChange: (listener) => {
+					notify = listener;
+					return () => undefined;
+				},
+			});
+			const element = withBoxes('print(1)');
+			await process(element, context);
+			expect(element.querySelector('.tinker-numbered')).not.toBeNull();
+			numbers = false;
+			notify();
+			expect(element.querySelector('.tinker-numbered')).toBeNull();
+		});
+
 		it('keeps the code visible when the cell fails to draw', async () => {
 			const { process, context } = setup(undefined, {
 				onSettingsChange: () => {

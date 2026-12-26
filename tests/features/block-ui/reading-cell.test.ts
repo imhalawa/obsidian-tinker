@@ -60,6 +60,14 @@ describe('createReadingCode', () => {
 		expect(copy.getAttribute('aria-label')).toBe('Could not copy');
 	});
 
+	it('follows the line number setting', () => {
+		const cell = make({ numbers: true });
+		cell.setNumbers(false);
+		expect(cell.element.classList.contains('tinker-numbered')).toBe(false);
+		cell.setNumbers(true);
+		expect(cell.element.classList.contains('tinker-numbered')).toBe(true);
+	});
+
 	it('follows the wrap setting', () => {
 		const cell = make({ wrap: true });
 		cell.setWrap(false);
