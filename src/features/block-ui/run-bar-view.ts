@@ -15,6 +15,11 @@ export interface RunBarContext {
 	isOlderCode(): boolean;
 	/** Shows a tooltip on hover. Called again with new words when a button is renamed. */
 	setTooltip(element: HTMLElement, text: string): void;
+	/**
+	 * Keeps the app's own keys (Ctrl+D deletes a paragraph) away from the note while the output has focus.
+	 * Returns the call that gives them back.
+	 */
+	holdKeys(): () => void;
 	onRun(): void;
 	onClear(): void;
 	createSurface(container: HTMLElement): OutputSurface;
@@ -239,6 +244,22 @@ export function createRunBar(context: RunBarContext): RunBar {
 	});
 
 	let shownStatus = '';
+
+	// While focus is anywhere in the output, the app's hotkeys must not edit the note.
+	let releaseKeys: (() => void) | null = null;
+	const letGoOfKeys = () => {
+		releaseKeys?.();
+		releaseKeys = null;
+	};
+	terminalRegion.addEventListener('focusin', () => {
+		releaseKeys ??= context.holdKeys();
+	});
+	terminalRegion.addEventListener('focusout', (event) => {
+		const next = event.relatedTarget;
+		if (next instanceof Node && terminalRegion.contains(next)) return;
+		letGoOfKeys();
+	});
+
 	const render = () => {
 		const { state } = session;
 		const running = state.kind === 'running';
@@ -334,6 +355,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 			return target !== null && target.ownerDocument.activeElement === target;
 		},
 		dispose() {
+			letGoOfKeys();
 			unsubscribe();
 			surface?.dispose();
 			surface = null;

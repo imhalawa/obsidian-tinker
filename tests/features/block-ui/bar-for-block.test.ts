@@ -46,6 +46,7 @@ function setup(saved: Record<string, unknown> = {}) {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
 		},
+		holdKeys: () => () => undefined,
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
