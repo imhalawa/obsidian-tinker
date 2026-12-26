@@ -43,6 +43,15 @@ public class VarTests {
 			Check.equal(java.util.List.of(note.text().indexOf("var b")), note.join().unresolvedVars());
 		});
 
+		Check.that("keeps the type of a var when a later block takes a name it came from", () -> Check.equal("",
+				Note.errors("int x = 1;", "var y = x;", "var w = y;", "String x = \"a\";", "int z = y + w;")));
+
+		Check.that("keeps the type of a var when a later block replaces the method it came from", () -> Check.equal("",
+				Note.errors("int f() { return 1; }\nvar y = f();", "String f() { return \"\"; }", "int z = y;")));
+
+		Check.that("keeps the type of a var when the current block takes a name it came from", () -> Check.equal("",
+				Note.errors("int x = 1;", "var y = x;", "String x = \"a\";\nint z = y;")));
+
 		Check.that("adds the semicolon an earlier var left out", () -> Check.equal("",
 				Note.errors("var x = 5", "var y = x", "int z = y;")));
 	}

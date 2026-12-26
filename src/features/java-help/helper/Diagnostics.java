@@ -1,10 +1,5 @@
-import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
-import com.sun.source.tree.LambdaExpressionTree;
-import com.sun.source.tree.Tree;
-import com.sun.source.tree.VariableTree;
-import com.sun.source.util.TreeScanner;
+import com.sun.source.util.TreePath;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -13,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
+import javax.lang.model.element.Element;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 
@@ -42,10 +37,10 @@ final class Diagnostics {
 	}
 
 	private static final int ERROR = 1;
-	private static final String UNREPORTED = "compiler.err.unreported.exception.need.to.catch.or.throw";
 	private static final String CANNOT_INFER = "compiler.err.cant.infer.local.var.type";
 
-	static List<Found> find(Joiner.Joined joined) {
+	static List<Found> find(Joiner.Joined note) {
+		var joined = note.forErrors();
 		var reading = Joiner.analyze(joined);
 		var syntax = new LinkedHashSet<Found>();
 		var found = new LinkedHashSet<Found>();
@@ -59,7 +54,7 @@ final class Diagnostics {
 			String message = Joiner.clean(problem.getMessage(Locale.ENGLISH));
 			if (at < joined.currentStart() || message == null) continue;
 			explained.add(joined.pieceAt(at));
-			if (!isSyntax && (mayBeDeclaredEarlier(joined, problem) || thrownByValue(reading, problem))) continue;
+			if (!isSyntax && mayBeDeclaredEarlier(joined, problem)) continue;
 			(isSyntax ? syntax : found).add(cover(joined, problem, at, message));
 		}
 		// As javac does: code with syntax errors is not judged for what it means.
@@ -75,35 +70,33 @@ final class Diagnostics {
 				&& (code.startsWith("compiler.err.cant.resolve") || code.startsWith("compiler.err.non-static"));
 	}
 
-	/** The value of a variable may throw a checked exception, as JShell allows. A body in it may not. */
-	private static boolean thrownByValue(Splitter.Reading reading, Diagnostic<?> problem) {
-		if (!problem.getCode().equals(UNREPORTED)) return false;
-		Predicate<Tree> around = tree -> {
-			var positions = reading.trees().getSourcePositions();
-			return positions.getStartPosition(reading.unit(), tree) <= problem.getPosition()
-					&& problem.getPosition() < positions.getEndPosition(reading.unit(), tree);
-		};
-		return fields(reading).stream()
-				.map(VariableTree::getInitializer)
-				.anyMatch(value -> value != null && around.test(value) && !holds(value,
-						tree -> (tree instanceof LambdaExpressionTree || tree instanceof ClassTree) && around.test(tree)));
-	}
-
 	/** A `var` whose type javac cannot find, when nothing else says why. */
 	private static List<Found> untypedVars(Joiner.Joined joined, Splitter.Reading reading,
 			Set<Splitter.Piece> explained) {
 		var names = new HashSet<String>();
 		for (int at : joined.unresolvedVars()) names.add(name(joined.pieceAt(at)));
+		var untyped = new HashSet<Element>();
+		for (var field : Joiner.fields(reading)) {
+			if (!names.contains(field.getName().toString())) continue;
+			untyped.add(reading.trees().getElement(TreePath.getPath(reading.unit(), field)));
+		}
 		var found = new ArrayList<Found>();
 		for (int at : joined.unresolvedVars()) {
 			var piece = joined.pieceAt(at);
 			if (at < joined.currentStart() || explained.contains(piece)) continue;
 			String name = name(piece);
-			// One that takes its value from another such `var` follows from that one.
-			boolean follows = fields(reading).stream()
+			// One that takes its value from another such `var` follows from that one. A method or a
+			// parameter with the same name is no such `var`.
+			boolean follows = Joiner.fields(reading).stream()
 					.filter(field -> field.getName().contentEquals(name) && field.getInitializer() != null)
-					.anyMatch(field -> holds(field.getInitializer(), tree -> tree instanceof IdentifierTree used
-							&& names.contains(used.getName().toString())));
+					.anyMatch(field -> {
+						var own = reading.trees().getElement(TreePath.getPath(reading.unit(), field));
+						return Joiner.holds(field.getInitializer(), tree -> {
+							if (!(tree instanceof IdentifierTree)) return false;
+							var used = reading.trees().getElement(TreePath.getPath(reading.unit(), tree));
+							return used != own && untyped.contains(used);
+						});
+					});
 			if (!follows) {
 				found.add(new Found(at, at + "var".length(), CANNOT_INFER, "cannot infer type for variable " + name));
 			}
@@ -113,30 +106,6 @@ final class Diagnostics {
 
 	private static String name(Splitter.Piece variable) {
 		return variable.declared().get(0).key().substring("variable ".length());
-	}
-
-	/** The fields of the hidden class, which are the note's variables. */
-	private static List<VariableTree> fields(Splitter.Reading reading) {
-		return reading.unit().getTypeDecls().stream()
-				.filter(type -> type instanceof ClassTree hidden && hidden.getSimpleName().contentEquals(Joiner.CLASS))
-				.flatMap(type -> ((ClassTree) type).getMembers().stream())
-				.filter(member -> member instanceof VariableTree)
-				.map(member -> (VariableTree) member)
-				.toList();
-	}
-
-	/** Whether the tree, or anything inside it, passes the test. */
-	private static boolean holds(ExpressionTree root, Predicate<Tree> test) {
-		var held = new boolean[1];
-		new TreeScanner<Void, Void>() {
-			@Override
-			public Void scan(Tree tree, Void unused) {
-				if (tree == null || held[0]) return null;
-				held[0] = test.test(tree);
-				return super.scan(tree, unused);
-			}
-		}.scan(root, null);
-		return held[0];
 	}
 
 	/** The note offset of an offset in the joined file, or -1 for what is not from the note. */

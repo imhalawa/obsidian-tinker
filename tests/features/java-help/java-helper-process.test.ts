@@ -216,6 +216,32 @@ describe('the real Java helper', () => {
 		await client.shutdown();
 	}, 90_000);
 
+	// javac gives up on code nested this deeply, each in its own way.
+	it.each([
+		['a long sum', `int b = ${'1+'.repeat(100_000)}1;`],
+		['nested brackets', `int b = ${'('.repeat(100_000)}1${')'.repeat(100_000)};`],
+		['nested blocks', `${'{'.repeat(100_000)}${'}'.repeat(100_000)}`],
+	])(
+		'clears the errors when the check of %s fails, and keeps checking',
+		async (_name, text) => {
+			const { client, published } = await startClient();
+			client.didOpen(uri, 'java', 'int a = "x";');
+			await until(() => published.length === 1);
+
+			client.didChange(uri, text);
+			await until(() => published.length === 2);
+			client.didChange(uri, 'int a = "y";');
+			await until(() => published.length === 3);
+
+			expect(published[1]).toEqual({ uri, version: 2, diagnostics: [] });
+			expect(published[2]).toMatchObject({
+				diagnostics: [{ code: 'compiler.err.prob.found.req' }],
+			});
+			await client.shutdown();
+		},
+		90_000,
+	);
+
 	it('checks once, after typing pauses, and checks the latest text', async () => {
 		const { client, published } = await startClient();
 		client.didOpen(uri, 'java', 'int a = 1;');
