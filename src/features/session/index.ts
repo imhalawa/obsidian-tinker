@@ -14,3 +14,17 @@ export type {
 export { parseMessage } from './parse-message';
 export { sessionLanguageOf } from './session-language';
 export type { SessionLanguage } from './session-language';
+export { startDriverSession } from './driver-session';
+export type { DriverSessionOptions } from './driver-session';
+export { createNodeScheduler } from './node-scheduler';
+export { startSessionProcess } from './session-process';
+export type { SessionProcessOptions } from './session-process';
+export { SessionStartError } from './session-types';
+export type {
+	DriverSession,
+	RunEvent,
+	RunOutcome,
+	SessionListener,
+	SessionNotice,
+	StartFailure,
+} from './session-types';

@@ -22,7 +22,10 @@ export interface LaunchRequest {
 }
 
 /** What a started program offers. The caller adds the folder it made, if any. */
-export type ProgramHandle = Omit<RunHandle, 'workDirectory'>;
+export type ProgramHandle = Omit<RunHandle, 'workDirectory'> & {
+	/** The process id, or undefined when the program never started. */
+	readonly pid: number | undefined;
+};
 
 function failedToStart(
 	reason: 'invalid-command' | 'working-directory-missing' | 'other',
@@ -35,6 +38,7 @@ function failedToStart(
 /** A handle for a program that never started. */
 export function inertProgram(outcome: RunResult): ProgramHandle {
 	return {
+		pid: undefined,
 		result: Promise.resolve(outcome),
 		writeInput: () => undefined,
 		closeInput: () => undefined,
@@ -148,6 +152,7 @@ export function launchProgram(request: LaunchRequest): ProgramHandle {
 	});
 
 	return {
+		pid: child.pid,
 		result,
 		writeInput(text) {
 			if (finished || child.stdin.destroyed || !child.stdin.writable) return;
