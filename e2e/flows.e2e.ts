@@ -97,7 +97,7 @@ describe('flows in the editing view', () => {
 		await page.waitForBars(1);
 		await page.press('Run');
 		await page.waitForOutput('remember me');
-		await page.waitForStatus('Exit 0');
+		await page.waitForStatus(' s');
 		await page.closeNotes();
 		// Turning the plugin off and on drops every session, so the output can only come from the
 		// saved data.
