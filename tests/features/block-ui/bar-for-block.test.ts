@@ -36,17 +36,22 @@ function setup(saved: Record<string, unknown> = {}) {
 	});
 	const directory = new BarDirectory();
 	const requested: string[] = [];
+	const listeners = new Set<() => void>();
 	const dependencies: BarDependencies = {
 		registry,
 		directory,
 		getSettings: () => settings,
 		setTooltip: () => undefined,
+		onSettingsChange: (listener) => {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
 		},
 	};
-	return { dependencies, registry, directory, store, requested, runs };
+	return { dependencies, registry, directory, store, requested, runs, settings, listeners };
 }
 
 const block = (code = 'x') => ({ path: 'a.md', index: 1, language: 'java', getCode: () => code });
@@ -84,6 +89,18 @@ describe('createBarForBlock', () => {
 		document.body.append(bar.element);
 		bar.element.querySelector<HTMLButtonElement>('button')?.click();
 		expect(bar.element.querySelector('.tinker-output.tinker-nowrap')).not.toBeNull();
+	});
+
+	it('follows the wrap setting when it changes, and stops listening when disposed', () => {
+		const { dependencies, settings, listeners } = setup({ wrapLines: true });
+		const bar = createBarForBlock(dependencies, block(), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		settings.wrapLines = false;
+		listeners.forEach((listener) => listener());
+		expect(bar.element.querySelector('.tinker-output.tinker-nowrap')).not.toBeNull();
+		bar.dispose();
+		expect(listeners.size).toBe(0);
 	});
 
 	it('names the language in the bar', () => {

@@ -47,7 +47,7 @@ function isLowSurrogate(code: number): boolean {
 export function createDomSurface(
 	container: HTMLElement,
 	options: DomSurfaceOptions,
-): OutputSurface {
+): OutputSurface & { setWrap(wrap: boolean): void } {
 	const document = container.ownerDocument;
 	const maxLineLength = options.maxLineLength ?? defaultMaxLineLength;
 	const root = document.createElement('div');
@@ -253,6 +253,9 @@ export function createDomSurface(
 		},
 		focus() {
 			root.focus();
+		},
+		setWrap(wrap) {
+			root.classList.toggle('tinker-nowrap', !wrap);
 		},
 		dispose() {
 			root.remove();

@@ -41,7 +41,11 @@ export function createBarForBlock(
 				'--tinker-terminal-lines',
 				String(dependencies.getSettings().terminalLines),
 			);
-			return surface;
+			// A bar that is already on screen follows the wrap setting when it changes.
+			const stopListening = dependencies.onSettingsChange(() =>
+				surface.setWrap(dependencies.getSettings().wrapLines),
+			);
+			return { ...surface, dispose: () => (stopListening(), surface.dispose()) };
 		},
 	});
 	const removeFromDirectory = directory.add(block.path, block.index, {
