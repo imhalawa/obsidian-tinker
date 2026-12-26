@@ -27,9 +27,9 @@ interface Request {
  * Whether the user changed the note. Obsidian's own edits, such as a paste, may not say so to
  * CodeMirror, so any change in the focused editor counts too. Loading a note is neither.
  */
-function editedByUser(update: ViewUpdate): boolean {
+function editedByUser(update: ViewUpdate, noteChanged: boolean): boolean {
 	if (update.transactions.some((one) => one.docChanged && isUserEdit(one))) return true;
-	return update.view.hasFocus && update.startState.doc.length > 0;
+	return !noteChanged && update.view.hasFocus && update.startState.doc.length > 0;
 }
 
 /** The last block the change touched, or null. */
@@ -83,16 +83,17 @@ export function createErrorExtension(options: ErrorExtensionOptions): { extensio
 		return {
 			update(update: ViewUpdate) {
 				const now = notePath(update.state);
-				if (now !== path) {
-					path = now;
+				const noteChanged = path !== undefined && now !== path;
+				path = now;
+				if (noteChanged) {
 					close();
 					// A change cannot be dispatched from inside an update.
 					queueMicrotask(() => {
 						if (!destroyed) view.dispatch({ effects: marks.clear.of(null) });
 					});
-					return;
 				}
-				if (path === undefined || !update.docChanged || !editedByUser(update)) return;
+				if (path === undefined || !update.docChanged) return;
+				if (!editedByUser(update, noteChanged)) return;
 				const blocks = codeBlocks(update.state.doc.toString(), language);
 				const index = editedBlock(update, blocks);
 				if (index === null) return;

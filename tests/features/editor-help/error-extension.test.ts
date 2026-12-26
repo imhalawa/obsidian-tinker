@@ -11,9 +11,9 @@ interface Request {
 	startLines: number[];
 }
 
-function setup() {
+function setup(start: { path?: string } = { path: 'a.md' }) {
 	const checked: Request[] = [];
-	const state = { open: 0, closed: 0, path: 'a.md' };
+	const state = { open: 0, closed: 0, path: start.path };
 	let publish: (diagnostics: Diagnostic[]) => void = () => undefined;
 	const help = createErrorExtension({
 		language: 'java',
@@ -114,6 +114,30 @@ describe('the error extension', () => {
 		await Promise.resolve();
 		expect(state.closed).toBe(1);
 		expect(marked()).toEqual([]);
+	});
+
+	it('checks the first typing when the editor learns its note late', () => {
+		const { state, type, checked } = setup({});
+		state.path = 'a.md';
+		type('int a', ' ');
+		expect(checked).toHaveLength(1);
+	});
+
+	it('checks typing that arrives together with another note', () => {
+		const { state, type, checked } = setup();
+		state.path = 'b.md';
+		type('int a', ' ');
+		expect(checked).toHaveLength(1);
+	});
+
+	it('checks nothing when another note loads into the focused editor', () => {
+		const { view, state, type, checked } = setup();
+		document.body.append(view.dom);
+		view.focus();
+		state.path = 'b.md';
+		type('int a', 'int b = 1;\n', 'set');
+		expect(checked).toEqual([]);
+		view.destroy();
 	});
 
 	it('closes the document with the editor, and draws nothing after', () => {
