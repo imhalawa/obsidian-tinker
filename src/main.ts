@@ -28,6 +28,9 @@ import { setHoverTooltip } from './obsidian-adapter/tooltip';
 import { loadHighlighter } from './obsidian-adapter/highlighter';
 import { vaultFolder } from './obsidian-adapter/vault-folder';
 
+/** The folder of the temporary run folders and driver files, for single runs and sessions alike. */
+const tempRoot = join(tmpdir(), 'tinker');
+
 export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
@@ -78,12 +81,12 @@ export default class TinkerPlugin extends Plugin {
 			workingDirectory: () => vaultFolder(this.app),
 			scheduler: windowScheduler,
 			listener: sessionRunner.listener,
-			tempRoot: join(tmpdir(), 'tinker'),
+			tempRoot,
 		});
 		this.sessions = manager;
 		const registry = new SessionRegistry({
 			getSettings: () => this.settings,
-			tempRoot: join(tmpdir(), 'tinker'),
+			tempRoot,
 			workingDirectory: () => vaultFolder(this.app),
 			store: this.store,
 			// After unload the new instance owns the data file; a late write would overwrite it.
