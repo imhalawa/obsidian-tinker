@@ -159,8 +159,8 @@ class DriverProcess implements DriverSession {
 		}
 		if (this.phase !== 'running' || run === undefined) return this.noteBadLine('unexpected');
 		if (message.type !== 'done') return this.deliver(run, message);
-		if (message.id !== undefined && message.id !== run.id)
-			return this.noteBadLine('unexpected');
+		// Both drivers always send the id. Without it nobody can tell which block ended.
+		if (message.id !== run.id) return this.noteBadLine('unexpected');
 		this.endRun({ kind: 'done', ok: message.ok, n: message.n, ms: message.ms });
 	}
 

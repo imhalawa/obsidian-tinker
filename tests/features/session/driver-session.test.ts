@@ -294,3 +294,16 @@ describe('how the end of the process is told', () => {
 		expect(notices.map((notice) => notice.type)).toContain('session-died');
 	});
 });
+
+describe('a done message without the id of the block', () => {
+	it('does not end the block, and counts as a bad line', async () => {
+		const { session, notices } = await startScript(
+			ready +
+				`onMessage((m) => { send({ type: 'done', ok: true });
+	setTimeout(() => send({ type: 'done', id: m.id, ok: false }), 100); });`,
+		);
+		const outcome = await session.run('a', 'x', () => undefined);
+		expect(outcome).toMatchObject({ kind: 'done', ok: false });
+		expect(notices).toEqual([{ type: 'bad-line', reason: 'unexpected', count: 1 }]);
+	});
+});
