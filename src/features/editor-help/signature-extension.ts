@@ -12,6 +12,7 @@ import type { JavaHelp } from '../java-help';
 import type { SignatureHelp } from '../lsp';
 import { signatureElement } from './help-tooltips';
 import { javaPlace, type JavaPlace } from './java-place';
+import { liveEditors, type CursorAction } from './live-editors';
 import { openParentheses } from './open-parentheses';
 import { editedByUser } from './user-edit';
 
@@ -21,6 +22,12 @@ export interface SignatureExtensionOptions {
 	help: Pick<JavaHelp, 'signatureHelp'>;
 	/** The path of the note in this editor, or undefined when it holds no note. */
 	notePath: (state: EditorState) => string | undefined;
+}
+
+export interface SignatureExtension {
+	extension: Extension;
+	/** Shows the signature of the call around the cursor. */
+	showAtCursor: CursorAction;
 }
 
 interface Call {
@@ -55,11 +62,12 @@ function startsArgument(update: ViewUpdate['transactions'][number]): boolean {
 
 /**
  * The signature of the call being written in a Java block, above its parenthesis, with the current
- * parameter set apart. It opens while the person types in a call, or on Ctrl or Cmd with Shift and
- * Space. Escape closes it until the next argument.
+ * parameter set apart. It opens while the person types in a call, or when asked. Escape closes it
+ * until the next argument.
  */
-export function createSignatureExtension(options: SignatureExtensionOptions): Extension {
+export function createSignatureExtension(options: SignatureExtensionOptions): SignatureExtension {
 	const { language, help, notePath } = options;
+	const editors = liveEditors();
 	const show = StateEffect.define<{ open: number; answer: SignatureHelp } | null>();
 	const dismiss = StateEffect.define<number>();
 	const reopen = StateEffect.define();
@@ -170,13 +178,17 @@ export function createSignatureExtension(options: SignatureExtensionOptions): Ex
 		};
 	});
 
-	function askAtCursor(view: EditorView): boolean {
-		const plugin = view.plugin(asker);
-		if (!plugin || !callAtCursor(view.state)) return false;
+	const showAtCursor: CursorAction = (isTarget, checking) => {
+		const view = editors.find(isTarget);
+		const plugin = view?.plugin(asker);
+		if (!view || !plugin || !callAtCursor(view.state)) return false;
+		if (checking) return true;
+		// Escape is the editor's.
+		view.focus();
 		view.dispatch({ effects: reopen.of(null) });
 		void plugin.ask();
 		return true;
-	}
+	};
 
 	function close(view: EditorView): boolean {
 		// The list of completions closes first.
@@ -189,12 +201,7 @@ export function createSignatureExtension(options: SignatureExtensionOptions): Ex
 		return shown !== null;
 	}
 
-	const keys = Prec.highest(
-		keymap.of([
-			{ key: 'Mod-Shift-Space', run: askAtCursor },
-			{ key: 'Escape', run: close },
-		]),
-	);
+	const keys = Prec.highest(keymap.of([{ key: 'Escape', run: close }]));
 
-	return [field, asker, keys];
+	return { extension: [editors.extension, field, asker, keys], showAtCursor };
 }

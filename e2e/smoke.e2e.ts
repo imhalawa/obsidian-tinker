@@ -24,6 +24,8 @@ describe('Tinker in real Obsidian', () => {
 			'tinker:clear-block',
 			'tinker:focus-output',
 			'tinker:run-block',
+			'tinker:show-java-docs',
+			'tinker:show-java-signature',
 			'tinker:stop-all',
 			'tinker:stop-block',
 		]);

@@ -69,3 +69,27 @@ export function registerBlockCommands(plugin: Plugin, dependencies: CommandDepen
 		callback: () => dependencies.registry.stopAll(),
 	});
 }
+
+export interface JavaCommandDependencies {
+	/** Shows the docs of the name at the cursor. False when there is none; `checking` only asks. */
+	showDocs(editor: Editor, checking: boolean): boolean;
+	/** The same for the signature of the call around the cursor. */
+	showSignature(editor: Editor, checking: boolean): boolean;
+}
+
+/** Commands for Java editor help. No default hotkeys either. */
+export function registerJavaCommands(plugin: Plugin, dependencies: JavaCommandDependencies): void {
+	const add = (id: string, name: string, show: JavaCommandDependencies['showDocs']) => {
+		plugin.addCommand({
+			id,
+			name,
+			editorCheckCallback: (checking, editor) => show(editor, checking),
+		});
+	};
+	add('show-java-docs', 'Show Java docs at cursor', (editor, checking) =>
+		dependencies.showDocs(editor, checking),
+	);
+	add('show-java-signature', 'Show Java signature at cursor', (editor, checking) =>
+		dependencies.showSignature(editor, checking),
+	);
+}

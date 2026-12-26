@@ -24,7 +24,6 @@ const NAMED: Record<string, { code: string; keyCode: number; text: string | null
 	End: { code: 'End', keyCode: 35, text: null },
 	PageUp: { code: 'PageUp', keyCode: 33, text: null },
 	PageDown: { code: 'PageDown', keyCode: 34, text: null },
-	F1: { code: 'F1', keyCode: 112, text: null },
 	'[': { code: 'BracketLeft', keyCode: 219, text: '[' },
 	']': { code: 'BracketRight', keyCode: 221, text: ']' },
 	'/': { code: 'Slash', keyCode: 191, text: '/' },

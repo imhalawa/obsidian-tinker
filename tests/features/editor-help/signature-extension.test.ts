@@ -44,7 +44,7 @@ function setup(options: { answer?: SignatureHelp | null; held?: boolean } = {}) 
 		state: EditorState.create({
 			doc: note,
 			selection: { anchor: note.lastIndexOf('\n```') },
-			extensions: help,
+			extensions: help.extension,
 		}),
 	});
 	views.push(view);
@@ -76,7 +76,13 @@ function setup(options: { answer?: SignatureHelp | null; held?: boolean } = {}) 
 		view.state.facet(showTooltip).filter((tooltip): tooltip is Tooltip => tooltip !== null);
 	const dom = () => open()[0]?.create(view).dom;
 	const set = (next: SignatureHelp | null) => (answer = next);
-	return { view, asked, waiting, state, type, move, press, open, dom, set };
+	/** Runs the command, for this editor. */
+	const command = async (checking = false): Promise<boolean> => {
+		const used = help.showAtCursor((one) => one === view.state, checking);
+		await settle();
+		return used;
+	};
+	return { view, help, asked, waiting, state, type, move, press, command, open, dom, set };
 }
 
 describe('signature help', () => {
@@ -189,21 +195,42 @@ describe('signature help', () => {
 		expect(open()).toHaveLength(1);
 	});
 
-	it('comes back after Escape when asked for', async () => {
-		const { type, press, open } = setup();
+	it('comes back after Escape when the command asks for it', async () => {
+		const { type, press, command, open } = setup();
 		await type('max(');
 		await press('Escape');
 
-		await expect(press('Mod-Shift-Space')).resolves.toBe(true);
+		await expect(command()).resolves.toBe(true);
 
 		expect(open()).toHaveLength(1);
 	});
 
-	it('leaves the key that asks for it alone outside a call', async () => {
-		const { press, asked } = setup();
+	it('has nothing for the command outside a call, or in another editor', async () => {
+		const { help, type, command, asked } = setup();
 
-		await expect(press('Mod-Shift-Space')).resolves.toBe(false);
+		await expect(command()).resolves.toBe(false);
 		expect(asked).toEqual([]);
+		await type('max(');
+		expect(help.showAtCursor(() => false, false)).toBe(false);
+	});
+
+	it('only says whether there is a call while the app checks', async () => {
+		const { type, press, command, open, asked } = setup();
+		await type('max(');
+		await press('Escape');
+
+		await expect(command(true)).resolves.toBe(true);
+
+		expect(open()).toEqual([]);
+		expect(asked).toHaveLength(1);
+	});
+
+	it('takes no key to open the signature', () => {
+		const { view } = setup();
+
+		const bound = view.state.facet(keymap).flatMap((group) => group.map((one) => one.key));
+
+		expect(bound).toEqual(['Escape']);
 	});
 
 	it('asks one at a time, and then about the latest text', async () => {

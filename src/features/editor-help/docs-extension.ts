@@ -15,20 +15,21 @@ import type { JavaHelp } from '../java-help';
 import type { Hover } from '../lsp';
 import { docsElement } from './help-tooltips';
 import { javaPlace } from './java-place';
+import { liveEditors, type CursorAction } from './live-editors';
 import { wordEndAfter, wordStartBefore } from './words-source';
 
 export interface DocsExtensionOptions {
 	/** The fence word of the blocks that get docs. */
 	language: string;
 	docs: Pick<JavaHelp, 'hover'>;
-	/** Keeps the app's own hotkey on F1 from running, until the returned call is made. */
-	holdKey: () => () => void;
 }
 
 export interface DocsExtension {
 	extension: Extension;
 	/** What hovering at a place of the document shows. */
 	hover(view: EditorView, position: number, side: -1 | 1): Promise<Tooltip | null>;
+	/** Shows the docs of the name at the cursor. */
+	showAtCursor: CursorAction;
 }
 
 interface Word {
@@ -56,13 +57,12 @@ function tooltip({ from, to }: Word, answer: Hover): Tooltip {
 
 /**
  * Docs of a Java name: in a tooltip while the pointer rests on it, beside any error there, and
- * for the name at the cursor on F1. Page Up and Page Down scroll those, and Escape closes them.
+ * for the name at the cursor when asked. Page Up and Page Down scroll those, and Escape closes
+ * them.
  */
-export function createDocsExtension({
-	language,
-	docs,
-	holdKey,
-}: DocsExtensionOptions): DocsExtension {
+export function createDocsExtension({ language, docs }: DocsExtensionOptions): DocsExtension {
+	const editors = liveEditors();
+
 	async function ask(view: EditorView, word: Word, start: boolean): Promise<Tooltip | null> {
 		const place = javaPlace(view.state.doc, word.from, language);
 		if (!place) return null;
@@ -100,9 +100,13 @@ export function createDocsExtension({
 		return word && javaPlace(view.state.doc, word.from, language) ? word : null;
 	}
 
-	function showAtCursor(view: EditorView): boolean {
-		const word = nameAtCursor(view);
-		if (!word) return false;
+	const showAtCursor: CursorAction = (isTarget, checking) => {
+		const view = editors.find(isTarget);
+		const word = view && nameAtCursor(view);
+		if (!view || !word) return false;
+		if (checking) return true;
+		// Escape and the page keys are the editor's.
+		view.focus();
 		const { doc, selection } = view.state;
 		const wanted = view.plugin(watch)?.question();
 		void ask(view, word, true).then((found) => {
@@ -111,7 +115,7 @@ export function createDocsExtension({
 				view.dispatch({ effects: show.of(found) });
 		});
 		return true;
-	}
+	};
 
 	function close(view: EditorView): boolean {
 		// The list of completions closes first.
@@ -144,16 +148,6 @@ export function createDocsExtension({
 		view.dom.addEventListener('mouseleave', leave);
 		view.dom.addEventListener('mousemove', move);
 		const drop = () => void (questions += 1);
-		/** Lets F1 go, while it is held. */
-		let release: (() => void) | undefined;
-		/** F1 is the app's everywhere but where it shows docs here. */
-		function holdOrRelease() {
-			if (view.hasFocus && nameAtCursor(view)) release ??= holdKey();
-			else {
-				release?.();
-				release = undefined;
-			}
-		}
 		return {
 			drop,
 			/** Starts a question from the keyboard, and says later whether it still stands. */
@@ -163,8 +157,6 @@ export function createDocsExtension({
 			},
 			pointerAway: () => away,
 			update(update: ViewUpdate) {
-				if (update.focusChanged || update.selectionSet || update.docChanged)
-					holdOrRelease();
 				if (!update.focusChanged || view.hasFocus) return;
 				// The docs do not stay over another pane, nor open there later.
 				drop();
@@ -174,7 +166,6 @@ export function createDocsExtension({
 			},
 			destroy() {
 				drop();
-				release?.();
 				view.dom.removeEventListener('mouseleave', leave);
 				view.dom.removeEventListener('mousemove', move);
 			},
@@ -183,12 +174,15 @@ export function createDocsExtension({
 
 	const keys = Prec.highest(
 		keymap.of([
-			{ key: 'F1', run: showAtCursor },
 			{ key: 'Escape', run: close },
 			{ key: 'PageDown', run: (view) => scroll(view, 1) },
 			{ key: 'PageUp', run: (view) => scroll(view, -1) },
 		]),
 	);
 
-	return { extension: [asked, pointer, watch, keys], hover };
+	return {
+		extension: [editors.extension, asked, pointer, watch, keys],
+		hover,
+		showAtCursor,
+	};
 }

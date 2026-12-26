@@ -56,6 +56,14 @@ export class TinkerPage {
 		);
 	}
 
+	/** Runs one of Tinker's commands on the open note, as the command palette does. */
+	async runCommand(id: string): Promise<void> {
+		const ran = await this.app.evaluate<boolean>(
+			`app.commands.executeCommandById(${JSON.stringify(`tinker:${id}`)})`,
+		);
+		if (!ran) throw new Error(`The command ${id} is not available here.`);
+	}
+
 	async closeNotes(): Promise<void> {
 		await this.app.evaluate('(app.workspace.detachLeavesOfType("markdown"), true)');
 	}

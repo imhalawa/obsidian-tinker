@@ -36,10 +36,6 @@ describe('parseKey', () => {
 		});
 	});
 
-	it('knows F1, which shows the docs of a name', () => {
-		expect(parseKey('F1')).toMatchObject({ key: 'F1', code: 'F1', keyCode: 112, text: null });
-	});
-
 	it('refuses a key it does not know', () => {
 		expect(() => parseKey('Ctrl+Nope')).toThrow();
 	});

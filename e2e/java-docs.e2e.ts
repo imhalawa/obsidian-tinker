@@ -17,9 +17,6 @@ afterAll(async () => {
 const note =
 	'# Java\n\n```java\n/** Doubles a number. */\nint twice(int n) { return n * 2; }\nString word = twice(2);\n\n```\n';
 
-/** Mod is Cmd on macOS. */
-const signatureKey = process.platform === 'darwin' ? 'Meta+Shift+ ' : 'Ctrl+Shift+ ';
-
 const gone = (className: string) =>
 	waitFor(`.${className} to close`, async () =>
 		(await page.textOf(className)) === null ? true : null,
@@ -49,7 +46,7 @@ describe('Java docs and signature help', () => {
 		await waitFor(
 			'the signature',
 			async () => {
-				await page.pressKeys(signatureKey);
+				await page.runCommand('show-java-signature');
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 				return (await page.textOf('tinker-signature-tooltip')) === null ? null : true;
 			},
@@ -84,7 +81,7 @@ describe('Java docs and signature help', () => {
 		await app.hover(0, 0);
 
 		await page.setCursor(5, 14);
-		await page.pressKeys('F1');
+		await page.runCommand('show-java-docs');
 		await page.waitForText('tinker-docs-tooltip', 'int twice(int n)');
 		await page.pressKeys('Escape');
 		await gone('tinker-docs-tooltip');

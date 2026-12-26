@@ -57,11 +57,7 @@ function editor() {
 		errors: help,
 		notePath: () => 'a.md',
 	});
-	const docs = createDocsExtension({
-		language: 'java',
-		docs: help,
-		holdKey: () => () => undefined,
-	});
+	const docs = createDocsExtension({ language: 'java', docs: help });
 	const view = new EditorView({
 		parent: document.body,
 		state: EditorState.create({
@@ -70,7 +66,8 @@ function editor() {
 			extensions: [
 				errors.extension,
 				docs.extension,
-				createSignatureExtension({ language: 'java', help, notePath: () => 'a.md' }),
+				createSignatureExtension({ language: 'java', help, notePath: () => 'a.md' })
+					.extension,
 			],
 		}),
 	});

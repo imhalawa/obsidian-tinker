@@ -28,14 +28,8 @@ function setup(result: Hover | null = answer, options: { held?: boolean } = {}) 
 	const asked: { request: JavaPositionRequest; start: boolean }[] = [];
 	/** Lets the answers that are held back arrive. */
 	const waiting: (() => void)[] = [];
-	/** How many holds on F1 are out. */
-	let holds = 0;
 	const help = createDocsExtension({
 		language: 'java',
-		holdKey() {
-			holds += 1;
-			return () => (holds -= 1);
-		},
 		docs: {
 			hover(request, { start }) {
 				asked.push({ request, start });
@@ -70,7 +64,10 @@ function setup(result: Hover | null = answer, options: { held?: boolean } = {}) 
 		waiting.splice(0).forEach((give) => give());
 		await settle();
 	};
-	return { view, help, asked, at, press, open, shown, cursorTo, answers, held: () => holds };
+	/** Runs the command, for this editor. */
+	const command = (checking = false) =>
+		help.showAtCursor((state) => state === view.state, checking);
+	return { view, help, asked, at, press, command, open, shown, cursorTo, answers };
 }
 
 describe('docs on hover', () => {
@@ -145,58 +142,58 @@ describe('docs from the keyboard', () => {
 		expect(hasHoverTooltips(view.state)).toBe(false);
 	});
 
-	it('shows the docs of the name at the cursor, and may start Java', async () => {
-		const { asked, at, press, shown, cursorTo } = setup();
+	it('shows the docs of the name at the cursor on the command, and may start Java', async () => {
+		const { view, asked, at, command, shown, cursorTo } = setup();
 		cursorTo(at('add') + 3);
 
-		expect(press('F1')).toBe(true);
+		expect(command()).toBe(true);
 		await settle();
 
 		expect(shown()).toContain('boolean add(E e)');
 		expect(asked.map((one) => one.start)).toEqual([true]);
+		// The keys that close and scroll the docs are the editor's.
+		expect(view.hasFocus).toBe(true);
 	});
 
-	it('holds F1 back from the app only on a Java name in the focused editor', async () => {
-		const { view, at, cursorTo, held } = setup();
+	it('only says whether there are docs to show while the app checks', () => {
+		const { asked, at, command, cursorTo } = setup();
 		cursorTo(at('add'));
-		expect(held()).toBe(0);
 
-		view.focus();
-		await pause();
-		expect(held()).toBe(1);
-		cursorTo(at('add') + 1);
-		expect(held()).toBe(1);
+		expect(command(true)).toBe(true);
 		cursorTo(at('word'));
-		expect(held()).toBe(0);
-		cursorTo(at('add'));
-		view.contentDOM.blur();
-		await pause();
-		expect(held()).toBe(0);
-	});
-
-	it('lets F1 go with the editor', async () => {
-		const { view, at, cursorTo, held } = setup();
-		view.focus();
-		await pause();
-		cursorTo(at('add'));
-
-		view.destroy();
-
-		expect(held()).toBe(0);
-	});
-
-	it('leaves the key alone outside Java blocks', () => {
-		const { asked, press, cursorTo } = setup();
-		cursorTo(2);
-
-		expect(press('F1')).toBe(false);
+		expect(command(true)).toBe(false);
 		expect(asked).toEqual([]);
 	});
 
-	it('closes on Escape, and leaves Escape alone when nothing is open', async () => {
-		const { at, press, open, cursorTo } = setup();
+	it('asks nothing outside Java blocks', () => {
+		const { asked, command, cursorTo } = setup();
+		cursorTo(2);
+
+		expect(command()).toBe(false);
+		expect(asked).toEqual([]);
+	});
+
+	it('leaves other editors and closed ones alone', () => {
+		const { view, help, at, cursorTo, command } = setup();
 		cursorTo(at('add'));
-		press('F1');
+
+		expect(help.showAtCursor(() => false, false)).toBe(false);
+		view.destroy();
+		expect(command(true)).toBe(false);
+	});
+
+	it('takes no key to open the docs', () => {
+		const { view } = setup();
+
+		const bound = view.state.facet(keymap).flatMap((group) => group.map((one) => one.key));
+
+		expect(bound).toEqual(['Escape', 'PageDown', 'PageUp']);
+	});
+
+	it('closes on Escape, and leaves Escape alone when nothing is open', async () => {
+		const { at, press, command, open, cursorTo } = setup();
+		cursorTo(at('add'));
+		command();
 		await settle();
 
 		expect(press('Escape')).toBe(true);
@@ -208,9 +205,9 @@ describe('docs from the keyboard', () => {
 		['moves the cursor', (view) => view.dispatch({ selection: { anchor: 0 } })],
 		['types', (view) => view.dispatch({ changes: { from: 0, insert: 'a' } })],
 	])('closes when the person %s', async (_, act) => {
-		const { view, at, press, open, cursorTo } = setup();
+		const { view, at, press, open, cursorTo, command } = setup();
 		cursorTo(at('add'));
-		press('F1');
+		command();
 		await settle();
 
 		act(view);
@@ -219,9 +216,9 @@ describe('docs from the keyboard', () => {
 	});
 
 	it('shows nothing when the cursor has moved on before the answer', async () => {
-		const { at, press, open, cursorTo } = setup();
+		const { at, press, command, open, cursorTo } = setup();
 		cursorTo(at('add'));
-		press('F1');
+		command();
 		cursorTo(0);
 		await settle();
 
@@ -229,9 +226,9 @@ describe('docs from the keyboard', () => {
 	});
 
 	it('drops an answer that is still on its way at Escape', async () => {
-		const { at, press, open, cursorTo, answers } = setup(answer, { held: true });
+		const { at, press, open, cursorTo, answers, command } = setup(answer, { held: true });
 		cursorTo(at('add'));
-		press('F1');
+		command();
 
 		press('Escape');
 		await answers();
@@ -240,11 +237,11 @@ describe('docs from the keyboard', () => {
 	});
 
 	it('drops an answer that arrives after the editor lost the focus', async () => {
-		const { view, at, press, open, cursorTo, answers } = setup(answer, { held: true });
+		const { view, at, press, open, cursorTo, answers, command } = setup(answer, { held: true });
 		view.focus();
 		await pause();
 		cursorTo(at('add'));
-		press('F1');
+		command();
 
 		view.contentDOM.blur();
 		await pause();
@@ -257,9 +254,9 @@ describe('docs from the keyboard', () => {
 		['PageDown', 100],
 		['PageUp', -100],
 	])('scrolls long docs with %s', async (key, by) => {
-		const { view, at, press, cursorTo } = setup();
+		const { view, at, press, cursorTo, command } = setup();
 		cursorTo(at('add'));
-		press('F1');
+		command();
 		await settle();
 		const docs = view.dom.querySelector<HTMLElement>('.tinker-docs-tooltip');
 		if (!docs) throw new Error('No docs on screen.');
@@ -272,9 +269,9 @@ describe('docs from the keyboard', () => {
 	});
 
 	it('leaves the page keys to the editor when the docs need no scrolling', async () => {
-		const { at, press, cursorTo } = setup();
+		const { at, press, cursorTo, command } = setup();
 		cursorTo(at('add'));
-		press('F1');
+		command();
 		await settle();
 
 		expect(press('PageDown')).toBe(false);

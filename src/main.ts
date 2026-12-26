@@ -8,7 +8,7 @@ import {
 	createReadingViewProcessor,
 	type BarDependencies,
 } from './features/block-ui';
-import { registerBlockCommands } from './features/commands';
+import { registerBlockCommands, registerJavaCommands } from './features/commands';
 import {
 	blockCompletion,
 	combineSources,
@@ -31,8 +31,8 @@ import { SavedOutputStore } from './features/saved-output';
 import { SessionRegistry } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
-import { holdAppKeys, holdHelpKey } from './obsidian-adapter/key-scope';
-import { notePathOf } from './obsidian-adapter/note-path';
+import { holdAppKeys } from './obsidian-adapter/key-scope';
+import { editorOf, notePathOf } from './obsidian-adapter/note-path';
 import { windowScheduler } from './obsidian-adapter/scheduler';
 import { setHoverTooltip } from './obsidian-adapter/tooltip';
 import { loadHighlighter } from './obsidian-adapter/highlighter';
@@ -186,20 +186,20 @@ export default class TinkerPlugin extends Plugin {
 		});
 		this.registerEditorExtension(help.extension);
 		// After the errors, so an error stands above the docs of the same name.
-		this.registerEditorExtension(
-			createDocsExtension({
-				language: 'java',
-				docs: javaHelp,
-				holdKey: () => holdHelpKey(this.app),
-			}).extension,
-		);
-		this.registerEditorExtension(
-			createSignatureExtension({
-				language: 'java',
-				help: javaHelp,
-				notePath: notePathOf,
-			}),
-		);
+		const docs = createDocsExtension({ language: 'java', docs: javaHelp });
+		this.registerEditorExtension(docs.extension);
+		const signature = createSignatureExtension({
+			language: 'java',
+			help: javaHelp,
+			notePath: notePathOf,
+		});
+		this.registerEditorExtension(signature.extension);
+		registerJavaCommands(this, {
+			showDocs: (editor, checking) =>
+				docs.showAtCursor((state) => editorOf(state) === editor, checking),
+			showSignature: (editor, checking) =>
+				signature.showAtCursor((state) => editorOf(state) === editor, checking),
+		});
 		return javaHelp;
 	}
 
