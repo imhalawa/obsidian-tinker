@@ -392,6 +392,20 @@ export class TinkerPage {
 		);
 	}
 
+	/** What Java help looks like now, for a failure message. */
+	async describeJava(line: number, offered: string[]): Promise<string> {
+		const status = await this.app.evaluate<string | null>(
+			'app.plugins.plugins.tinker.editorHelpStatus("java")',
+		);
+		return JSON.stringify({
+			line: await this.line(line),
+			offered,
+			status,
+			helpers: await this.javaHelperFolders(),
+			consoleErrors: this.app.consoleErrors(),
+		});
+	}
+
 	/** Writes a whole line of the note, as the editor. Lines start at 0. */
 	async setLine(line: number, text: string): Promise<void> {
 		await this.app.evaluate(
