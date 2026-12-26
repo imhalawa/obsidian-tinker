@@ -57,7 +57,11 @@ function editor() {
 		errors: help,
 		notePath: () => 'a.md',
 	});
-	const docs = createDocsExtension({ language: 'java', docs: help });
+	const docs = createDocsExtension({
+		language: 'java',
+		docs: help,
+		holdKey: () => () => undefined,
+	});
 	const view = new EditorView({
 		parent: document.body,
 		state: EditorState.create({

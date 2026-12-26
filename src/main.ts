@@ -31,7 +31,7 @@ import { SavedOutputStore } from './features/saved-output';
 import { SessionRegistry } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
-import { holdAppKeys } from './obsidian-adapter/key-scope';
+import { holdAppKeys, holdHelpKey } from './obsidian-adapter/key-scope';
 import { notePathOf } from './obsidian-adapter/note-path';
 import { windowScheduler } from './obsidian-adapter/scheduler';
 import { setHoverTooltip } from './obsidian-adapter/tooltip';
@@ -187,7 +187,11 @@ export default class TinkerPlugin extends Plugin {
 		this.registerEditorExtension(help.extension);
 		// After the errors, so an error stands above the docs of the same name.
 		this.registerEditorExtension(
-			createDocsExtension({ language: 'java', docs: javaHelp }).extension,
+			createDocsExtension({
+				language: 'java',
+				docs: javaHelp,
+				holdKey: () => holdHelpKey(this.app),
+			}).extension,
 		);
 		this.registerEditorExtension(
 			createSignatureExtension({

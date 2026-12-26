@@ -28,8 +28,14 @@ function setup(result: Hover | null = answer, options: { held?: boolean } = {}) 
 	const asked: { request: JavaPositionRequest; start: boolean }[] = [];
 	/** Lets the answers that are held back arrive. */
 	const waiting: (() => void)[] = [];
+	/** How many holds on F1 are out. */
+	let holds = 0;
 	const help = createDocsExtension({
 		language: 'java',
+		holdKey() {
+			holds += 1;
+			return () => (holds -= 1);
+		},
 		docs: {
 			hover(request, { start }) {
 				asked.push({ request, start });
@@ -64,7 +70,7 @@ function setup(result: Hover | null = answer, options: { held?: boolean } = {}) 
 		waiting.splice(0).forEach((give) => give());
 		await settle();
 	};
-	return { view, help, asked, at, press, open, shown, cursorTo, answers };
+	return { view, help, asked, at, press, open, shown, cursorTo, answers, held: () => holds };
 }
 
 describe('docs on hover', () => {
@@ -148,6 +154,35 @@ describe('docs from the keyboard', () => {
 
 		expect(shown()).toContain('boolean add(E e)');
 		expect(asked.map((one) => one.start)).toEqual([true]);
+	});
+
+	it('holds F1 back from the app only on a Java name in the focused editor', async () => {
+		const { view, at, cursorTo, held } = setup();
+		cursorTo(at('add'));
+		expect(held()).toBe(0);
+
+		view.focus();
+		await pause();
+		expect(held()).toBe(1);
+		cursorTo(at('add') + 1);
+		expect(held()).toBe(1);
+		cursorTo(at('word'));
+		expect(held()).toBe(0);
+		cursorTo(at('add'));
+		view.contentDOM.blur();
+		await pause();
+		expect(held()).toBe(0);
+	});
+
+	it('lets F1 go with the editor', async () => {
+		const { view, at, cursorTo, held } = setup();
+		view.focus();
+		await pause();
+		cursorTo(at('add'));
+
+		view.destroy();
+
+		expect(held()).toBe(0);
 	});
 
 	it('leaves the key alone outside Java blocks', () => {

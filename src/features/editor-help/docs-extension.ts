@@ -21,6 +21,8 @@ export interface DocsExtensionOptions {
 	/** The fence word of the blocks that get docs. */
 	language: string;
 	docs: Pick<JavaHelp, 'hover'>;
+	/** Keeps the app's own hotkey on F1 from running, until the returned call is made. */
+	holdKey: () => () => void;
 }
 
 export interface DocsExtension {
@@ -56,7 +58,11 @@ function tooltip({ from, to }: Word, answer: Hover): Tooltip {
  * Docs of a Java name: in a tooltip while the pointer rests on it, beside any error there, and
  * for the name at the cursor on F1. Page Up and Page Down scroll those, and Escape closes them.
  */
-export function createDocsExtension({ language, docs }: DocsExtensionOptions): DocsExtension {
+export function createDocsExtension({
+	language,
+	docs,
+	holdKey,
+}: DocsExtensionOptions): DocsExtension {
 	async function ask(view: EditorView, word: Word, start: boolean): Promise<Tooltip | null> {
 		const place = javaPlace(view.state.doc, word.from, language);
 		if (!place) return null;
@@ -88,10 +94,15 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		provide: (field) => showTooltip.from(field),
 	});
 
+	/** The Java name at the cursor, or null. */
+	function nameAtCursor(view: EditorView): Word | null {
+		const word = wordAt(view, view.state.selection.main.head);
+		return word && javaPlace(view.state.doc, word.from, language) ? word : null;
+	}
+
 	function showAtCursor(view: EditorView): boolean {
-		const { head } = view.state.selection.main;
-		const word = wordAt(view, head);
-		if (!word || !javaPlace(view.state.doc, word.from, language)) return false;
+		const word = nameAtCursor(view);
+		if (!word) return false;
 		const { doc, selection } = view.state;
 		const wanted = view.plugin(watch)?.question();
 		void ask(view, word, true).then((found) => {
@@ -133,6 +144,16 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		view.dom.addEventListener('mouseleave', leave);
 		view.dom.addEventListener('mousemove', move);
 		const drop = () => void (questions += 1);
+		/** Lets F1 go, while it is held. */
+		let release: (() => void) | undefined;
+		/** F1 is the app's everywhere but where it shows docs here. */
+		function holdOrRelease() {
+			if (view.hasFocus && nameAtCursor(view)) release ??= holdKey();
+			else {
+				release?.();
+				release = undefined;
+			}
+		}
 		return {
 			drop,
 			/** Starts a question from the keyboard, and says later whether it still stands. */
@@ -142,6 +163,8 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 			},
 			pointerAway: () => away,
 			update(update: ViewUpdate) {
+				if (update.focusChanged || update.selectionSet || update.docChanged)
+					holdOrRelease();
 				if (!update.focusChanged || view.hasFocus) return;
 				// The docs do not stay over another pane, nor open there later.
 				drop();
@@ -151,6 +174,7 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 			},
 			destroy() {
 				drop();
+				release?.();
 				view.dom.removeEventListener('mouseleave', leave);
 				view.dom.removeEventListener('mousemove', move);
 			},
