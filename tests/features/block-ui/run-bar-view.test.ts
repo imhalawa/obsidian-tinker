@@ -5,7 +5,9 @@ import { BlockSession, type Scheduler } from '../../../src/features/block-sessio
 import { createRunBar, type RunBarContext } from '../../../src/features/block-ui';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 
-function setup(options: { olderCode?: boolean } = {}) {
+function setup(
+	options: { olderCode?: boolean; restartable?: boolean; interruptible?: boolean } = {},
+) {
 	let olderChecks = 0;
 	const written: string[] = [];
 	let cleared = 0;
@@ -35,7 +37,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	let listeners: RunListeners = { onOutput: () => undefined };
 	let finish: (result: RunResult) => void = () => undefined;
 	const inputs: string[] = [];
-	const calls = { stop: 0, end: 0, run: 0, clear: 0 };
+	const calls = { stop: 0, end: 0, run: 0, clear: 0, restart: 0, interrupt: 0 };
 	const keys = { held: 0, released: 0 };
 	const session = new BlockSession({
 		start: (_request, given) => {
@@ -49,6 +51,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 					calls.stop++;
 					return Promise.resolve();
 				},
+				...(options.interruptible ? { interrupt: () => void calls.interrupt++ } : {}),
 			};
 			return handle;
 		},
@@ -71,6 +74,8 @@ function setup(options: { olderCode?: boolean } = {}) {
 			olderChecks++;
 			return options.olderCode ?? false;
 		},
+		canRestart: () => options.restartable ?? false,
+		onRestart: () => void calls.restart++,
 		setTooltip: (element, text) => {
 			tooltips.set(element, text);
 			tooltipCalls++;
@@ -335,6 +340,8 @@ describe('run bar', () => {
 			holdKeys: () => () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			canRestart: () => false,
+			onRestart: () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
 				write: (stream, text) => written.push(`${stream}:${text}`),
@@ -370,6 +377,8 @@ describe('run bar', () => {
 			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			canRestart: () => false,
+			onRestart: () => undefined,
 			holdKeys: () => () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
@@ -402,6 +411,8 @@ describe('run bar', () => {
 			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			canRestart: () => false,
+			onRestart: () => undefined,
 			holdKeys: () => () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
@@ -903,5 +914,45 @@ describe('run bar', () => {
 			focusIn(field);
 			expect(keys).toEqual({ held: 2, released: 1 });
 		});
+	});
+});
+
+describe('run bar restart button', () => {
+	const finished: RunResult = {
+		kind: 'exited',
+		exitCode: 0,
+		signal: null,
+		durationMs: 1400,
+		runNumber: 3,
+	};
+
+	it('shows a Restart Java session button after a session run finished', async () => {
+		const { button, end } = setup({ restartable: true });
+		button('Run')?.click();
+		await end(finished);
+		expect(button('Restart Java session')).not.toBeNull();
+	});
+
+	it('hides the Restart button while the block runs or waits', () => {
+		const { button, waitForTurn } = setup({ restartable: true });
+		button('Run')?.click();
+		expect(button('Restart Java session')).toBeNull();
+		waitForTurn(true);
+		expect(button('Restart Java session')).toBeNull();
+	});
+
+	it('has no Restart button on a block that does not run in the session', async () => {
+		const { button, end } = setup({ restartable: false });
+		button('Run')?.click();
+		await end(finished);
+		expect(button('Restart Java session')).toBeNull();
+	});
+
+	it('restarts the session when the Restart button is clicked', async () => {
+		const { button, end, calls } = setup({ restartable: true });
+		button('Run')?.click();
+		await end(finished);
+		button('Restart Java session')?.click();
+		expect(calls.restart).toBe(1);
 	});
 });

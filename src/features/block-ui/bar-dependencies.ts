@@ -16,6 +16,10 @@ export interface BarDependencies {
 	holdKeys(): () => void;
 	/** The code highlighter of the app. Nothing when it cannot be loaded. */
 	loadHighlighter(): Promise<Highlighter | null>;
+	/** True when the block runs in the Java session of its note and that session is up. */
+	canRestartJavaSession(path: string, language: string, code: string): boolean;
+	/** Ends the Java session of the note and starts a new one. Its variables are lost. */
+	restartJavaSession(path: string): void;
 	/** Asks for the first-run notice when needed, then runs. */
 	requestRun(path: string, index: number, language: string, code: string): void;
 }

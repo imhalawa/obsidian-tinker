@@ -22,6 +22,10 @@ export interface RunBarContext {
 	holdKeys(): () => void;
 	onRun(): void;
 	onClear(): void;
+	/** True when the block runs in the shared Java session of its note, so the session can be restarted. */
+	canRestart(): boolean;
+	/** Ends the Java session of the note and starts a new one. Its variables are lost. */
+	onRestart(): void;
 	createSurface(container: HTMLElement): OutputSurface;
 }
 
@@ -88,6 +92,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const runButton = run.button;
 	const stopButton = iconButton('stop', 'Stop', 'tinker-stop').button;
 	const clearButton = iconButton('clear', 'Clear output', 'tinker-clear').button;
+	const restart = iconButton('restart', 'Restart Java session', 'tinker-restart').button;
+	restart.hidden = true;
 	create(controls, 'span', 'tinker-language', context.language);
 	const result = create(controls, 'span', 'tinker-result');
 	const statusMark = create(result, 'span', 'tinker-mark');
@@ -130,6 +136,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 	runButton.addEventListener('click', () => context.onRun());
 	stopButton.addEventListener('click', () => void stop());
 	clearButton.addEventListener('click', () => context.onClear());
+	restart.addEventListener('click', () => context.onRestart());
 
 	const showDraft = () => surface?.setDraft(field.disabled ? null : field.value);
 	const sendLine = (line: string) => session.sendInput(line);
@@ -271,6 +278,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 		runButton.hidden = active;
 		stopButton.hidden = !active;
 		clearButton.hidden = active || !hasOutput;
+		// Asked only when the block is idle, because the answer reads the whole note.
+		restart.hidden = active || !context.canRestart();
 		terminalRegion.classList.toggle('tinker-waiting', waiting);
 		const open = session.inputOpen;
 		if (field.disabled === open) {

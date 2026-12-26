@@ -34,6 +34,9 @@ export function createBarForBlock(
 				dependencies.requestRun(block.path, block.index, block.language, code);
 		},
 		onClear: () => registry.clear(block.path, block.index),
+		canRestart: () =>
+			dependencies.canRestartJavaSession(block.path, block.language, block.getCode() ?? ''),
+		onRestart: () => dependencies.restartJavaSession(block.path),
 		createSurface: (container) => {
 			const surface = createDomSurface(container, {
 				maxLines: dependencies.getSettings().maxOutputLines,
