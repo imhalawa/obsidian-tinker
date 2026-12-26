@@ -1,0 +1,320 @@
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.Trees;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.lang.model.element.Modifier;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.StandardLocation;
+import javax.tools.ToolProvider;
+import jdk.jshell.JShell;
+import jdk.jshell.SourceCodeAnalysis;
+
+/**
+ * Cuts a Java block into pieces and says what each one is. It cuts where the Run button cuts, with
+ * JShell's analyzeCompletion. It reads the code and never runs or compiles any of it into classes.
+ */
+final class Splitter {
+	enum Kind { IMPORT, DECLARATION, STATEMENT }
+
+	enum Member { IMPORT, VARIABLE, METHOD, TYPE }
+
+	/**
+	 * One name a piece declares. Offsets are in the piece's text. `staticAt` is where the member
+	 * starts when it is not static yet, `nameAt` is where a variable's name is, and `varAt` is where
+	 * its `var` is. Each is -1 when there is none.
+	 */
+	record Declared(Member member, String key, int staticAt, int nameAt, int varAt) {}
+
+	/**
+	 * `text` is the block's own text from `start`. `broken` means javac cannot read it.
+	 * `missingSemicolon` means JShell accepts it and javac wants a `;` after it.
+	 */
+	record Piece(Kind kind, String text, int start, boolean broken, boolean missingSemicolon,
+			List<Declared> declared) {}
+
+	/** What javac read: the tree, where things are in it, and what is wrong. */
+	record Reading(JavacTask task, CompilationUnitTree unit, Trees trees,
+			List<Diagnostic<? extends JavaFileObject>> problems) {}
+
+	private static final String SEMICOLON = "\n;";
+	private static final String MEMBERS = "class $P {\n";
+	private static final String STATEMENTS = "class $P { void $m() {\n";
+	private static final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+	private static StandardJavaFileManager files;
+	private static SourceCodeAnalysis analysis;
+
+	private static final Map<String, List<Piece>> cache = new LinkedHashMap<>(64, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, List<Piece>> eldest) {
+			return size() > 128;
+		}
+	};
+
+	static List<Piece> split(String block) {
+		return cache.computeIfAbsent(block, Splitter::cut);
+	}
+
+	/** A block with a package line runs alone. */
+	static boolean hasPackage(String block) {
+		return startsWithWord(block, codeStart(block, 0), "package");
+	}
+
+	/** Compiles one source in memory, with no class path, source path or annotation processors. */
+	static Reading read(String source) {
+		try {
+			if (files == null) {
+				files = compiler.getStandardFileManager(null, Locale.ENGLISH, StandardCharsets.UTF_8);
+				// Set, not left out: the default is the working folder, which holds the helper's files.
+				files.setLocation(StandardLocation.CLASS_PATH, List.of());
+				files.setLocation(StandardLocation.SOURCE_PATH, List.of());
+			}
+			var problems = new DiagnosticCollector<JavaFileObject>();
+			var options = List.of("-proc:none", "-XDshould-stop.ifError=FLOW");
+			var task = (JavacTask) compiler.getTask(null, files, problems, options, null, List.of(new Source(source)));
+			var unit = task.parse().iterator().next();
+			return new Reading(task, unit, Trees.instance(task), problems.getDiagnostics());
+		} catch (IOException failure) {
+			throw new UncheckedIOException(failure);
+		}
+	}
+
+	private static final class Source extends SimpleJavaFileObject {
+		private final String text;
+
+		Source(String text) {
+			super(URI.create("string:///Note.java"), Kind.SOURCE);
+			this.text = text;
+		}
+
+		@Override
+		public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+			return text;
+		}
+	}
+
+	private static List<Piece> cut(String block) {
+		String code = withoutPackage(block);
+		var pieces = new ArrayList<Piece>();
+		int at = 0;
+		while (at < code.length()) {
+			String rest = code.substring(at);
+			if (rest.isBlank()) break;
+			var info = analysis().analyzeCompletion(rest);
+			var completeness = info.completeness();
+			if (completeness == SourceCodeAnalysis.Completeness.EMPTY) break;
+			int end = code.length();
+			// What JShell cannot cut stays as the last piece.
+			if (completeness.isComplete() && info.source() != null) {
+				String remaining = info.remaining();
+				if (remaining.length() < rest.length() && rest.endsWith(remaining)) end -= remaining.length();
+			}
+			int start = at;
+			while (Character.isWhitespace(code.charAt(start))) start++;
+			pieces.add(label(code.substring(start, end), start));
+			at = end;
+		}
+		return List.copyOf(pieces);
+	}
+
+	private static SourceCodeAnalysis analysis() {
+		if (analysis == null) {
+			// The local engine starts no second Java process. Only the analysis is ever used.
+			analysis = JShell.builder().executionEngine("local").build().sourceCodeAnalysis();
+		}
+		return analysis;
+	}
+
+	/** JShell cannot cut a block that has a package line, so the line becomes spaces. */
+	private static String withoutPackage(String block) {
+		int start = codeStart(block, 0);
+		if (!startsWithWord(block, start, "package")) return block;
+		int end = start + "package".length();
+		for (;;) {
+			end = codeStart(block, end);
+			while (end < block.length() && Character.isJavaIdentifierPart(block.charAt(end))) end++;
+			int dot = codeStart(block, end);
+			if (dot >= block.length() || block.charAt(dot) != '.') break;
+			end = dot + 1;
+		}
+		int semicolon = codeStart(block, end);
+		// Without its semicolon the line stays, so javac can say that one is missing.
+		if (semicolon >= block.length() || block.charAt(semicolon) != ';') return block;
+		return block.substring(0, start) + " ".repeat(semicolon + 1 - start) + block.substring(semicolon + 1);
+	}
+
+	/** The first offset from `from` that is not white space or a comment. */
+	private static int codeStart(String text, int from) {
+		int at = from;
+		while (at < text.length()) {
+			if (Character.isWhitespace(text.charAt(at))) {
+				at++;
+			} else if (text.startsWith("//", at)) {
+				int end = text.indexOf('\n', at);
+				at = end < 0 ? text.length() : end;
+			} else if (text.startsWith("/*", at)) {
+				int end = text.indexOf("*/", at + 2);
+				at = end < 0 ? text.length() : end + 2;
+			} else {
+				break;
+			}
+		}
+		return at;
+	}
+
+	private static boolean startsWithWord(String text, int at, String word) {
+		int after = at + word.length();
+		return text.startsWith(word, at)
+				&& (after >= text.length() || !Character.isJavaIdentifierPart(text.charAt(after)));
+	}
+
+	// ---- labelling ----
+
+	private static Piece label(String text, int start) {
+		if (startsWithWord(text, codeStart(text, 0), "import")) return importPiece(text, start);
+		for (String added : new String[] {"", SEMICOLON}) {
+			var members = readMembers(text + added);
+			if (members.clean() && !members.trees().isEmpty() && members.trees().stream().allMatch(Splitter::isMember)) {
+				return piece(Kind.DECLARATION, text, start, false, !added.isEmpty(), members);
+			}
+			var statements = readStatements(text + added);
+			// A bare expression like `1 + 2` is "not a statement" to javac, and JShell shows its value.
+			if (statements.clean() && !statements.trees().isEmpty()) {
+				boolean variables = statements.trees().stream().allMatch(tree -> tree instanceof VariableTree);
+				boolean noSemicolon = !added.isEmpty();
+				return variables
+						? piece(Kind.DECLARATION, text, start, false, noSemicolon, statements)
+						: new Piece(Kind.STATEMENT, text, start, false, noSemicolon, List.of());
+			}
+		}
+		var members = readMembers(text);
+		var first = members.trees().isEmpty() ? null : members.trees().get(0);
+		boolean declaration = first instanceof ClassTree || first instanceof MethodTree method && method.getReturnType() != null;
+		return declaration
+				? piece(Kind.DECLARATION, text, start, true, false, members)
+				: new Piece(Kind.STATEMENT, text, start, true, false, List.of());
+	}
+
+	private static Piece importPiece(String text, int start) {
+		for (String added : new String[] {"", SEMICOLON}) {
+			var reading = read(text + added);
+			if (!reading.problems().isEmpty()) continue;
+			var declared = new ArrayList<Declared>();
+			for (ImportTree tree : reading.unit().getImports()) {
+				String name = tree.getQualifiedIdentifier().toString();
+				String simple = name.substring(name.lastIndexOf('.') + 1);
+				// Only a single type import takes a name that a later one can take back.
+				if (!tree.isModule() && !tree.isStatic() && !simple.equals("*")) {
+					declared.add(new Declared(Member.IMPORT, "import " + simple, -1, -1, -1));
+				}
+			}
+			return new Piece(Kind.IMPORT, text, start, false, !added.isEmpty(), declared);
+		}
+		return new Piece(Kind.IMPORT, text, start, true, false, List.of());
+	}
+
+	/** The trees of one piece read inside a wrapper, and where the piece starts in that source. */
+	private record Wrapped(Reading reading, List<? extends Tree> trees, int prefix, String text) {
+		boolean clean() {
+			// The only error let through is the one a bare expression gives.
+			return reading.problems().stream().allMatch(problem -> problem.getCode().equals("compiler.err.not.stmt"));
+		}
+	}
+
+	private static Wrapped readMembers(String text) {
+		var reading = read(MEMBERS + text + "\n}");
+		var types = reading.unit().getTypeDecls();
+		List<? extends Tree> trees = types.isEmpty() || !(types.get(0) instanceof ClassTree wrapper)
+				? List.of()
+				: wrapper.getMembers();
+		return new Wrapped(reading, trees, MEMBERS.length(), text);
+	}
+
+	private static Wrapped readStatements(String text) {
+		var reading = read(STATEMENTS + text + "\n}}");
+		List<? extends Tree> trees = List.of();
+		var types = reading.unit().getTypeDecls();
+		if (!types.isEmpty() && types.get(0) instanceof ClassTree wrapper && !wrapper.getMembers().isEmpty()
+				&& wrapper.getMembers().get(0) instanceof MethodTree method && method.getBody() != null) {
+			trees = method.getBody().getStatements();
+		}
+		return new Wrapped(reading, trees, STATEMENTS.length(), text);
+	}
+
+	/** A field, a type or a method. A block of code and a constructor are not. */
+	private static boolean isMember(Tree tree) {
+		return tree instanceof VariableTree || tree instanceof ClassTree
+				|| tree instanceof MethodTree method && method.getReturnType() != null;
+	}
+
+	private static Piece piece(Kind kind, String text, int start, boolean broken, boolean missingSemicolon, Wrapped wrapped) {
+		var declared = new ArrayList<Declared>();
+		for (Tree tree : wrapped.trees()) {
+			if (isMember(tree)) declared.add(declared(tree, wrapped));
+		}
+		return new Piece(kind, text, start, broken, missingSemicolon, List.copyOf(declared));
+	}
+
+	private static Declared declared(Tree tree, Wrapped wrapped) {
+		var positions = wrapped.reading().trees().getSourcePositions();
+		int at = (int) positions.getStartPosition(wrapped.reading().unit(), tree) - wrapped.prefix();
+		if (tree instanceof ClassTree type) {
+			return new Declared(Member.TYPE, "type " + type.getSimpleName(),
+					staticAt(type.getModifiers().getFlags(), at), -1, -1);
+		}
+		if (tree instanceof MethodTree method) {
+			// Type arguments are left out, as two methods that differ only in them cannot both exist.
+			String parameters = method.getParameters().stream()
+					.map(parameter -> parameter.getType() instanceof ParameterizedTypeTree generic
+							? generic.getType().toString()
+							: String.valueOf(parameter.getType()))
+					.collect(Collectors.joining(","));
+			return new Declared(Member.METHOD, "method " + method.getName() + "(" + parameters + ")",
+					staticAt(method.getModifiers().getFlags(), at), -1, -1);
+		}
+		var variable = (VariableTree) tree;
+		String name = variable.getName().toString();
+		var initializer = variable.getInitializer();
+		long before = initializer == null
+				? positions.getEndPosition(wrapped.reading().unit(), variable)
+				: positions.getStartPosition(wrapped.reading().unit(), initializer);
+		int nameAt = lastWord(wrapped.text(), name, (int) before - wrapped.prefix());
+		int varAt = variable.getType() == null ? lastWord(wrapped.text(), "var", nameAt) : -1;
+		return new Declared(Member.VARIABLE, "variable " + name,
+				staticAt(variable.getModifiers().getFlags(), at), nameAt, varAt);
+	}
+
+	private static int staticAt(java.util.Set<Modifier> flags, int at) {
+		return flags.contains(Modifier.STATIC) ? -1 : at;
+	}
+
+	/** Where `word` last stands on its own before `end`, or -1. */
+	private static int lastWord(String text, String word, int end) {
+		if (end < 0 || word.isEmpty()) return -1;
+		for (int at = text.lastIndexOf(word, end - word.length()); at >= 0; at = text.lastIndexOf(word, at - 1)) {
+			boolean opens = at == 0 || !Character.isJavaIdentifierPart(text.charAt(at - 1));
+			if (opens && startsWithWord(text, at, word)) return at;
+			if (at == 0) break;
+		}
+		return -1;
+	}
+}
