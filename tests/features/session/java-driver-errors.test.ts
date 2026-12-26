@@ -339,3 +339,22 @@ describe('Java driver: methods that use something not defined yet', () => {
 		expect(errorsOf(messages)).toEqual([]);
 	});
 });
+
+describe('Java driver: frames of the Java library', () => {
+	it('names a frame inside the library "Java library" and keeps the block line', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('int n = 1;\nInteger.parseInt("x");');
+		const [error] = errorsOf(messages);
+		expect(error).toMatchObject({ kind: 'NumberFormatException', line: 2 });
+		expect(error?.text).toContain('at java.lang.Integer.parseInt(Java library)');
+		expect(error?.text).toContain('at (block 1, line 2)');
+		expect(error?.text).not.toContain('unknown');
+	});
+
+	it('shows a frame that is the same twice in a row as it is, not as a count', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('new Scanner("a").nextInt();');
+		const [error] = errorsOf(messages);
+		expect(error?.text).not.toContain('repeated 1 more');
+	});
+});

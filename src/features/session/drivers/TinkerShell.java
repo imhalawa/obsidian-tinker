@@ -1568,14 +1568,14 @@ public final class TinkerShell {
                     found[0] = true;
                     line[0] = blockLine;
                 }
-                String where = origin == null ? "unknown" : "block " + origin.run + ", line " + blockLine;
+                String where = origin == null ? "Java library" : "block " + origin.run + ", line " + blockLine;
                 String entry = "    at " + callee(frame) + "(" + where + ")";
                 if (entry.equals(previous)) {
                     repeats++;
                     continue;
                 }
                 if (repeats > 0) {
-                    text.append("\n    ... repeated ").append(repeats).append(" more times");
+                    appendRepeats(text, previous, repeats);
                     repeats = 0;
                 }
                 if (printed == MAX_FRAMES) {
@@ -1587,6 +1587,15 @@ public final class TinkerShell {
                 printed++;
             }
             if (repeats > 0) {
+                appendRepeats(text, previous, repeats);
+            }
+        }
+
+        /** One more equal frame is shown as it is. More are counted. */
+        private static void appendRepeats(StringBuilder text, String entry, int repeats) {
+            if (repeats == 1) {
+                text.append('\n').append(entry);
+            } else {
                 text.append("\n    ... repeated ").append(repeats).append(" more times");
             }
         }
