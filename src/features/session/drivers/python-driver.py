@@ -128,6 +128,12 @@ class FdCapture:
     so child processes never get them. Descriptors 1 and 2 then point at a
     new pipe. A daemon thread reads it and passes the text on as stdout.
     The two streams cannot be told apart on this pipe.
+
+    Limits. A raw `os.write` next to a `print` can still be reordered: the
+    print waits for the pipe, but only when the last Python-level write was
+    not just before, and the OS may deliver the two in either order. Late
+    output of background threads or child processes that outlive a block
+    lands in whatever block runs when it arrives.
     """
 
     def __init__(self):
