@@ -1,11 +1,26 @@
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
 
 /**
  * Makes one Java file of a note's blocks, for the compiler to read. The last block is the one being
@@ -15,6 +30,8 @@ import java.util.regex.Pattern;
  */
 final class Joiner {
 	private static final String CLASS = "$Tinker";
+	/** Stands for a `var` type that cannot be found. javac then says nothing more about that variable. */
+	private static final String UNKNOWN = "$Unknown";
 	private static final Pattern OWN_LOCATION = Pattern.compile("\\s*location:\\s+class \\$Tinker");
 	private static final Pattern IN_OWN_PLACE = Pattern.compile(" in (class \\$Tinker|method \\$\\w+\\(\\))(?![\\w.])");
 
@@ -36,13 +53,21 @@ final class Joiner {
 		Splitter.Piece piece() {
 			return placed.piece();
 		}
+
+		/** The one `var` variable the piece declares, or null. */
+		Splitter.Declared inferred() {
+			var declared = piece().declared();
+			return !piece().broken() && declared.size() == 1 && declared.get(0).varAt() >= 0 ? declared.get(0) : null;
+		}
 	}
 
 	/**
 	 * The joined file and the way back to the note. `earlierBroken` says that an earlier block has
-	 * code javac cannot read, which was left out.
+	 * code javac cannot read, which was left out. `unresolvedVars` holds the note offsets of each
+	 * `var` whose type could not be found.
 	 */
-	record Joined(String source, boolean earlierBroken, List<Span> spans, List<Placed> pieces) {
+	record Joined(String source, boolean earlierBroken, List<Integer> unresolvedVars, List<Span> spans,
+			List<Placed> pieces) {
 		/** The note offset for an offset in `source`, or -1 for what is not from the note. */
 		int toSource(int offset) {
 			for (Span span : spans) {
@@ -79,7 +104,13 @@ final class Joiner {
 	static Joined join(String note, List<Integer> blockStarts) {
 		var placed = new ArrayList<Placed>();
 		boolean earlierBroken = collect(note, blockStarts, placed);
-		return emit(replace(placed), earlierBroken, note.length());
+		var items = replace(placed);
+		var types = new HashMap<Integer, String>();
+		var unresolved = new ArrayList<Integer>();
+		if (items.stream().anyMatch(item -> item.inferred() != null)) {
+			infer(emit(items, types, true, earlierBroken, unresolved, note.length()), items, types, unresolved);
+		}
+		return emit(items, types, false, earlierBroken, unresolved, note.length());
 	}
 
 	/** Reads the joined file as far as it goes, with everything javac says about it. */
@@ -94,8 +125,9 @@ final class Joiner {
 		return reading;
 	}
 
-	/** A compiler message without the helper's own names. */
+	/** A compiler message without the helper's own names, or null when it is about one of them. */
 	static String clean(String message) {
+		if (message.contains(UNKNOWN)) return null;
 		var lines = message.lines()
 				.filter(line -> !OWN_LOCATION.matcher(line).matches())
 				.map(line -> IN_OWN_PLACE.matcher(line.replace(CLASS + ".", "")).replaceAll(""))
@@ -165,7 +197,9 @@ final class Joiner {
 		}
 	}
 
-	private static Joined emit(List<Item> items, boolean earlierBroken, int noteLength) {
+	/** With `inferring`, each `var` is a local of one method, in order, so javac finds its type. */
+	private static Joined emit(List<Item> items, Map<Integer, String> types, boolean inferring,
+			boolean earlierBroken, List<Integer> unresolved, int noteLength) {
 		var out = new Writer();
 		if (items.stream().anyMatch(Joiner::needsBaseModule)) out.add("import module java.base;\n", -1);
 		for (Item item : of(items, Splitter.Kind.IMPORT)) {
@@ -175,18 +209,32 @@ final class Joiner {
 		}
 		out.add("class " + CLASS + " {\n", -1);
 		var whole = items.stream().filter(item -> !item.piece().broken()).toList();
-		for (Item item : of(whole, Splitter.Kind.DECLARATION)) member(out, item);
+		for (Item item : of(whole, Splitter.Kind.DECLARATION)) {
+			if (!inferring || item.inferred() == null) member(out, item, types);
+		}
+		if (inferring) {
+			out.add("static void $vars() throws Throwable {\n", -1);
+			for (Item item : of(whole, Splitter.Kind.DECLARATION)) {
+				if (item.inferred() == null) continue;
+				out.copy(item.placed(), item.inferred().varAt(), item.piece().text().length());
+				out.semicolon(item, !item.placed().current());
+				out.add("\n", item.placed().end());
+			}
+			out.add("}\n", -1);
+		}
 		int number = 0;
-		for (Item item : of(whole, Splitter.Kind.STATEMENT)) method(out, item, number++);
+		for (Item item : of(whole, Splitter.Kind.STATEMENT)) {
+			if (!inferring) method(out, item, number++);
+		}
 		// Unfinished code goes last, where it cannot swallow what is whole.
 		for (Item item : items) {
 			if (!item.piece().broken() || item.piece().kind() == Splitter.Kind.IMPORT) continue;
-			if (item.piece().kind() == Splitter.Kind.DECLARATION) member(out, item);
+			if (item.piece().kind() == Splitter.Kind.DECLARATION) member(out, item, types);
 			else method(out, item, number++);
 		}
 		// javac reports code that stops early at the end of the file, which is the end of the note.
 		out.add("}\n", noteLength);
-		return new Joined(out.source.toString(), earlierBroken, List.copyOf(out.spans),
+		return new Joined(out.source.toString(), earlierBroken, List.copyOf(unresolved), List.copyOf(out.spans),
 				items.stream().map(Item::placed).toList());
 	}
 
@@ -213,8 +261,8 @@ final class Joiner {
 
 	private record Edit(int at, int length, String text) {}
 
-	/** Copies a declaration, adding `static` and new names for replaced variables. */
-	private static void member(Writer out, Item item) {
+	/** Copies a declaration, adding `static`, the type of a `var` and new names for replaced variables. */
+	private static void member(Writer out, Item item, Map<Integer, String> types) {
 		var edits = new ArrayList<Edit>();
 		int renamed = 0;
 		int lastStatic = -1;
@@ -224,6 +272,8 @@ final class Joiner {
 				edits.add(new Edit(declared.staticAt(), 0, "static "));
 				lastStatic = declared.staticAt();
 			}
+			String type = declared.varAt() < 0 ? null : types.get(item.placed().at() + declared.varAt());
+			if (type != null) edits.add(new Edit(declared.varAt(), "var".length(), type));
 			if (item.replaced().contains(declared) && declared.nameAt() >= 0) {
 				String name = "$r" + item.placed().at() + "_" + renamed++;
 				edits.add(new Edit(declared.nameAt(), declared.key().length() - "variable ".length(), name));
@@ -239,5 +289,78 @@ final class Joiner {
 		out.copy(item.placed(), from, item.piece().text().length());
 		out.semicolon(item, !item.placed().current());
 		out.add("\n", item.placed().end());
+	}
+
+	// ---- var ----
+
+	private static void infer(Joined draft, List<Item> items, Map<Integer, String> types, List<Integer> unresolved) {
+		var reading = analyze(draft);
+		var classTree = (ClassTree) reading.unit().getTypeDecls().get(0);
+		var positions = reading.trees().getSourcePositions();
+		for (var member : classTree.getMembers()) {
+			if (!(member instanceof MethodTree method) || !method.getName().contentEquals("$vars")) continue;
+			var body = TreePath.getPath(reading.unit(), method.getBody());
+			for (var statement : method.getBody().getStatements()) {
+				if (!(statement instanceof VariableTree variable)) continue;
+				int at = draft.toSource((int) positions.getStartPosition(reading.unit(), variable));
+				var element = reading.trees().getElement(new TreePath(body, variable));
+				if (element == null) continue;
+				String type = write(element.asType(), 0);
+				if (type != null) types.put(at, type);
+			}
+		}
+		for (Item item : items) {
+			var declared = item.inferred();
+			if (declared == null) continue;
+			int at = item.placed().at() + declared.varAt();
+			if (types.putIfAbsent(at, UNKNOWN) == null) unresolved.add(at);
+		}
+	}
+
+	/** The type as source code, or null when Java has no way to write it. */
+	private static String write(TypeMirror type, int depth) {
+		if (depth > 5) return null;
+		if (type.getKind().isPrimitive()) return type.getKind().name().toLowerCase(Locale.ROOT);
+		if (type instanceof ArrayType array) {
+			String component = write(array.getComponentType(), depth + 1);
+			return component == null ? null : component + "[]";
+		}
+		if (type instanceof IntersectionType both) return write(both.getBounds().get(0), depth + 1);
+		if (type instanceof TypeVariable captured) return write(captured.getUpperBound(), depth + 1);
+		if (type.getKind() != TypeKind.DECLARED) return null;
+		var declared = (DeclaredType) type;
+		var element = (TypeElement) declared.asElement();
+		// An anonymous class has no name. Its interface or superclass is the nearest there is.
+		if (element.getNestingKind() == NestingKind.ANONYMOUS) {
+			var interfaces = element.getInterfaces();
+			return write(interfaces.isEmpty() ? element.getSuperclass() : interfaces.get(0), depth + 1);
+		}
+		if (element.getNestingKind() == NestingKind.LOCAL) return null;
+		String name = element.getQualifiedName().toString();
+		if (declared.getEnclosingType() instanceof DeclaredType outer && !outer.getTypeArguments().isEmpty()) {
+			name = write(outer, depth + 1) + "." + element.getSimpleName();
+		}
+		if (declared.getTypeArguments().isEmpty()) return name;
+		var arguments = declared.getTypeArguments().stream().map(argument -> argument(argument, depth + 1)).toList();
+		return name + "<" + String.join(",", arguments) + ">";
+	}
+
+	private static String argument(TypeMirror type, int depth) {
+		if (type instanceof WildcardType wildcard) {
+			if (wildcard.getExtendsBound() != null) return bounded("extends", wildcard.getExtendsBound(), depth);
+			if (wildcard.getSuperBound() != null) return bounded("super", wildcard.getSuperBound(), depth);
+			return "?";
+		}
+		if (type instanceof TypeVariable captured) return bounded("extends", captured.getUpperBound(), depth);
+		if (type instanceof IntersectionType both) return bounded("extends", both.getBounds().get(0), depth);
+		String written = write(type, depth);
+		return written == null ? "?" : written;
+	}
+
+	private static String bounded(String word, TypeMirror bound, int depth) {
+		String written = write(bound, depth + 1);
+		return written == null || written.equals("java.lang.Object") && word.equals("extends")
+				? "?"
+				: "? " + word + " " + written;
 	}
 }
