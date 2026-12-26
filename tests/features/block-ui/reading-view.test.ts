@@ -263,6 +263,21 @@ describe('createReadingViewProcessor', () => {
 			expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
 		});
 
+		it('puts the bar of a block that keeps its box right after that box', async () => {
+			const long = Array.from({ length: 2001 }, (_, line) => `x${line}`).join('\n');
+			const text = '```python\n' + long + '\n```\n\n```python\nprint(2)\n```\n';
+			const { process, context } = setup(() => Promise.resolve(text));
+			const element = withBoxes(long, 'print(2)');
+			await process(element, {
+				...context,
+				getSectionInfo: () => ({ text, lineStart: 0, lineEnd: 2007 }),
+			});
+			const order = [...element.children].map(
+				(child) => child.className.split(' ')[0] || child.tagName,
+			);
+			expect(order).toEqual(['PRE', 'tinker-bar', 'tinker-cell']);
+		});
+
 		it('keeps the code visible when the cell fails to draw', async () => {
 			const { process, context } = setup(undefined, {
 				onSettingsChange: () => {

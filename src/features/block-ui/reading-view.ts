@@ -40,9 +40,7 @@ export function createReadingViewProcessor(
 		// Obsidian's code box is replaced only when the section has one box for each of its fenced
 		// blocks, runnable or not, and the box holds the code of the block.
 		const boxes = [...element.querySelectorAll('pre')];
-		const boxFor = (block: SectionBlock) => {
-			// A cell has a row for each line, so a very long block keeps Obsidian's own box.
-			if (block.code.split('\n').length > longestCell) return undefined;
+		const ownBox = (block: SectionBlock) => {
 			const box = boxes.length === block.fenceCount ? boxes[block.position] : undefined;
 			const code = box?.querySelector('code')?.textContent;
 			return box &&
@@ -52,6 +50,9 @@ export function createReadingViewProcessor(
 				? box
 				: undefined;
 		};
+		// A cell has a row for each line, so a very long block keeps Obsidian's own box.
+		const cellBox = (block: SectionBlock) =>
+			block.code.split('\n').length > longestCell ? undefined : ownBox(block);
 		// Builds the cell first. Obsidian's box is swapped out as the last step, so when anything
 		// fails the original stays and the note never loses its code.
 		const drawCell = (box: Element, block: SectionBlock, barElement: HTMLElement): boolean => {
@@ -103,10 +104,13 @@ export function createReadingViewProcessor(
 				element.ownerDocument,
 			);
 			bars.push(bar);
-			const box = boxFor(block);
-			if (!box || !drawCell(box, block, bar.element)) {
-				element.append(bar.element);
-			}
+			const box = cellBox(block);
+			if (box && drawCell(box, block, bar.element)) continue;
+			// Without a cell the bar goes right under its own box, so it never ends up under the
+			// cell of a later block. Only when the box cannot be found does it go to the end.
+			const own = ownBox(block);
+			if (own) own.after(bar.element);
+			else element.append(bar.element);
 		}
 	};
 }
