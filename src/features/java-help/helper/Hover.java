@@ -44,7 +44,7 @@ final class Hover {
 		var reading = Joiner.analyze(joined);
 		int at = joined.toJoined(from);
 		if (at < 0 || !joined.source().startsWith(word, at)) return null;
-		var path = named(reading, at, word);
+		var path = named(reading, joined.source(), at, word);
 		if (path == null) return null;
 
 		Element element = reading.trees().getElement(path);
@@ -85,15 +85,9 @@ final class Hover {
 	}
 
 	/** The tree whose name is this word at this offset of the joined file, or null. */
-	private static TreePath named(Splitter.Reading reading, int at, String word) {
+	private static TreePath named(Splitter.Reading reading, String source, int at, String word) {
 		var positions = reading.trees().getSourcePositions();
 		var unit = reading.unit();
-		String source;
-		try {
-			source = unit.getSourceFile().getCharContent(true).toString();
-		} catch (java.io.IOException impossible) {
-			throw new java.io.UncheckedIOException(impossible);
-		}
 		var found = new TreePath[1];
 		new TreePathScanner<Void, Void>() {
 			@Override

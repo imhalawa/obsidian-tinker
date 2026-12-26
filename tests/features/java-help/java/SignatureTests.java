@@ -66,6 +66,11 @@ public class SignatureTests {
 				"String.format(\"%d %d\", 1, |");
 		shows("marks nothing past the last parameter", "int twice(int n)", twice, "twice(1, |");
 
+		String pair = "import java.util.*;\nvoid f(Map<String, Integer> map, int n) {}";
+		shows("counts arguments as javac does, not the commas of type arguments",
+				"void f(Map<String, Integer> map, [int n])", pair, "f(new HashMap<String, Integer>(), |");
+		shows("is not split by the comma of type arguments in the argument being written",
+				"void f([Map<String, Integer> map], int n)", pair, "f(new HashMap<String, Integer>()|");
 		shows("shows the innermost call", "int max(int a, [int b])", "Math.abs(Math.max(1, |");
 		shows("is not misled by a call that is closed", "int max(int a, [int b])", "Math.max(Math.abs(1), |");
 		shows("looks through brackets that only group", "int abs([int a])", "Math.abs((1 + |");

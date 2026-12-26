@@ -41,8 +41,9 @@ final class Signatures {
 
 	private record Open(char bracket, int at, List<Integer> commas) {}
 
-	/** A call in one reading of the note. `path` is the call, and the marker is its argument there. */
-	private record Call(Splitter.Reading reading, TreePath path, List<? extends ExpressionTree> arguments) {}
+	/** A call in one reading of the note. `path` is the call, and the marker is its argument `argument`. */
+	private record Call(Splitter.Reading reading, TreePath path, List<? extends ExpressionTree> arguments,
+			int argument) {}
 
 	static Found find(String note, List<Integer> starts, int offset, Docs docs) {
 		int block = starts.get(starts.size() - 1);
@@ -53,11 +54,13 @@ final class Signatures {
 			// Inside the body of a lambda or of a class the outer call is not what is being written.
 			if (bracket.bracket() == '{') break;
 			if (bracket.bracket() != '(') continue;
-			int argument = bracket.commas().size();
-			int from = argument == 0 ? bracket.at() + 1 : bracket.commas().get(argument - 1) + 1;
-			var call = call(note, starts, from, offset);
-			// Brackets that only group, or that belong to an `if` or a declaration, call nothing.
-			if (call != null) return found(call, argument, docs);
+			// The last comma may stand between type arguments, so the ones before it are tried too.
+			for (int comma = bracket.commas().size() - 1; comma >= -1; comma--) {
+				int from = (comma < 0 ? bracket.at() : bracket.commas().get(comma)) + 1;
+				var call = call(note, starts, from, offset);
+				// Brackets that only group, or that belong to an `if` or a declaration, call nothing.
+				if (call != null) return found(call, docs);
+			}
 		}
 		return null;
 	}
@@ -120,7 +123,8 @@ final class Signatures {
 			case NewClassTree created -> created.getArguments();
 			default -> List.of();
 		};
-		return arguments.contains(marker.getLeaf()) ? new Call(reading, parent, arguments) : null;
+		int argument = arguments.indexOf(marker.getLeaf());
+		return argument < 0 ? null : new Call(reading, parent, arguments, argument);
 	}
 
 	// ---- what is called ----
@@ -223,7 +227,7 @@ final class Signatures {
 
 	private record Overload(ExecutableElement method, ExecutableType type, Signature signature) {}
 
-	private static Found found(Call call, int argument, Docs docs) {
+	private static Found found(Call call, Docs docs) {
 		var candidates = candidates(call);
 		// Those with fewer parameters first, and otherwise in the order they are declared.
 		var overloads = candidates.methods().stream()
@@ -234,11 +238,11 @@ final class Signatures {
 		if (overloads.isEmpty()) return null;
 		int best = 0;
 		for (int index = 1; index < overloads.size(); index++) {
-			if (score(call, overloads.get(index), argument) > score(call, overloads.get(best), argument)) best = index;
+			if (score(call, overloads.get(index)) > score(call, overloads.get(best))) best = index;
 		}
 		var method = overloads.get(best).method();
 		int count = method.getParameters().size();
-		int parameter = method.isVarArgs() && argument >= count ? count - 1 : argument;
+		int parameter = method.isVarArgs() && call.argument() >= count ? count - 1 : call.argument();
 		return new Found(overloads.stream().map(Overload::signature).toList(), best, parameter);
 	}
 
@@ -270,7 +274,8 @@ final class Signatures {
 	 * How well an overload fits: first whether it has room for the argument being written, then how
 	 * the other arguments match, an exact type counting more than one that only converts.
 	 */
-	private static int score(Call call, Overload overload, int argument) {
+	private static int score(Call call, Overload overload) {
+		int argument = call.argument();
 		var types = call.reading().task().getTypes();
 		var parameters = overload.type().getParameterTypes();
 		int count = parameters.size();
