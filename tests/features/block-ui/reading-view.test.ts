@@ -88,6 +88,26 @@ describe('createReadingViewProcessor', () => {
 		expect(requested).toEqual([]);
 	});
 
+	it('runs nothing when lines were added above and another block now fills the place', async () => {
+		const { process, context, requested, setSection } = setup();
+		const element = document.createElement('div');
+		await process(element, context);
+		// Another block now sits where the bar was drawn, and the old block moved further down.
+		const edited = '# T\n\n```python\nprint(9)\n```\n\n```python\nprint(1)\n```\n';
+		setSection({ text: edited, lineStart: 2, lineEnd: 4 });
+		element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(requested).toEqual([]);
+	});
+
+	it('runs nothing when the section no longer covers the block', async () => {
+		const { process, context, requested, setSection } = setup();
+		const element = document.createElement('div');
+		await process(element, context);
+		setSection({ text: 'plain text', lineStart: 2, lineEnd: 2 });
+		element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(requested).toEqual([]);
+	});
+
 	it('runs nothing when the section is gone', async () => {
 		const { process, context, requested, setSection } = setup();
 		const element = document.createElement('div');
