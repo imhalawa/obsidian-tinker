@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-	bodyPrefixWidths,
+	bodyPrefixes,
 	mapRangeToNote,
 	noteToVirtual,
 	virtualToNote,
 } from '../../../src/features/lsp';
+import { findFences } from '../../../src/features/blocks';
+
+const cut = (removed: number) => ({ removed, padding: 0 });
 
 // Note lines: 4 is the opening fence, 5 and 6 are the body, 7 is the closing fence.
-const plain = { openLine: 4, closeLine: 7, prefixWidths: [0, 0], body: 'abc\nde' };
-const indented = { openLine: 4, closeLine: 7, prefixWidths: [4, 4], body: 'abc\nde' };
-const windows = { openLine: 4, closeLine: 7, prefixWidths: [0, 0], body: 'abc\r\nde' };
-const emoji = { openLine: 4, closeLine: 7, prefixWidths: [0, 0], body: 'a😀b\nde' };
+const plain = { openLine: 4, closeLine: 7, prefixes: [cut(0), cut(0)], body: 'abc\nde' };
+const indented = { openLine: 4, closeLine: 7, prefixes: [cut(4), cut(4)], body: 'abc\nde' };
+const windows = { openLine: 4, closeLine: 7, prefixes: [cut(0), cut(0)], body: 'abc\r\nde' };
+const emoji = { openLine: 4, closeLine: 7, prefixes: [cut(0), cut(0)], body: 'a😀b\nde' };
 
 describe('noteToVirtual', () => {
 	it.each([
@@ -87,10 +90,10 @@ describe('mapRangeToNote', () => {
 });
 
 const quoteNote = ['> ```go', '>x', '> ```'];
-const empty = { openLine: 4, closeLine: 5, prefixWidths: [], body: '' };
-const oneBlank = { openLine: 4, closeLine: 6, prefixWidths: [0], body: '' };
+const empty = { openLine: 4, closeLine: 5, prefixes: [], body: '' };
+const oneBlank = { openLine: 4, closeLine: 6, prefixes: [cut(0)], body: '' };
 
-describe('bodyPrefixWidths', () => {
+describe('bodyPrefixes', () => {
 	it.each([
 		[
 			'a quote line that lost only one character',
@@ -112,29 +115,48 @@ describe('bodyPrefixWidths', () => {
 		],
 		['a fence with no body line', ['```', '```'], { openLine: 0, closeLine: 1, body: '' }, []],
 	])('measures %s', (_name, noteLines, fence, expected) => {
-		expect(bodyPrefixWidths(noteLines, fence)).toEqual(expected);
+		expect(bodyPrefixes(noteLines, fence)).toEqual(expected.map(cut));
 	});
 });
 
-describe('prefix widths that differ per line', () => {
+describe('bodyPrefixes on text the parser rewrote', () => {
+	it.each([
+		[
+			'a quote line with a tab that was removed only partly',
+			['>\t```py', '  > \tx', '>\t```'],
+			'  x',
+			{ removed: 5, padding: 2 },
+		],
+		[
+			'a NUL character, which the parser replaces',
+			['```', 'a\0b', '```'],
+			'a\uFFFDb',
+			{ removed: 0, padding: 0 },
+		],
+	])('measures %s', (_name, noteLines, body, expected) => {
+		expect(bodyPrefixes(noteLines, { openLine: 0, closeLine: 2, body })).toEqual([expected]);
+	});
+});
+
+describe('prefixes that differ per line', () => {
 	it('maps a cursor after x in a quote to virtual character 1', () => {
-		const block = { openLine: 0, closeLine: 2, prefixWidths: [1], body: 'x' };
+		const block = { openLine: 0, closeLine: 2, prefixes: [cut(1)], body: 'x' };
 		expect(noteToVirtual({ line: 1, character: 2 }, block, 0)).toEqual({
 			line: 0,
 			character: 1,
 		});
 	});
 
-	it('maps a virtual character back using the width of its own line', () => {
-		const block = { openLine: 0, closeLine: 3, prefixWidths: [1, 3], body: 'x\ny' };
+	it('maps a virtual character back using the prefix of its own line', () => {
+		const block = { openLine: 0, closeLine: 3, prefixes: [cut(1), cut(3)], body: 'x\ny' };
 		expect(virtualToNote({ line: 1, character: 1 }, block, 0)).toEqual({
 			line: 2,
 			character: 4,
 		});
 	});
 
-	it('maps a range over lines with different widths', () => {
-		const block = { openLine: 0, closeLine: 3, prefixWidths: [1, 3], body: 'x\ny' };
+	it('maps a range over lines with different prefixes', () => {
+		const block = { openLine: 0, closeLine: 3, prefixes: [cut(1), cut(3)], body: 'x\ny' };
 		const input = { start: { line: 0, character: 0 }, end: { line: 1, character: 1 } };
 		expect(mapRangeToNote(input, block, 0)).toEqual({
 			start: { line: 1, character: 1 },
@@ -161,6 +183,59 @@ describe('a block with no body lines', () => {
 		expect(noteToVirtual({ line: 5, character: 0 }, oneBlank, 0)).toEqual({
 			line: 0,
 			character: 0,
+		});
+	});
+});
+
+describe('a tab that the parser removed only partly', () => {
+	// The list indent takes two of the tab's four columns. The other two reach the body as spaces.
+	const note = ['- item', '  ```python', '\tcou', '  ```'];
+	const [fence] = findFences(note.join('\n'));
+	if (!fence) throw new Error('the note has no fence');
+	const block = { ...fence, prefixes: bodyPrefixes(note, fence) };
+
+	it.each([
+		['before the tab', 0, 0],
+		['after the tab', 1, 2],
+		['at the end of the line', 4, 5],
+	])('maps a note cursor %s to the virtual file', (_name, character, expected) => {
+		expect(noteToVirtual({ line: 2, character }, block, 0)).toEqual({
+			line: 0,
+			character: expected,
+		});
+	});
+
+	it.each([
+		['at the first synthesized space', 0, 0],
+		['between the synthesized spaces', 1, 0],
+		['after the synthesized spaces', 2, 1],
+		['at the end of the line', 5, 4],
+	])('maps a virtual cursor %s to the note', (_name, character, expected) => {
+		expect(virtualToNote({ line: 0, character }, block, 0)).toEqual({
+			line: 2,
+			character: expected,
+		});
+	});
+
+	it.each([
+		['over the whole indent', 0, 2, 0, 1],
+		['ending between the synthesized spaces', 0, 1, 0, 1],
+		['starting between the synthesized spaces', 1, 3, 0, 2],
+		['of no width between the synthesized spaces', 1, 1, 0, 0],
+		['over code after the tab', 2, 5, 1, 4],
+	])('maps a range %s', (_name, from, to, noteFrom, noteTo) => {
+		const range = { start: { line: 0, character: from }, end: { line: 0, character: to } };
+		expect(mapRangeToNote(range, block, 0)).toEqual({
+			start: { line: 2, character: noteFrom },
+			end: { line: 2, character: noteTo },
+		});
+	});
+
+	it('starts a range from an earlier block before the tab', () => {
+		const range = { start: { line: 0, character: 0 }, end: { line: 1, character: 2 } };
+		expect(mapRangeToNote(range, block, 1)).toEqual({
+			start: { line: 2, character: 0 },
+			end: { line: 2, character: 1 },
 		});
 	});
 });
