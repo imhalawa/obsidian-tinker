@@ -145,6 +145,84 @@ describe('DOM output surface', () => {
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
 	});
 
+	it('does not split an emoji when it cuts a line', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd😀');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd…');
+	});
+
+	it('keeps an emoji whole when it is split across two writes at the limit', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd\uD83D');
+		surface.write('stdout', '\uDE00');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd😀');
+	});
+
+	it('cuts the rest when an emoji crosses the limit in the same write', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd\uD83D');
+		surface.write('stdout', '\uDE00x');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd😀…');
+		surface.write('stdout', 'more');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd😀…');
+	});
+
+	it('cuts the rest when an emoji ends exactly at the limit in the same write', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 6 });
+		surface.write('stdout', 'abcd\uD83D');
+		surface.write('stdout', '\uDE00x');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd😀…');
+	});
+
+	it('shows a lone high surrogate at the end of the stream', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd\uD83D');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd\uD83D');
+	});
+
+	it('shows typed input after an output line was cut', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcdefgh');
+		surface.write('input', 'yes');
+		expect(
+			[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent),
+		).toEqual(['abcde…', 'yes']);
+	});
+
+	it('shows typed input after output that fills the line exactly', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcde');
+		surface.write('input', 'yes\n');
+		expect(
+			[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent),
+		).toEqual(['abcde', 'yes']);
+	});
+
+	it('counts dropped lines when input follows a cut line', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3, maxLineLength: 5 });
+		surface.write('stdout', 'abcdefgh');
+		surface.write('input', 'a\nb\nc\nd\ne\nf\n');
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'4 earlier lines dropped',
+		);
+	});
+
 	it('keeps a pending carriage return when typed input is echoed', () => {
 		const { surface, lines } = setup();
 		surface.write('stdout', 'Progress 10%\r');
@@ -164,6 +242,65 @@ describe('DOM output surface', () => {
 		expect(
 			[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent),
 		).toEqual(['e', 'f', 'g']);
+	});
+
+	it('shows the next line after an endless escape code', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}`);
+		surface.write('stdout', '\nhello\n');
+		expect(lines().join('')).toContain('hello');
+	});
+
+	it('drops a long escape code cut by a newline in the same write', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}\nhello\n`);
+		expect(lines().join('|')).toBe('|hello');
+	});
+
+	it('drops a short escape code cut by a newline', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', 'a\u001b[12\nhello\n');
+		expect(lines()).toEqual(['a', 'hello']);
+	});
+
+	it.each([
+		['64 characters, kept until it finishes', 62],
+		['65 characters, discarded', 63],
+	])('hides an escape code of %s', (_name, digits) => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(digits)}`);
+		surface.write('stdout', 'mtext\n');
+		expect(lines()).toEqual(['text']);
+	});
+
+	it('hides the rest of a discarded escape code, also across several chunks', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}`);
+		surface.write('stdout', '1111');
+		surface.write('stdout', '1m');
+		surface.write('stdout', 'ok\n');
+		expect(lines()).toEqual(['ok']);
+	});
+
+	it('adds the cut marker once when a chunk fills the line exactly', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcde');
+		surface.write('stdout', 'f');
+		surface.write('stdout', 'g');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
+	});
+
+	it('does not count the open line twice when one write holds more than fit', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3 });
+		surface.write('stdout', 'x');
+		surface.write('stdout', 'a\nb\nc\nd\ne\nf\n');
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'3 earlier lines dropped',
+		);
 	});
 
 	it('clears everything including a half-written escape code', () => {

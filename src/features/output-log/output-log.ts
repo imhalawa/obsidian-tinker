@@ -1,4 +1,4 @@
-import { normalizeNewlines, withoutTrailingCarriageReturn } from '../../text';
+import { normalizeNewlines } from '../../text';
 
 export type LogStream = 'stdout' | 'stderr' | 'input';
 
@@ -9,11 +9,57 @@ export interface LogLine {
 
 type ProgramStream = Exclude<LogStream, 'input'>;
 
+interface PendingLine {
+	text: string;
+	/** The line already reached the length limit, so the rest of it is ignored. */
+	cut: boolean;
+	/** The chunk ended in `\r`. It is kept out of the text until the next chunk shows what it was. */
+	returnWaiting: boolean;
+	/** From the log's one counter, given when the line gets its first text. 0 means not numbered yet. */
+	order: number;
+	/** The line was dropped before its newline came. The rest of it is ignored. */
+	dropped: boolean;
+}
+
+const ellipsis = '…';
+
+/** A huge chunk is split in steps of this many lines, so old lines are dropped as it goes. */
+const evictEvery = 2_000;
+
+function isLowSurrogate(text: string, index: number): boolean {
+	const code = text.charCodeAt(index);
+	return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** The first `length` characters, shortened by one when that would split a surrogate pair. */
+function firstCharactersOf(text: string, length: number): string {
+	const end = length > 0 && isLowSurrogate(text, length) ? length - 1 : length;
+	return text.slice(0, end);
+}
+
 function lastBytesOf(text: string, maxBytes: number): string {
 	let tail = text.slice(-maxBytes);
 	while (tail !== '' && Buffer.byteLength(tail) > maxBytes) tail = tail.slice(1);
-	return tail;
+	return tail !== '' && isLowSurrogate(tail, 0) ? tail.slice(1) : tail;
 }
+
+interface CompletedLine {
+	line: LogLine;
+	/** From the same counter as pending lines, so ages compare across both. */
+	order: number;
+	/** Set when the line is evicted. The entry stays in the array until it is compacted. */
+	evicted: boolean;
+	/** Finished after a newer line, so it is out of order in the array. */
+	late: boolean;
+}
+
+const emptyPending = (): PendingLine => ({
+	text: '',
+	cut: false,
+	returnWaiting: false,
+	order: 0,
+	dropped: false,
+});
 
 /**
  * Keeps what a program printed as whole lines, newest last, up to a limit.
@@ -22,9 +68,20 @@ function lastBytesOf(text: string, maxBytes: number): string {
  */
 export class OutputLog {
 	droppedLines = 0;
-	private readonly completed: LogLine[] = [];
+	private readonly completed: CompletedLine[] = [];
+	/** First entry not evicted. */
 	private start = 0;
-	private readonly pending: Record<ProgramStream, string> = { stdout: '', stderr: '' };
+	/** First entry not evicted and not late. Entries from here on are in age order. */
+	private head = 0;
+	/** Late lines not yet evicted. There are few, so eviction checks them one by one. */
+	private lateLines: CompletedLine[] = [];
+	private live = 0;
+	private newestOrder = 0;
+	private lineCount = 0;
+	private readonly pending: Record<ProgramStream, PendingLine> = {
+		stdout: emptyPending(),
+		stderr: emptyPending(),
+	};
 	private readonly maxLines: number;
 	private readonly maxLineLength: number;
 
@@ -35,36 +92,57 @@ export class OutputLog {
 	}
 
 	write(stream: ProgramStream, chunk: string): void {
-		const normalized = normalizeNewlines(chunk);
-		let waiting = this.pending[stream];
-		if (waiting.endsWith('\r') && normalized.startsWith('\n')) waiting = waiting.slice(0, -1);
+		const waiting = this.pending[stream];
+		let normalized = normalizeNewlines(chunk);
+		if (normalized === '') return;
+		if (waiting.returnWaiting) {
+			waiting.returnWaiting = false;
+			if (!normalized.startsWith('\n')) this.join(waiting, '\r');
+		}
+		const endsWithReturn = normalized.endsWith('\r');
+		if (endsWithReturn) normalized = normalized.slice(0, -1);
 		const pieces = normalized.split('\n');
 		const last = pieces.pop() ?? '';
 		if (pieces.length === 0) {
-			this.pending[stream] = this.clip(waiting + last);
-			return;
+			this.join(waiting, last);
+		} else {
+			this.join(waiting, pieces[0] ?? '');
+			if (!waiting.dropped) this.append({ stream, text: waiting.text }, waiting.order);
+			this.pending[stream] = emptyPending();
+			for (let index = 1; index < pieces.length; index++) {
+				this.append({ stream, text: this.clip(pieces[index] ?? '') });
+				if (index % evictEvery === 0) this.evict();
+			}
+			// The tail is the newest line, so it starts after the finished ones above.
+			this.join(this.pending[stream], last);
 		}
-		pieces[0] = waiting + (pieces[0] ?? '');
-		for (const piece of pieces) this.append({ stream, text: this.clip(piece) });
-		this.pending[stream] = this.clip(last);
+		this.pending[stream].returnWaiting = endsWithReturn;
+		this.evict();
 	}
 
-	writeInput(text: string): void {
+	/** Returns the text as the log keeps it, which may be clipped. */
+	writeInput(text: string): string {
 		this.flushPending();
-		this.append({ stream: 'input', text });
+		const kept = this.clip(text);
+		this.append({ stream: 'input', text: kept });
+		this.evict();
+		return kept;
 	}
 
 	lines(): LogLine[] {
 		const partial: LogLine[] = [];
 		for (const stream of ['stdout', 'stderr'] as const) {
-			const text = withoutTrailingCarriageReturn(this.pending[stream]);
+			const text = this.pending[stream].text;
 			if (text !== '') partial.push({ stream, text });
 		}
-		return [...this.completed.slice(this.start), ...partial];
+		// Finished lines keep the order they were finished in. A pending line keeps the age it
+		// had when it started, so eviction goes by age and display by finishing order.
+		const finished = this.completed.slice(this.start).filter((entry) => !entry.evicted);
+		return [...finished.map((entry) => entry.line), ...partial];
 	}
 
 	endsWithPartialLine(): boolean {
-		return this.pending.stdout !== '' || this.pending.stderr !== '';
+		return this.countPending() > 0;
 	}
 
 	/** The last whole lines that fit in `maxBytes`, joined by newlines. */
@@ -86,26 +164,112 @@ export class OutputLog {
 	}
 
 	private clip(text: string): string {
-		return text.length > this.maxLineLength ? `${text.slice(0, this.maxLineLength)}…` : text;
+		return text.length > this.maxLineLength
+			? `${firstCharactersOf(text, this.maxLineLength)}${ellipsis}`
+			: text;
+	}
+
+	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
+	private join(line: PendingLine, text: string): void {
+		if (line.cut || line.dropped || text === '') return;
+		const room = this.maxLineLength - line.text.length;
+		if (text.length <= room) {
+			line.text += text;
+		} else {
+			line.text += `${firstCharactersOf(text, room)}${ellipsis}`;
+			line.cut = true;
+		}
+		if (line.order === 0) line.order = ++this.lineCount;
 	}
 
 	private flushPending(): void {
 		for (const stream of ['stdout', 'stderr'] as const) {
-			if (this.pending[stream] === '') continue;
-			this.append({ stream, text: withoutTrailingCarriageReturn(this.pending[stream]) });
-			this.pending[stream] = '';
+			const line = this.pending[stream];
+			if (line.dropped) continue;
+			this.pending[stream] = emptyPending();
+			if (line.text !== '') this.append({ stream, text: line.text }, line.order);
 		}
 	}
 
-	private append(line: LogLine): void {
-		this.completed.push(line);
-		if (this.completed.length - this.start > this.maxLines) {
-			this.start++;
-			this.droppedLines++;
-			if (this.start > this.maxLines) {
-				this.completed.splice(0, this.start);
-				this.start = 0;
+	private countPending(): number {
+		return (
+			(this.pending.stdout.text === '' ? 0 : 1) + (this.pending.stderr.text === '' ? 0 : 1)
+		);
+	}
+
+	/**
+	 * Pending lines are shown too, so they count against the limit like finished ones.
+	 * The oldest line of all goes first. An evicted pending line stays dropped until its newline.
+	 */
+	private evict(): void {
+		let total = this.live + this.countPending();
+		while (total > this.maxLines) {
+			const oldest = this.oldestPending();
+			const finished = this.oldestFinished();
+			if (
+				finished !== undefined &&
+				(oldest === undefined || finished.order < this.pending[oldest].order)
+			) {
+				finished.evicted = true;
+				this.live--;
+				this.skipEvicted();
+			} else if (oldest !== undefined) {
+				this.pending[oldest] = { ...emptyPending(), dropped: true };
+			} else {
+				break;
 			}
+			this.droppedLines++;
+			total--;
 		}
+		if (this.start > this.maxLines) {
+			this.completed.splice(0, this.start);
+			this.head = Math.max(0, this.head - this.start);
+			this.start = 0;
+		}
+	}
+
+	private skipEvicted(): void {
+		while (this.completed[this.start]?.evicted) this.start++;
+		if (this.head < this.start) this.head = this.start;
+		while (
+			this.completed[this.head] !== undefined &&
+			this.isSkipped(this.completed[this.head])
+		) {
+			this.head++;
+		}
+	}
+
+	private isSkipped(entry: CompletedLine | undefined): boolean {
+		return entry === undefined || entry.evicted || entry.late;
+	}
+
+	/** The finished line with the lowest number. */
+	private oldestFinished(): CompletedLine | undefined {
+		let best = this.completed[this.head];
+		if (best !== undefined && this.isSkipped(best)) best = undefined;
+		this.lateLines = this.lateLines.filter((entry) => !entry.evicted);
+		for (const entry of this.lateLines) {
+			if (best === undefined || entry.order < best.order) best = entry;
+		}
+		return best;
+	}
+
+	private oldestPending(): ProgramStream | undefined {
+		const streams = (['stdout', 'stderr'] as const).filter(
+			(stream) => this.pending[stream].text !== '',
+		);
+		return streams.sort((a, b) => this.pending[a].order - this.pending[b].order)[0];
+	}
+
+	/** A line that started earlier keeps its number from then. A new one takes the next. */
+	private append(line: LogLine, order = 0): void {
+		const kept = order > 0 ? order : ++this.lineCount;
+		const late = kept < this.newestOrder;
+		this.newestOrder = Math.max(this.newestOrder, kept);
+		const entry: CompletedLine = { line, order: kept, evicted: false, late };
+		this.completed.push(entry);
+		if (late) this.lateLines.push(entry);
+		this.live++;
+		this.skipEvicted();
 	}
 }
