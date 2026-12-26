@@ -308,3 +308,31 @@ describe('Python driver: an interrupt that lands as a block ends', () => {
 		expect(driver.stderr()).toBe('');
 	}, 30000);
 });
+
+describe('Python driver: an interrupted async block', () => {
+	const BUSY =
+		"async def busy():\n    print('started', flush=True)\n    while True:\n        pass\n\nawait busy()\n";
+
+	it('has no task left with an exception nobody asked for', async () => {
+		const driver = await startReady();
+		const messages = await interruptWhenRunning(driver, BUSY);
+		expect(errorOf(messages)).toEqual([expect.objectContaining({ kind: 'KeyboardInterrupt' })]);
+		// A finished task whose exception was not retrieved makes asyncio print a complaint later.
+		const later = await driver.run(
+			'import asyncio, gc\n' +
+				'True in [t._log_traceback for t in gc.get_objects() if isinstance(t, asyncio.Task) and t.done()]',
+		);
+		expect(valuesOf(later)).toEqual([{ 'text/plain': 'False' }]);
+	});
+
+	it('does not print a forgotten task error into a later block', async () => {
+		const driver = await startReady();
+		await interruptWhenRunning(driver, BUSY);
+		const later = await driver.run(
+			'import asyncio, gc\nawait asyncio.sleep(0)\ngc.collect()\ngc.collect()\n1 + 1',
+		);
+		const printed = later.flatMap((message) => (message.type === 'out' ? [message.text] : []));
+		expect(printed.join('')).not.toContain('never retrieved');
+		expect(valuesOf(later)).toEqual([{ 'text/plain': '2' }]);
+	});
+});

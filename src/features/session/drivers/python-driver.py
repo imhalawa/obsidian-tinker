@@ -925,6 +925,7 @@ class Session:
         except KeyboardInterrupt as interrupt:
             waiting = None if task.done() else waiting_traceback(task)
             self.cancel_task(loop, task)
+            self.retrieve_exception(task)
             if waiting is not None:
                 # The interrupt came in the loop. Show where the block was waiting.
                 raise interrupt.with_traceback(waiting)
@@ -946,6 +947,12 @@ class Session:
         if not task.done():
             # Leave this loop and its stuck task behind. The next run gets a new loop.
             self.loop = None
+
+    @staticmethod
+    def retrieve_exception(task):
+        """Marks the exception of a finished task as seen, or asyncio would complain about it later."""
+        if task.done() and not task.cancelled():
+            task.exception()
 
     def event_loop(self):
         import asyncio
