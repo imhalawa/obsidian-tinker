@@ -8,3 +8,5 @@ export { startJavaHelper, helperMainFile } from './start-helper';
 export type { JavaHelperOptions, JavaHelperTransport, SpawnProgram } from './start-helper';
 export { createJavaEngineHost } from './create-java-engine-host';
 export type { JavaEngineHostOptions } from './create-java-engine-host';
+export { createJavaErrors, minimumJava } from './java-errors';
+export type { JavaDocument, JavaErrors, JavaErrorsOptions, JavaText } from './java-errors';
