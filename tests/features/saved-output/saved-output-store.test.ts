@@ -215,6 +215,42 @@ describe('SavedOutputStore', () => {
 		expect(store.find('a.md', 0, 'h')).toBeNull();
 	});
 
+	it('ends within the total limit when every output moved with a renamed folder', () => {
+		const size = (store: SavedOutputStore): number =>
+			Buffer.byteLength(JSON.stringify(store.toData()));
+		const probe = new SavedOutputStore();
+		probe.save('dir/a.md', 0, entry('aaaaaa', 'h', 1));
+		probe.save('dir/b.md', 0, entry('bbbbbb', 'h', 2));
+		const limit = size(probe) + 20;
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: limit });
+		store.save('dir/a.md', 0, entry('aaaaaa', 'h', 1));
+		store.save('dir/b.md', 0, entry('bbbbbb', 'h', 2));
+		store.rename('dir', 'a-much-longer-folder-name');
+		expect(size(store)).toBeLessThanOrEqual(limit);
+	});
+
+	it('keeps one line of output that fits the block limit exactly', () => {
+		const exact = Buffer.byteLength(JSON.stringify(entry('x')));
+		const store = new SavedOutputStore({ maxBytesPerBlock: exact, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('x'));
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual(['x']);
+	});
+
+	it('keeps several lines of output that fit the block limit exactly', () => {
+		const full: SavedEntry = {
+			...entry('x'),
+			lines: ['aaaa', 'bbbb', 'cccc'].map((text) => ({ stream: 'stdout' as const, text })),
+		};
+		const exact = Buffer.byteLength(JSON.stringify(full));
+		const store = new SavedOutputStore({ maxBytesPerBlock: exact, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, full);
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual([
+			'aaaa',
+			'bbbb',
+			'cccc',
+		]);
+	});
+
 	it('does not change stored output when the caller changes what it passed or got', () => {
 		const store = new SavedOutputStore();
 		const saved = entry('x');

@@ -179,7 +179,9 @@ export class SavedOutputStore {
 			movedPaths.add(target);
 			this.notes.set(target, blocks);
 		}
+		// Keep the moved output if possible, but the cap wins when everything moved.
 		this.enforceTotalLimit((path) => movedPaths.has(path));
+		this.enforceTotalLimit();
 	}
 
 	/** Removes the output of a note, or of every note inside a deleted folder. */
@@ -206,7 +208,8 @@ export class SavedOutputStore {
 		const overhead = Buffer.byteLength(JSON.stringify({ ...entry, lines: [] }));
 		const budget = this.limits.maxBytesPerBlock - overhead;
 		if (budget < 0) return null;
-		return { ...entry, lines: this.tail(entry.lines, budget) };
+		// Every line is counted with a comma, but the last one has none.
+		return { ...entry, lines: this.tail(entry.lines, budget + 1) };
 	}
 
 	/** The last lines that fit the block budget, which is the block limit without the entry's own fields. A last line that alone is too big is cut from the front. */
