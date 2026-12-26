@@ -3,14 +3,17 @@
 
 const escapeCharacter = String.fromCharCode(27);
 
-/** Color and cursor codes a program prints, including one cut off at the end of a chunk. */
+/** Color and cursor codes a program prints, including one cut off by a line break or the end of a chunk. */
 export const terminalEscapeCode = new RegExp(
-	`${escapeCharacter}(?:\\[[0-?]*[ -/]*[@-~]|[@-Z\\\\-_]|\\[[0-?]*[ -/]*$|\\[?$)`,
+	`${escapeCharacter}(?:\\[[0-?]*[ -/]*[@-~]|[@-Z\\\\-_]|\\[[0-?]*[ -/]*(?=[\\r\\n])|\\[[0-?]*[ -/]*$|\\[?$)`,
 	'g',
 );
 
 /** The start of a color or cursor code that is cut off at the end of a chunk. */
 export const unfinishedEscapeCode = new RegExp(`${escapeCharacter}(?:\\[[0-?]*[ -/]*)?$`);
+
+/** The rest of a color or cursor code: parameters and intermediates, then a final character if it is there. */
+export const escapeCodeRest = /^[0-?]*[ -/]*[@-~]?/;
 
 /** The opening line of a fenced block: indent or quote markers, three or more fence characters, the rest. */
 export const openingFenceLine = /^((?:[ \t]|>[ \t]?)*)(`{3,}|~{3,})([^\r]*)$/;
