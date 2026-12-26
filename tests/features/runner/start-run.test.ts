@@ -316,4 +316,38 @@ describe('startRun', () => {
 		);
 		expect(exited(await run.result).exitCode).toBe(0);
 	});
+	describe('a Java file with a package line', () => {
+		const echoPath: LanguageEntry = {
+			key: 'java',
+			command: `"${process.execPath}" -e "console.log(process.argv[1])" {file}`,
+			extension: 'java',
+		};
+		const pathOf = async (code: string, entry: LanguageEntry = echoPath) => {
+			const { run, text } = begin(code, entry);
+			await run.result;
+			return text('stdout').trim().replaceAll('\\', '/');
+		};
+
+		it('sits in folders named like the package, because Java 22 and newer check that', async () => {
+			expect(await pathOf('package com.example;\nclass A {}')).toMatch(
+				/\/com\/example\/block\.java$/,
+			);
+		});
+
+		it('stays in the run folder when the package folders cannot be made', async () => {
+			const tooLong = 'a'.repeat(300);
+			expect(await pathOf(`package ${tooLong};\nclass A {}`)).toMatch(
+				/\/tinker-[^/]+\/block\.java$/,
+			);
+		});
+
+		it('stays in the run folder without a package line', async () => {
+			expect(await pathOf('class A {}')).toMatch(/\/tinker-[^/]+\/block\.java$/);
+		});
+
+		it('does not touch other languages', async () => {
+			const other: LanguageEntry = { ...echoPath, key: 'go', extension: 'go' };
+			expect(await pathOf('package main', other)).toMatch(/\/tinker-[^/]+\/block\.go$/);
+		});
+	});
 });
