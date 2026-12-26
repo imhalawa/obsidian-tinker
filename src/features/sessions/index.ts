@@ -1,5 +1,7 @@
 export { endSessionsInside } from './end-sessions-inside';
 export { hasPackageLine } from './has-package-line';
+export { restartJavaSession } from './restart-java-session';
+export type { Restartable } from './restart-java-session';
 export { runsInSession } from './runs-in-session';
 export { SessionRegistry } from './session-registry';
 export type {

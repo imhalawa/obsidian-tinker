@@ -17,6 +17,7 @@ import { createSessionManager, type SessionManager } from './features/session';
 import {
 	createSessionRunner,
 	endSessionsInside,
+	restartJavaSession,
 	runsInSession,
 	SessionRegistry,
 	stopSessionsOnUnload,
@@ -142,9 +143,7 @@ export default class TinkerPlugin extends Plugin {
 			hasJavaSession: (note) =>
 				manager.sessions().some((open) => open.note === note && open.language === 'java'),
 			restartJavaSession: (note) =>
-				void manager.restart(note, 'java').catch((error: unknown) => {
-					new Notice(error instanceof Error ? error.message : String(error));
-				}),
+				void restartJavaSession(manager, note, (message) => void new Notice(message)),
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
