@@ -40,7 +40,7 @@ interface ListItem {
 	quoteDepth: number;
 	/** Columns between the quote markers and the item content. */
 	contentIndent: number;
-	/** True when the last line was text of the item, so a less indented line may continue it. */
+	/** True when the item has an open paragraph, so a less indented line may continue it. */
 	lazy: boolean;
 	/** The item this one is nested in, at the same quote depth. */
 	parent: ListItem | null;
@@ -148,15 +148,23 @@ function listAfter(list: ListItem | null, line: string): ListItem | null {
 		const spaces = columnsOf(marker.spaces, rest.column + indent + marker.marker.length);
 		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
 		const contentIndent = indent + marker.marker.length + gap;
-		return { quoteDepth: depth, contentIndent, lazy: marker.spaces !== '', parent: container };
+		const content = rest.text.slice(marker.indent.length + marker.marker.length).trim();
+		const paragraph = content !== '' && gap === spaces && !isHeadingOrBreak(content);
+		return { quoteDepth: depth, contentIndent, lazy: paragraph, parent: container };
 	}
 	if (!inItem) return null;
 	// A less indented line right after item text continues its paragraph.
-	if (container) return { ...container, lazy: true };
+	if (container)
+		return { ...container, lazy: container.lazy || !isIndentedCode(container, indent) };
 	return list.lazy ? { ...list, lazy: true } : null;
 }
 
 const maxListGap = 4;
+
+/** True when a line is indented four columns past the item content, so it is code not text. */
+function isIndentedCode(item: ListItem, indent: number): boolean {
+	return indent - item.contentIndent > maxFenceIndent;
+}
 
 /** Columns of white space between the last list marker and the fence. */
 function spacesAfterMarker(prefix: Remainder): number {

@@ -343,4 +343,16 @@ describe('findFences', () => {
 		].join('\n');
 		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'python']);
 	});
+
+	it('ends an item whose only content is a heading when text follows', () => {
+		expect(findFences('- # Head\ntext\n    ~~~js\n    x\n    ~~~')).toEqual([]);
+	});
+
+	it('ends an item whose last content is indented code when text follows', () => {
+		expect(findFences('- item\n\n      code\ntext\n    ~~~js\n    x\n    ~~~')).toEqual([]);
+	});
+
+	it('still continues an item paragraph with a less indented line', () => {
+		expect(findFences('- item\ntext\n    ~~~js\n    x\n    ~~~')).toHaveLength(1);
+	});
 });
