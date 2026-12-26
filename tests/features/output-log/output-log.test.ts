@@ -275,4 +275,29 @@ describe('OutputLog', () => {
 		log.write('stdout', 'x\n'.repeat(2001) + 'tail');
 		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'tail' }]);
 	});
+
+	it('keeps the new tail of a huge chunk over an older pending line', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'x\n'.repeat(2002) + 'new');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'new' }]);
+	});
+
+	it('keeps a newer finished line over an older pending line', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'new' }]);
+		log.write('stdout', 'newer\n');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'newer' }]);
+		expect(log.droppedLines).toBe(2);
+	});
+
+	it('keeps a newer pending line over an older finished line', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'old\n');
+		log.write('stderr', 'new');
+		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
 });
