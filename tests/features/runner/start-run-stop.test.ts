@@ -81,9 +81,9 @@ describe('startRun stop', () => {
 	});
 
 	describe('stop classification by platform', () => {
-		// Exits with code 3 when it gets SIGUSR1, so a test can end it without SIGKILL.
-		const exitOnSignal =
-			"process.on('SIGUSR1', () => process.exit(3)); setInterval(() => {}, 1000)";
+		// Exits with code 3 when a line arrives on stdin, so a test can end it without SIGKILL.
+		const exitOnInput =
+			"process.stdin.once('data', () => process.exit(3)); setInterval(() => {}, 1000)";
 
 		it('reports stopped on win32 when the kill happened and the exit was not SIGKILL', async () => {
 			killTree.mockImplementation((child) => {
@@ -98,27 +98,55 @@ describe('startRun stop', () => {
 		});
 
 		it('keeps the real exit code on win32 when nothing was killed', async () => {
-			killTree.mockImplementation((child) => {
-				child.kill('SIGUSR1');
+			const run = begin('win32', exitOnInput);
+			killTree.mockImplementation(() => {
+				run.writeInput('go\n');
 				return Promise.resolve(false);
 			});
-			const run = begin('win32', exitOnSignal);
-			await pause(300);
-			await run.stop();
-			const result = await run.result;
-			expect(result).toMatchObject({ kind: 'exited', exitCode: 3 });
-		});
-
-		it('keeps the real exit code on linux when the kill was not SIGKILL', async () => {
-			killTree.mockImplementation((child) => {
-				child.kill('SIGUSR1');
-				return Promise.resolve(true);
-			});
-			const run = begin('linux', exitOnSignal);
 			await pause(300);
 			await run.stop();
 			expect(await run.result).toMatchObject({ kind: 'exited', exitCode: 3 });
 		});
+
+		it('keeps the real exit code on linux when the kill was not SIGKILL', async () => {
+			const run = begin('linux', exitOnInput);
+			killTree.mockImplementation(() => {
+				run.writeInput('go\n');
+				return Promise.resolve(true);
+			});
+			await pause(300);
+			await run.stop();
+			expect(await run.result).toMatchObject({ kind: 'exited', exitCode: 3 });
+		});
+
+		// A real SIGTERM needs POSIX signals, so these two skip on Windows.
+		it.skipIf(process.platform === 'win32')(
+			'does not report stopped on linux when the program dies from SIGTERM',
+			async () => {
+				killTree.mockImplementation((child) => {
+					child.kill('SIGTERM');
+					return Promise.resolve(true);
+				});
+				const run = begin('linux');
+				await pause(300);
+				await run.stop();
+				expect(await run.result).toMatchObject({ kind: 'exited', signal: 'SIGTERM' });
+			},
+		);
+
+		it.skipIf(process.platform === 'win32')(
+			'reports stopped on win32 when the program dies from SIGTERM and the kill happened',
+			async () => {
+				killTree.mockImplementation((child) => {
+					child.kill('SIGTERM');
+					return Promise.resolve(true);
+				});
+				const run = begin('win32');
+				await pause(300);
+				await run.stop();
+				expect((await run.result).kind).toBe('stopped');
+			},
+		);
 
 		it('reports stopped on linux when the program dies from SIGKILL', async () => {
 			killTree.mockImplementation((child) => {
