@@ -340,6 +340,7 @@ describe('DOM output surface', () => {
 		it('keeps the caret in view sideways while typing, moving only the output box', () => {
 			const { surface, container } = setup(100, false);
 			const output = container.querySelector('.tinker-output') as HTMLElement;
+			Object.defineProperty(output, 'clientWidth', { value: 80, configurable: true });
 			const rects = vi
 				.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
 				.mockImplementation(function (this: HTMLElement) {
@@ -352,7 +353,8 @@ describe('DOM output surface', () => {
 			surface.write('stdout', 'prompt ');
 			surface.setDraft('a very long answer');
 			rects.mockRestore();
-			expect(output.scrollLeft).toBe(90);
+			// The box is 100 wide, but a 20 wide scrollbar leaves 80 to show the caret in.
+			expect(output.scrollLeft).toBe(110);
 			expect(scroll).not.toHaveBeenCalled();
 		});
 
