@@ -188,7 +188,10 @@ export function createRunBar(context: RunBarContext): RunBar {
 			(event.target as HTMLElement).blur();
 			return;
 		}
-		const selecting = context.document.getSelection()?.isCollapsed === false;
+		// A selection inside the text field is not seen by the document, so the field is asked too.
+		const selecting =
+			context.document.getSelection()?.isCollapsed === false ||
+			field.selectionStart !== field.selectionEnd;
 		// AltGr reports Ctrl and Alt on some layouts, but it types a character, not a shortcut.
 		const altGraph = event.getModifierState('AltGraph');
 		const ctrl = event.ctrlKey && !altGraph;
