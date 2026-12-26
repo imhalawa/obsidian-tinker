@@ -79,6 +79,14 @@ describe.skipIf(!hasJava)('Java', () => {
 		expect(lines(log, 'stdout')).toEqual(['compact']);
 	});
 
+	it('runs a class that has a package line', async () => {
+		const code =
+			'package demo.app;\npublic class Packaged { public static void main(String[] a) { System.out.println("packaged"); } }';
+		const { run, log } = begin('java', code);
+		expect(await run.result).toMatchObject({ kind: 'exited', exitCode: 0 });
+		expect(lines(log, 'stdout')).toEqual(['packaged']);
+	});
+
 	it('reports a compile error on stderr with a failing exit code', async () => {
 		const { run, log } = begin('java', 'public class Bad { void f() { int x = "a"; } }');
 		const result = await run.result;

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { isFileExtension } from '../../text';
+import { isFileExtension, javaPackageFolders } from '../../text';
 import { buildInvocation } from '../language-map';
 import { killLeftovers, killTree } from './kill-tree';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from './run-types';
@@ -40,7 +40,10 @@ export function startRun(
 		}).catch(() => undefined);
 	};
 	const programName = request.entry.command;
-	const filePath = (): string => join(workDirectory, `block.${request.entry.extension}`);
+	// Java 22 and newer refuse a file whose folder does not match its package line.
+	const folders = request.entry.extension === 'java' ? javaPackageFolders(request.code) : [];
+	const filePath = (): string =>
+		join(workDirectory, ...folders, `block.${request.entry.extension}`);
 	if (!isFileExtension(request.entry.extension)) {
 		return inertHandle(
 			workDirectory,
@@ -55,6 +58,7 @@ export function startRun(
 		const tempRoot = resolve(request.tempRoot);
 		mkdirSync(tempRoot, { recursive: true });
 		workDirectory = mkdtempSync(join(tempRoot, 'tinker-'));
+		mkdirSync(join(workDirectory, ...folders), { recursive: true });
 		writeFileSync(filePath(), request.code);
 	} catch (error) {
 		removeWorkDirectory();
