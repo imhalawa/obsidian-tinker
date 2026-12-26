@@ -20,7 +20,9 @@ import itertools
 import json
 import linecache
 import os
+import queue
 import re
+import signal
 import sys
 import threading
 import time
@@ -62,6 +64,11 @@ FENCE_TIMEOUT = 2.0
 # this long (seconds), and at most SETTLE_LIMIT.
 SETTLE_QUIET = 0.03
 SETTLE_LIMIT = 0.2
+
+# The main thread waits for messages in steps this long (seconds). A wait with
+# no limit cannot be broken by a signal on Windows, so an interrupt would
+# arrive late or never. POSIX gets the same loop, so there is one code path.
+WAIT_STEP = 0.05
 
 
 # One item of a rich bundle (an image, a table) over this size is dropped,
@@ -206,19 +213,114 @@ def fit_bundle(bundle):
     return fitted, notes
 
 
-class Protocol:
-    """The JSON lines on the original stdin and stdout."""
+class InterruptGate:
+    """Turns an interrupt into a KeyboardInterrupt in the main thread, while a block runs.
 
-    def __init__(self, source, sink, notes):
+    The `interrupt` message is read by another thread, which calls `request`.
+    That raises SIGINT, and the handler `on_signal` runs in the main thread,
+    the one that runs the block. This also wakes a main thread that sleeps
+    (time.sleep, the asyncio loop). `_thread.interrupt_main` does not.
+    On POSIX the signal is aimed at the main thread with pthread_kill. On
+    Windows signal.raise_signal is the route: its C handler sets the event
+    that a sleeping main thread waits on.
+
+    Outside a block a SIGINT is ignored, from Tinker or from anywhere else.
+    A signal that is still on its way when its block ends is ignored too, and
+    so is one meant for an earlier block.
+    """
+
+    def __init__(self):
+        # The number of the block that runs now, or None.
+        self.active = None
+        # The block an `interrupt` message was meant for, or None for a signal from elsewhere.
+        self.expected = None
+        # While the main thread is in code that must not stop halfway, a signal waits.
+        self.depth = 0
+        self.deferred = False
+        self.main_ident = threading.get_ident()
+
+    def install(self):
+        """Call from the main thread. Replaces a SIGINT that was ignored or set to the default."""
+        signal.signal(signal.SIGINT, self.on_signal)
+
+    def start(self, number):
+        self.expected = None
+        self.deferred = False
+        self.active = number
+
+    def stop(self):
+        self.active = None
+        self.expected = None
+        self.deferred = False
+
+    def request(self):
+        """Called by the reader thread. Returns False when no block runs."""
+        number = self.active
+        if number is None:
+            return False
+        self.expected = number
+        if hasattr(signal, "pthread_kill"):
+            # POSIX: a signal raised in this thread would not wake a main thread that
+            # sleeps in a system call. Aim it at the main thread.
+            signal.pthread_kill(self.main_ident, signal.SIGINT)
+        else:
+            # Windows: the C signal handler sets the event that time.sleep and
+            # the asyncio loop wait on, whichever thread raises the signal.
+            signal.raise_signal(signal.SIGINT)
+        return True
+
+    def on_signal(self, signum, frame):
+        active = self.active
+        if active is None:
+            return
+        if self.expected is not None and self.expected != active:
+            self.expected = None
+            return
+        if self.depth > 0:
+            self.deferred = True
+            return
+        self.expected = None
+        raise KeyboardInterrupt
+
+    def __enter__(self):
+        # Only the main thread can be stopped, so only its sections count.
+        if threading.get_ident() == self.main_ident:
+            self.depth += 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if threading.get_ident() != self.main_ident:
+            return False
+        self.depth -= 1
+        if self.depth == 0 and self.deferred:
+            self.deferred = False
+            if exc_type is None and self.active is not None:
+                self.expected = None
+                raise KeyboardInterrupt
+        return False
+
+
+class Protocol:
+    """The JSON lines on the original stdin and stdout.
+
+    A thread reads stdin all the time, so an `interrupt` is heard while a block
+    runs. It puts every other message in a queue, and `receive` reads that.
+    """
+
+    def __init__(self, source, sink, notes, gate=None):
         self.source = source
         self.sink = sink
         self.notes = notes
+        self.gate = gate if gate is not None else InterruptGate()
         self.lock = threading.RLock()
+        self.inbox = queue.Queue()
+        self.closed = False
 
     def send(self, message):
         # ASCII only, so no encoding of the pipe can change a message.
         line = json.dumps(message, ensure_ascii=True, separators=(",", ":")) + "\n"
-        with self.lock:
+        # A line is written whole, so an interrupt never leaves half of one on the pipe.
+        with self.gate, self.lock:
             self.sink.write(line.encode("ascii"))
             self.sink.flush()
 
@@ -228,8 +330,41 @@ class Protocol:
             self.notes.write("tinker python driver: %s\n" % text)
             self.notes.flush()
 
+    def start_reader(self):
+        thread = threading.Thread(target=self.read_loop, name="tinker-protocol", daemon=True)
+        thread.start()
+
+    def read_loop(self):
+        try:
+            while True:
+                message = self.read_message()
+                if message is None:
+                    break
+                if message["type"] == "interrupt":
+                    # With no block running there is nothing to stop. It is ignored.
+                    self.gate.request()
+                    continue
+                self.inbox.put(message)
+        except BaseException:
+            # The pipe broke. It is the same as Tinker closing it.
+            pass
+        finally:
+            self.inbox.put(None)
+
     def receive(self):
-        """Returns the next well-formed message, or None when the pipe closed."""
+        """Returns the next message from the reader thread, or None when the pipe closed."""
+        while not self.closed:
+            try:
+                message = self.inbox.get(timeout=WAIT_STEP)
+            except queue.Empty:
+                continue
+            if message is None:
+                self.closed = True
+            return message
+        return None
+
+    def read_message(self):
+        """Reads the next well-formed message from stdin, or None when the pipe closed."""
         while True:
             raw = self.source.readline()
             if raw == b"":
@@ -465,12 +600,14 @@ class Output:
             if self.size >= OUTPUT_LIMIT:
                 self.flush()
             elif self.timer is None:
-                self.timer = threading.Timer(OUTPUT_DELAY, self.flush)
-                self.timer.daemon = True
-                self.timer.start()
+                timer = threading.Timer(OUTPUT_DELAY, self.flush)
+                timer.daemon = True
+                timer.start()
+                self.timer = timer
 
     def flush(self):
-        with self.protocol.lock:
+        # Text taken from the buffer is sent whole: an interrupt waits until it is out.
+        with self.protocol.gate, self.protocol.lock:
             if self.timer is not None:
                 self.timer.cancel()
                 self.timer = None
@@ -553,6 +690,7 @@ class InputStream(io.TextIOBase):
 class Session:
     def __init__(self, protocol, capture=None):
         self.protocol = protocol
+        self.gate = protocol.gate
         self.capture = capture
         self.runs = 0
         self.loop = None
@@ -631,6 +769,7 @@ class Session:
         return line
 
     def serve(self):
+        self.protocol.start_reader()
         self.send({"type": "ready"})
         while True:
             message = self.protocol.receive()
@@ -662,7 +801,12 @@ class Session:
         received_before = self.capture.received if self.capture is not None else 0
         filename = "%s%d>" % (BLOCK_PREFIX, number)
         try:
-            self.execute(code, filename)
+            # An interrupt may raise anywhere between start and stop, so both are inside this try.
+            self.gate.start(number)
+            try:
+                self.execute(code, filename)
+            finally:
+                self.gate.stop()
             ok = True
         except BaseException as error:  # SystemExit and KeyboardInterrupt too
             self.send(describe_error(error, filename))
@@ -684,7 +828,7 @@ class Session:
         magic_run = self.prepare_magic(plan.magic, filename) if plan.magic else None
         magic_value = magic_run() if magic_run else None
         if any(step.co_flags & inspect.CO_COROUTINE for step in steps):
-            value = self.event_loop().run_until_complete(self.run_steps_async(steps))
+            value = self.run_async(steps)
         else:
             value = self.run_steps(steps)
         if plan.help is not None:
@@ -747,6 +891,36 @@ class Session:
                 value = await value
         return value
 
+    def run_async(self, steps):
+        loop = self.event_loop()
+        task = loop.create_task(self.run_steps_async(steps))
+        try:
+            return loop.run_until_complete(task)
+        except KeyboardInterrupt as interrupt:
+            waiting = None if task.done() else waiting_traceback(task)
+            self.cancel_task(loop, task)
+            if waiting is not None:
+                # The interrupt came in the loop. Show where the block was waiting.
+                raise interrupt.with_traceback(waiting)
+            raise
+
+    def cancel_task(self, loop, task):
+        """Stops a block that was interrupted while it waited, or it would go on during the next run."""
+        import asyncio
+
+        if not task.done():
+            task.cancel()
+            try:
+                loop.run_until_complete(task)
+            except asyncio.CancelledError:
+                pass
+            except BaseException:
+                # The block caught the cancellation, or a second interrupt came.
+                pass
+        if not task.done():
+            # Leave this loop and its stuck task behind. The next run gets a new loop.
+            self.loop = None
+
     def event_loop(self):
         import asyncio
 
@@ -755,6 +929,22 @@ class Session:
         # A block may have run asyncio.run, which unsets the current loop.
         asyncio.set_event_loop(self.loop)
         return self.loop
+
+
+def waiting_traceback(task):
+    """Builds a traceback for a task that waits: its coroutines, from the outermost to where it waits."""
+    frames = []
+    awaited = task.get_coro()
+    while awaited is not None:
+        frame = getattr(awaited, "cr_frame", None) or getattr(awaited, "gi_frame", None)
+        if frame is None:
+            break
+        frames.append(frame)
+        awaited = getattr(awaited, "cr_await", None) or getattr(awaited, "gi_yieldfrom", None)
+    result = None
+    for frame in reversed(frames):
+        result = types.TracebackType(result, frame, frame.f_lasti, frame.f_lineno)
+    return result
 
 
 def has_trailing_semicolon(code):
@@ -983,6 +1173,9 @@ def prepare_matplotlib():
 
 
 def main():
+    # First of all, so an early interrupt does not end the process.
+    gate = InterruptGate()
+    gate.install()
     prepare_matplotlib()
     # Imports in a block should find files in the working folder, as in a REPL.
     # Compare real, case-normalized paths: the folder may be a symlink or differently cased.
@@ -996,7 +1189,7 @@ def main():
         sys.path[0] = ""
     capture = FdCapture()
     source, sink, notes = capture.start()
-    protocol = Protocol(source, sink, notes)
+    protocol = Protocol(source, sink, notes, gate)
     session = Session(protocol, capture)
     capture.attach(session.output)
     try:
