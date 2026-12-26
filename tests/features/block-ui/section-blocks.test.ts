@@ -118,4 +118,17 @@ describe('an unclosed fence in the note', () => {
 		]);
 		expect(blocksInSection(ending, part('```js\na', 4), languages)).toEqual([]);
 	});
+
+	it('keeps the list around a fence when only its section is given', () => {
+		const text = ['- item', '', '    ```python', '    print(1)', '    ```'].join('\n');
+		const lines = text.split('\n');
+		const found = blocksInSection(
+			text,
+			{ lineStart: 2, lineEnd: 4, text: lines.slice(2).join('\n') },
+			languages,
+		);
+		expect(found).toHaveLength(1);
+		const current = { lineStart: 2, lineEnd: 4, text: lines.slice(2).join('\n') };
+		expect(codeInSection(current, 0, 'python', lines.slice(0, 2).join('\n'))).toBe('print(1)');
+	});
 });

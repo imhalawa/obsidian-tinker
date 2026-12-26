@@ -60,12 +60,33 @@ export function blocksInSection(
 	});
 }
 
-/** The current code of a block, read from the section text of the moment. */
+/** The note lines before the section, so a fence keeps the list or quote it sits in. */
+export function linesBefore(note: string, lineStart: number): string {
+	return note.split('\n').slice(0, lineStart).join('\n');
+}
+
+/** The text to parse and the line where the section starts in it. */
+function withContext(section: Section, before: string): { text: string; offset: number } {
+	const lines = section.text.trimEnd().split('\n');
+	if (lines.length > section.lineEnd - section.lineStart + 1) {
+		return { text: section.text.trimEnd(), offset: section.lineStart };
+	}
+	if (section.lineStart === 0) return { text: sectionLines(section), offset: 0 };
+	const offset = before.split('\n').length;
+	return { text: `${before}\n${sectionLines(section)}`, offset };
+}
+
+/**
+ * The current code of a block, read from the section text of the moment.
+ * `before` holds the note lines above the section, taken when it was drawn.
+ */
 export function codeInSection(
 	section: Section,
 	position: number,
 	language: string,
+	before = '',
 ): string | undefined {
-	const fence = findFences(sectionLines(section))[position];
+	const { text, offset } = withContext(section, before);
+	const fence = findFences(text).filter((found) => found.openLine >= offset)[position];
 	return fence?.language.toLowerCase() === language.toLowerCase() ? fence.body : undefined;
 }
