@@ -15,12 +15,15 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +60,24 @@ public final class TinkerShell {
         "java.io.*", "java.math.*", "java.net.*", "java.nio.file.*", "java.util.*", "java.util.concurrent.*",
         "java.util.function.*", "java.util.prefs.*", "java.util.regex.*", "java.util.stream.*",
     };
+    /**
+     * Run once in the remote process. It puts a System.in there that reads from the stream of
+     * jshell, but turns the byte END into the end of input and CANCEL into an IOException,
+     * and still works for the next read.
+     */
+    static final String INSTALL_INPUT = "{ final java.io.InputStream tinkerIn = System.in;"
+            + " System.setIn(new java.io.InputStream() {"
+            + " public int read() throws java.io.IOException {"
+            + " int b = tinkerIn.read();"
+            + " if (b == " + ProtocolInput.END + ") return -1;"
+            + " if (b == " + ProtocolInput.CANCEL + ") throw new java.io.IOException(\"Input was interrupted\");"
+            + " return b; }"
+            + " public int read(byte[] buffer, int offset, int length) throws java.io.IOException {"
+            + " if (length == 0) return 0;"
+            + " int b = read();"
+            + " if (b < 0) return -1;"
+            + " buffer[offset] = (byte) b;"
+            + " return 1; } }); }";
     /** The remote Java process that runs the code writes and reads text as UTF-8. */
     static final String[] REMOTE_OPTIONS = {
         "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
@@ -727,6 +748,92 @@ public final class TinkerShell {
         }
     }
 
+    // ----------------------------------------------------------------- input
+
+    /**
+     * What the user code reads from System.in. Lines come from `input` messages. When the code
+     * reads and no line is waiting, the driver sends `need-input` and waits.
+     *
+     * Jshell passes this stream to the remote process, and an end of stream (-1) there would close
+     * System.in for good. So the remote process gets a wrapper (see INSTALL_INPUT) that reads
+     * from here, and this stream never ends: it sends the byte END for the end of input, and
+     * CANCEL when the block is interrupted. The two never occur in UTF-8 text.
+     */
+    static final class ProtocolInput extends InputStream {
+        static final int END = 0xFF;
+        static final int CANCEL = 0xFE;
+
+        private final Output output;
+        private final Deque<byte[]> waiting = new ArrayDeque<>();
+        private boolean cancelled;
+
+        ProtocolInput(Output output) {
+            this.output = output;
+        }
+
+        synchronized void feedLine(String text) {
+            waiting.addLast((text + "\n").getBytes(StandardCharsets.UTF_8));
+            notifyAll();
+        }
+
+        synchronized void feedEnd() {
+            waiting.addLast(new byte[] {(byte) END});
+            notifyAll();
+        }
+
+        /** Wakes a read that waits, and answers every read with CANCEL until discard. */
+        synchronized void cancel() {
+            cancelled = true;
+            notifyAll();
+        }
+
+        /** At the end of a block: the lines it did not read are dropped. */
+        synchronized void discard() {
+            waiting.clear();
+            cancelled = false;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            int count = read(one, 0, 1);
+            return count < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override
+        public synchronized int read(byte[] buffer, int offset, int length) throws IOException {
+            if (length == 0) {
+                return 0;
+            }
+            boolean asked = false;
+            for (;;) {
+                if (cancelled) {
+                    buffer[offset] = (byte) CANCEL;
+                    return 1;
+                }
+                byte[] head = waiting.peekFirst();
+                if (head != null) {
+                    int count = Math.min(length, head.length);
+                    System.arraycopy(head, 0, buffer, offset, count);
+                    waiting.removeFirst();
+                    if (count < head.length) {
+                        waiting.addFirst(java.util.Arrays.copyOfRange(head, count, head.length));
+                    }
+                    return count;
+                }
+                if (!asked) {
+                    asked = true;
+                    output.send(Json.object("type", "need-input"));
+                }
+                try {
+                    wait();
+                } catch (InterruptedException e) {
+                    throw new IOException("interrupted", e);
+                }
+            }
+        }
+    }
+
     // --------------------------------------------------------------- session
 
     /** Bytes written by the remote process, sent on as text. A character cut in two stays until the rest comes. */
@@ -795,11 +902,13 @@ public final class TinkerShell {
     /** One jshell with its remote process. Every block runs in it, so definitions stay. */
     static final class Session {
         private final Output output;
+        final ProtocolInput input;
         private JShell shell;
         private final Map<String, Origin> origins = new HashMap<>();
 
         Session(Output output) {
             this.output = output;
+            this.input = new ProtocolInput(output);
             start();
         }
 
@@ -807,11 +916,13 @@ public final class TinkerShell {
             shell = JShell.builder()
                     .out(new PrintStream(new TextSink(output, "stdout"), false))
                     .err(new PrintStream(new TextSink(output, "stderr"), false))
+                    .in(input)
                     .remoteVMOptions(REMOTE_OPTIONS)
                     .build();
             for (String name : DEFAULT_IMPORTS) {
                 shell.eval("import " + name + ";");
             }
+            shell.eval(INSTALL_INPUT);
         }
 
         void close() {
@@ -820,13 +931,17 @@ public final class TinkerShell {
 
         /** Runs the snippets of a block in order. Returns false when the block stopped early. */
         boolean run(int number, String code) {
-            List<Piece> pieces = split(code);
-            for (int i = 0; i < pieces.size(); i++) {
-                if (!evaluate(number, pieces.get(i), i == pieces.size() - 1)) {
-                    return false;
+            try {
+                List<Piece> pieces = split(code);
+                for (int i = 0; i < pieces.size(); i++) {
+                    if (!evaluate(number, pieces.get(i), i == pieces.size() - 1)) {
+                        return false;
+                    }
                 }
+                return true;
+            } finally {
+                input.discard();
             }
-            return true;
         }
 
         /** Cuts a block into snippets that are complete alone. What cannot be cut stays as the last piece. */
@@ -1141,10 +1256,10 @@ public final class TinkerShell {
         }
 
         void serve() throws InterruptedException {
+            session = new Session(output);
             Thread reader = new Thread(this::readLoop, "tinker-reader");
             reader.setDaemon(true);
             reader.start();
-            session = new Session(output);
             output.send(Json.object("type", "ready"));
             for (;;) {
                 Object next = runs.take();
@@ -1189,6 +1304,10 @@ public final class TinkerShell {
                 } else {
                     note("ignored a run message without an id and code");
                 }
+            } else if ("input".equals(type) && message.get("text") instanceof String) {
+                session.input.feedLine((String) message.get("text"));
+            } else if ("end-input".equals(type)) {
+                session.input.feedEnd();
             } else {
                 note("ignored a message of type " + type);
             }
