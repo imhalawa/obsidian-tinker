@@ -17,12 +17,29 @@ afterAll(async () => {
 const note =
 	'# Java\n\n```java\n/** Doubles a number. */\nint twice(int n) { return n * 2; }\nString word = twice(2);\n\n```\n';
 
+/** Mod is Cmd on macOS. */
+const signatureKey = process.platform === 'darwin' ? 'Meta+Shift+ ' : 'Ctrl+Shift+ ';
+
 const gone = (className: string) =>
 	waitFor(`.${className} to close`, async () =>
 		(await page.textOf(className)) === null ? true : null,
 	);
 
 describe('Java docs and signature help', () => {
+	it('starts no Java when the pointer only rests on a name', async () => {
+		const before = await page.javaHelperFolders();
+		await page.openNote('Docs.md', note);
+		await page.waitForBars(1);
+		await page.hoverWord('String word', 'twice');
+		// Longer than the hover delay and the time a helper takes to make its folder.
+		await new Promise((resolve) => setTimeout(resolve, 2000));
+
+		expect(await page.javaHelperFolders()).toEqual(before);
+		expect(await page.textOf('tinker-docs-tooltip')).toBeNull();
+		await app.hover(0, 0);
+		await page.closeNotes();
+	});
+
 	it('shows a call’s signature and a name’s docs, beside errors, and closes them on Escape', async () => {
 		await page.openNote('Docs.md', note);
 		await page.waitForBars(1);
@@ -32,11 +49,12 @@ describe('Java docs and signature help', () => {
 		await waitFor(
 			'the signature',
 			async () => {
-				await page.pressKeys('Ctrl+Shift+ ');
+				await page.pressKeys(signatureKey);
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 				return (await page.textOf('tinker-signature-tooltip')) === null ? null : true;
 			},
-			240,
+			// Each try takes over a second. All of them end before the test times out.
+			60,
 		);
 		expect(await page.textOf('tinker-signature-tooltip')).toBe(
 			'int twice(int n)Doubles a number.',
@@ -53,6 +71,9 @@ describe('Java docs and signature help', () => {
 		);
 		for (const theme of ['light', 'dark'] as const) {
 			await page.app.setTheme(theme);
+			// The docs of the theme before would pass for these.
+			await app.hover(0, 0);
+			await gone('tinker-docs-tooltip');
 			await page.hoverWord('String word', 'twice');
 			await page.waitForText('tinker-docs-tooltip', 'Doubles a number.');
 			expect(await page.textOf('tinker-error-tooltip')).toContain('incompatible types');
