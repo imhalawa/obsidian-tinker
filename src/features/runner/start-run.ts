@@ -84,7 +84,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 	}
 
 	let stopRequested = false;
-	let stopping: Promise<boolean> = Promise.resolve(false);
+	let stopping: Promise<boolean> | undefined;
 	let finished = false;
 	let resolveResult: (result: RunResult) => void = () => undefined;
 	const result = new Promise<RunResult>((resolve) => (resolveResult = resolve));
@@ -137,7 +137,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 			killLeftovers(child);
 			// Give the pipes a moment to hand over what is left, now that nothing holds them open.
 			const drained = () =>
-				void stopping.then((killed) => {
+				void (stopping ?? Promise.resolve(false)).then((killed) => {
 					// A Stop that came after the program had already exited on its own keeps the real
 					// exit code. Only a kill that really happened, or our own kill signal, counts.
 					const wasStopped =
@@ -179,7 +179,8 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 		async stop() {
 			if (finished || child.exitCode !== null || child.signalCode !== null) return;
 			stopRequested = true;
-			stopping = killTree(child);
+			// One kill only. A failed kill counts as not killed.
+			stopping ??= killTree(child).catch(() => false);
 			await stopping;
 		},
 	};

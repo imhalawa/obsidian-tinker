@@ -1,0 +1,66 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LanguageEntry } from '../../../src/features/language-map';
+import * as killTreeModule from '../../../src/features/runner/kill-tree';
+import { startRun } from '../../../src/features/runner';
+
+vi.mock('../../../src/features/runner/kill-tree', async (importOriginal) => {
+	const actual = await importOriginal<typeof killTreeModule>();
+	return { ...actual, killTree: vi.fn(actual.killTree) };
+});
+
+const node: LanguageEntry = { key: 'js', command: `"${process.execPath}" {file}`, extension: 'js' };
+const actualKillTree = await vi.importActual<typeof killTreeModule>(
+	'../../../src/features/runner/kill-tree',
+);
+const realKill = actualKillTree.killTree;
+const killTree = vi.mocked(killTreeModule.killTree);
+
+let tempRoot = '';
+beforeAll(async () => {
+	tempRoot = await mkdtemp(join(tmpdir(), 'tinker-stop-test-'));
+});
+afterAll(async () => {
+	await rm(tempRoot, { recursive: true, force: true });
+});
+beforeEach(() => {
+	killTree.mockReset();
+});
+
+function begin() {
+	return startRun(
+		{ entry: node, code: 'setInterval(() => {}, 1000)', workingDirectory: tempRoot, tempRoot },
+		{ onOutput: () => undefined },
+	);
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('startRun stop', () => {
+	it('starts one kill for overlapping Stop calls and reports the run as stopped', async () => {
+		killTree.mockImplementationOnce(async (child) => {
+			await realKill(child);
+			return true;
+		});
+		killTree.mockImplementation(() => Promise.resolve(false));
+		const run = begin();
+		await pause(300);
+		await Promise.all([run.stop(), run.stop()]);
+		expect(killTree).toHaveBeenCalledTimes(1);
+		expect((await run.result).kind).toBe('stopped');
+	});
+
+	it('settles the result when the kill fails', async () => {
+		killTree.mockImplementation(async (child) => {
+			await realKill(child);
+			throw new Error('kill failed');
+		});
+		const run = begin();
+		await pause(300);
+		await run.stop();
+		const result = await Promise.race([run.result, pause(5000).then(() => 'hung' as const)]);
+		expect(result).not.toBe('hung');
+	});
+});
