@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { FromDriverMessage } from '../../../src/features/session';
 import {
 	doneOf,
 	errorsOf,
 	outOf,
 	plainValuesOf,
+	runWithInput,
 	useJavaDrivers,
-	type JavaDriver,
 } from '../../support/java-driver';
 
 const startReady = useJavaDrivers();
@@ -18,25 +17,6 @@ const HELLO = [
 	'    }',
 	'}',
 ].join('\n');
-
-/** Runs a block, answers each `need-input` with the next line, and returns what came after. */
-async function runWithInput(
-	driver: JavaDriver,
-	code: string,
-	lines: readonly string[],
-): Promise<FromDriverMessage[]> {
-	const since = driver.messages.length;
-	const id = `main-${String(since)}`;
-	driver.send({ type: 'run', id, code });
-	let cursor = since;
-	for (const text of lines) {
-		const asked = await driver.waitFor((message) => message.type === 'need-input', cursor);
-		cursor = driver.messages.indexOf(asked) + 1;
-		driver.send({ type: 'input', text });
-	}
-	await driver.waitFor((message) => message.type === 'done' && message.id === id, since);
-	return driver.messages.slice(since);
-}
 
 describe('Java driver: a program with main', () => {
 	it('runs main of a class after defining it', async () => {

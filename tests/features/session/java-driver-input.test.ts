@@ -5,31 +5,12 @@ import {
 	errorsOf,
 	outOf,
 	plainValuesOf,
+	runWithInput,
 	typesOf,
 	useJavaDrivers,
-	type JavaDriver,
 } from '../../support/java-driver';
 
 const startReady = useJavaDrivers();
-
-/** Starts a block, answers each `need-input` with the next line, and returns what came after the run message. */
-async function runWithInput(
-	driver: JavaDriver,
-	code: string,
-	lines: readonly string[],
-): Promise<FromDriverMessage[]> {
-	const since = driver.messages.length;
-	const id = `input-${String(since)}`;
-	driver.send({ type: 'run', id, code });
-	let cursor = since;
-	for (const text of lines) {
-		const asked = await driver.waitFor((message) => message.type === 'need-input', cursor);
-		cursor = driver.messages.indexOf(asked) + 1;
-		driver.send({ type: 'input', text });
-	}
-	await driver.waitFor((message) => message.type === 'done' && message.id === id, since);
-	return driver.messages.slice(since);
-}
 
 const needsOf = (messages: readonly FromDriverMessage[]) =>
 	messages.filter((message) => message.type === 'need-input').length;

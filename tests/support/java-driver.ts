@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { parseJavaVersion } from '../../src/features/java-help';
 import type { FromDriverMessage } from '../../src/features/session';
 import { startDriverProcess, type SessionDriver } from './driver-process';
 
@@ -24,13 +25,7 @@ export const javaCommand = 'java';
 /** The major version of the `java` command (8 for 1.8, 21 for 21.0.1), or 0 when it cannot be told. */
 export function javaMajorVersion(): number {
 	const result = spawnSync(javaCommand, ['-version'], { encoding: 'utf8', windowsHide: true });
-	const line = `${result.stderr}\n${result.stdout}`
-		.split('\n')
-		.find((candidate) => candidate.includes(' version "'));
-	const version = line?.split('"')[1] ?? '';
-	const [first = '', second = ''] = version.split('.');
-	const major = Number(first === '1' ? second : first);
-	return Number.isInteger(major) ? major : 0;
+	return parseJavaVersion(`${result.stderr}\n${result.stdout}`) ?? 0;
 }
 
 export function startJavaDriver(sourcePath: string = javaDriverPath): JavaDriver {
@@ -97,3 +92,22 @@ export const outOf = (messages: readonly FromDriverMessage[], stream?: 'stdout' 
 				: [],
 		)
 		.join('');
+
+/** Starts a block, answers each `need-input` with the next line, and returns what came after the run message. */
+export async function runWithInput(
+	driver: JavaDriver,
+	code: string,
+	lines: readonly string[],
+): Promise<FromDriverMessage[]> {
+	const since = driver.messages.length;
+	const id = `input-${String(since)}`;
+	driver.send({ type: 'run', id, code });
+	let cursor = since;
+	for (const text of lines) {
+		const asked = await driver.waitFor((message) => message.type === 'need-input', cursor);
+		cursor = driver.messages.indexOf(asked) + 1;
+		driver.send({ type: 'input', text });
+	}
+	await driver.waitFor((message) => message.type === 'done' && message.id === id, since);
+	return driver.messages.slice(since);
+}
