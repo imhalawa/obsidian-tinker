@@ -30,6 +30,7 @@ describe('forbidden Obsidian API rules', () => {
 		['app.commands', 'const c = app.commands;', 'no-restricted-syntax'],
 		['this.app.plugins', 'const p = this.app.plugins;', 'no-restricted-syntax'],
 		['app.setting', 'app.setting.open();', 'no-restricted-syntax'],
+		['app.hotkeyManager', 'const h = app.hotkeyManager;', 'no-restricted-syntax'],
 		['app.internalPlugins', 'const i = app.internalPlugins;', 'no-restricted-syntax'],
 		['any internalPlugins access', 'const i = thing.internalPlugins;', 'no-restricted-syntax'],
 		['vault.getConfig', 'const v = vault.getConfig("x");', 'no-restricted-syntax'],
@@ -106,6 +107,7 @@ describe('forbidden Obsidian API rules', () => {
 			'const el = container.createDiv(); el.querySelector("span");',
 		],
 		['a timeout', 'setTimeout(() => 1, 100);'],
+		['the documented app.keymap', 'app.keymap.pushScope(scope);'],
 	])('allows %s', (_name, code) => {
 		expect(messagesFor(code)).toEqual([]);
 	});

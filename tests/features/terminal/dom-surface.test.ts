@@ -145,6 +145,17 @@ describe('DOM output surface', () => {
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
 	});
 
+	it('puts the draft on its own line when the open line is cut', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcdefgh');
+		surface.setDraft('x');
+		const lines = [...container.querySelectorAll('.tinker-line')];
+		expect(lines[0]?.querySelector('.tinker-draft')).toBeNull();
+		expect(container.querySelector('.tinker-draft')?.textContent).toContain('x');
+	});
+
 	it('does not split an emoji when it cuts a line', () => {
 		const container = document.createElement('div');
 		document.body.append(container);
@@ -309,5 +320,94 @@ describe('DOM output surface', () => {
 		surface.clear();
 		surface.write('stdout', 'b\n');
 		expect(lines()).toEqual(['b']);
+	});
+
+	describe('draft', () => {
+		it('scrolls to the end when typing, even after the output was scrolled up', () => {
+			const { surface, container } = setup();
+			const output = container.querySelector('.tinker-output') as HTMLElement;
+			Object.defineProperty(output, 'scrollHeight', { value: 500, configurable: true });
+			output.scrollTop = 0;
+			surface.setDraft('x');
+			expect(output.scrollTop).toBe(500);
+		});
+
+		it('shows typed text on the open prompt line', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'name? ');
+			surface.setDraft('Mo');
+			expect(lines()).toEqual(['name? Mo']);
+		});
+
+		it('starts its own line when the last line is complete', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'one\n');
+			surface.setDraft('x');
+			expect(lines()).toEqual(['one', 'x']);
+		});
+
+		it('stays at the end when more output arrives', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'a\n');
+			surface.setDraft('typed');
+			surface.write('stdout', 'b\nc: ');
+			expect(lines()).toEqual(['a', 'b', 'c: typed']);
+		});
+
+		it('survives a carriage return that rewrites the line', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'abc');
+			surface.setDraft('d');
+			surface.write('stdout', '\rxy');
+			expect(lines()).toEqual(['xyd']);
+		});
+
+		it('goes away when set to null, and when the output is cleared', () => {
+			const { surface, lines, container } = setup();
+			surface.write('stdout', 'p: ');
+			surface.setDraft('d');
+			surface.setDraft(null);
+			expect(lines()).toEqual(['p: ']);
+			surface.setDraft('e');
+			surface.clear();
+			expect(container.querySelector('.tinker-draft')).toBeNull();
+		});
+
+		it('shows a caret with the draft, even when it is empty', () => {
+			const { surface, container } = setup();
+			surface.setDraft('');
+			expect(container.querySelector('.tinker-caret')).not.toBeNull();
+		});
+
+		it('is hidden from screen readers, which read the input field', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', 'p: ');
+			surface.setDraft('d');
+			expect(container.querySelector('.tinker-draft')?.getAttribute('aria-hidden')).toBe(
+				'true',
+			);
+		});
+	});
+});
+
+describe('draft during big output', () => {
+	it('keeps the typed text visible after a chunk with many lines', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3 });
+		surface.setDraft('typed');
+		surface.write('stdout', 'x\n'.repeat(50));
+		expect(container.querySelector('.tinker-draft')?.textContent).toContain('typed');
+	});
+
+	it('shows only the end of a huge draft', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 10 });
+		surface.setDraft(`${'a'.repeat(1_000_000)}end`);
+		const text = container.querySelector('.tinker-draft')?.textContent ?? '';
+		expect(text.length).toBeLessThan(20);
+		expect(text).toContain('aend');
+		expect(text.startsWith('…')).toBe(true);
 	});
 });

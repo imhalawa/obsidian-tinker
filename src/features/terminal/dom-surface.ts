@@ -158,11 +158,49 @@ export function createDomSurface(
 		line.endsInHighSurrogate = !line.cut && isHighSurrogate(text.charCodeAt(text.length - 1));
 	};
 
+	// The draft is typed text that is not sent yet. It sits at the end of the open line.
+	let draftText: string | null = null;
+	const draft = document.createElement('span');
+	draft.className = 'tinker-draft';
+	draft.setAttribute('aria-hidden', 'true');
+	const draftValue = document.createElement('span');
+	const caret = document.createElement('span');
+	caret.className = 'tinker-caret';
+	draft.append(draftValue, caret);
+	const draftLine = document.createElement('div');
+	draftLine.className = 'tinker-line';
+	const detachDraft = () => {
+		draft.remove();
+		draftLine.remove();
+	};
+	/** Shows only the end of a very long draft. The text field still holds all of it. */
+	const visibleDraft = (text: string): string => {
+		if (text.length <= maxLineLength) return text;
+		let tail = text.slice(-maxLineLength);
+		const first = tail.charCodeAt(0);
+		if (first >= 0xdc00 && first <= 0xdfff) tail = tail.slice(1);
+		return `…${tail}`;
+	};
+
+	const placeDraft = () => {
+		detachDraft();
+		if (draftText === null) return;
+		draftValue.textContent = visibleDraft(draftText);
+		// The draft sits where the committed input would: on the open line only if it continues it.
+		if (open && continuesOpenLine('input')) {
+			open.element.append(draft);
+		} else {
+			draftLine.append(draft);
+			root.append(draftLine);
+		}
+	};
+
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
 
 	return {
 		write(stream, rawText) {
 			const follow = stickToBottom();
+			detachDraft();
 			const { complete, unfinished } = splitUnfinishedEscape(
 				unfinishedEscape[stream] + withoutEscapeRest(stream, rawText),
 			);
@@ -191,9 +229,17 @@ export function createDomSurface(
 				}
 			});
 			trim();
+			placeDraft();
 			if (follow) root.scrollTop = root.scrollHeight;
 		},
+		setDraft(text) {
+			draftText = text;
+			placeDraft();
+			// Typing must always be seen, even when the output was scrolled up.
+			if (text !== null) root.scrollTop = root.scrollHeight;
+		},
 		clear() {
+			draftText = null;
 			root.textContent = '';
 			shown = [];
 			first = 0;

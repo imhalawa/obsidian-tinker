@@ -38,3 +38,6 @@ export const nameCharacter = /^[\p{L}\p{N}_$]$/u;
 
 /** A name that starts with a digit, which makes it a number. */
 export const startsWithDigit = /^\p{N}/u;
+
+/** One line break in any of the three common forms. */
+export const lineBreak = /\r\n|\r|\n/;
