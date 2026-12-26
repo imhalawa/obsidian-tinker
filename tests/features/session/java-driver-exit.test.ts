@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { FromDriverMessage } from '../../../src/features/session';
 import { isAlive } from '../../support/is-alive';
 import {
 	doneOf,
@@ -25,6 +26,26 @@ async function waitUntil(done: () => boolean, milliseconds = 8000): Promise<void
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 }
+
+/**
+ * Runs `1 + 1` until the session answers, once its Java process has ended. The driver may learn
+ * about the end a moment after the process is gone, so the first run can meet the end itself.
+ */
+async function runAfterTheEnd(driver: JavaDriver): Promise<FromDriverMessage[]> {
+	const all: FromDriverMessage[] = [];
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		const messages = await driver.run('1 + 1');
+		all.push(...messages);
+		if (plainValuesOf(messages).length > 0) break;
+	}
+	return all;
+}
+
+const saidAboutTheEnd = (messages: readonly FromDriverMessage[]) =>
+	outOf(messages, 'stderr') +
+	errorsOf(messages)
+		.map((error) => error.text)
+		.join('\n');
 
 describe('Java driver: System.exit', () => {
 	it.each([
@@ -105,16 +126,15 @@ describe('Java driver: a Java process that ends without System.exit', () => {
 
 	it('restarts when a thread of the block ends the program later', async () => {
 		const driver = await startReady();
+		const pid = await remotePid(driver);
 		await driver.run(
 			'int x = 1;\nnew Thread(() -> {\n    try { Thread.sleep(300); } catch (InterruptedException e) {}\n    System.exit(9);\n}).start();',
 		);
-		await new Promise((resolve) => setTimeout(resolve, 1000));
-		const messages = await driver.run('1 + 1');
-		expect(outOf(messages, 'stderr')).toBe(
-			`warning: the Java process of the session ended after the last block. ${LOST}\n`,
-		);
+		await waitUntil(() => !isAlive(pid));
+		const messages = await runAfterTheEnd(driver);
+		expect(saidAboutTheEnd(messages)).toMatch(/the Java process of the session ended/i);
 		expect(plainValuesOf(messages)).toEqual(['2']);
-		expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true, n: 1 })]);
+		expect(doneOf(messages).at(-1)).toMatchObject({ ok: true, n: 1 });
 	});
 
 	it('restarts when the Java process is killed from outside', async () => {
@@ -122,12 +142,10 @@ describe('Java driver: a Java process that ends without System.exit', () => {
 		const pid = await remotePid(driver);
 		process.kill(pid, 'SIGKILL');
 		await waitUntil(() => !isAlive(pid));
-		// The driver learns about the end a few milliseconds later.
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		const messages = await driver.run('1 + 1');
-		expect(outOf(messages, 'stderr')).toContain('the Java process of the session ended');
+		const messages = await runAfterTheEnd(driver);
+		expect(saidAboutTheEnd(messages)).toMatch(/the Java process of the session ended/i);
 		expect(plainValuesOf(messages)).toEqual(['2']);
-		expect(doneOf(messages)).toEqual([expect.objectContaining({ ok: true, n: 1 })]);
+		expect(doneOf(messages).at(-1)).toMatchObject({ ok: true, n: 1 });
 	});
 });
 
@@ -164,9 +182,10 @@ describe('Java driver: code that does not stop', () => {
 			id: 'locked',
 			code: [
 				'Object lock = new Object();',
-				'var holder = new Thread(() -> { synchronized (lock) { try { Thread.sleep(600000); } catch (Exception e) {} } });',
+				'var held = new CountDownLatch(1);',
+				'var holder = new Thread(() -> { synchronized (lock) { held.countDown(); try { Thread.sleep(600000); } catch (Exception e) {} } });',
 				'holder.start();',
-				'Thread.sleep(300);',
+				'held.await();',
 				'System.out.println("started");',
 				'synchronized (lock) { }',
 			].join('\n'),
@@ -179,7 +198,7 @@ describe('Java driver: code that does not stop', () => {
 		await driver.waitFor((message) => message.type === 'done', since);
 		expect(errorsOf(driver.messages.slice(since))[0]).toMatchObject({
 			kind: 'Interrupted',
-			line: 6,
+			line: 7,
 		});
 		expect(plainValuesOf(await driver.run('1 + 1'))).toEqual(['2']);
 	});

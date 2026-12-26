@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import type { FromDriverMessage } from '../../src/features/session';
@@ -19,6 +20,18 @@ export type JavaDriver = SessionDriver;
 
 /** The `java` command found on the path, on every platform. Java 11 or newer, with a JDK. */
 export const javaCommand = 'java';
+
+/** The major version of the `java` command (8 for 1.8, 21 for 21.0.1), or 0 when it cannot be told. */
+export function javaMajorVersion(): number {
+	const result = spawnSync(javaCommand, ['-version'], { encoding: 'utf8', windowsHide: true });
+	const line = `${result.stderr}\n${result.stdout}`
+		.split('\n')
+		.find((candidate) => candidate.includes(' version "'));
+	const version = line?.split('"')[1] ?? '';
+	const [first = '', second = ''] = version.split('.');
+	const major = Number(first === '1' ? second : first);
+	return Number.isInteger(major) ? major : 0;
+}
 
 export function startJavaDriver(sourcePath: string = javaDriverPath): JavaDriver {
 	return startDriverProcess(javaCommand, [sourcePath]);
