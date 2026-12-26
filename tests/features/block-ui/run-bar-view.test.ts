@@ -6,6 +6,7 @@ import { createRunBar, type RunBarContext } from '../../../src/features/block-ui
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 
 function setup(options: { olderCode?: boolean } = {}) {
+	let olderChecks = 0;
 	const written: string[] = [];
 	let cleared = 0;
 	let focused = 0;
@@ -66,7 +67,10 @@ function setup(options: { olderCode?: boolean } = {}) {
 		session,
 		language: 'java',
 		blockLabel: 'block 2, java',
-		isOlderCode: () => options.olderCode ?? false,
+		isOlderCode: () => {
+			olderChecks++;
+			return options.olderCode ?? false;
+		},
 		setTooltip: (element, text) => {
 			tooltips.set(element, text);
 			tooltipCalls++;
@@ -115,6 +119,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		input,
 		status,
 		surfaceCount: () => surfaceCount,
+		olderChecks: () => olderChecks,
 		cleared: () => cleared,
 		fireTimer: () => timer?.(),
 		print: (text: string) => listeners.onOutput('stdout', text),
@@ -247,6 +252,15 @@ describe('run bar', () => {
 		expect(status()).toBe('Finished in 0.4 s');
 		expect(button('Run again')).not.toBeNull();
 		expect(input()).toBeNull();
+	});
+
+	it('does not look for older code while a program prints', () => {
+		const { button, print, olderChecks } = setup();
+		button('Run')?.click();
+		const before = olderChecks();
+		for (let line = 0; line < 100; line++) print(`line ${line}\n`);
+		// Looking means reading the whole note again, so it must not happen for each chunk.
+		expect(olderChecks()).toBe(before);
 	});
 
 	it('shows older-code output with a warning', () => {
