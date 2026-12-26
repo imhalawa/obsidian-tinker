@@ -2,7 +2,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createStdioTransport, type Transport } from '../lsp';
-import { killLeftovers, killTree } from '../runner/kill-tree';
+import { killLeftovers, killTree } from '../runner';
 
 export const helperMainFile = 'TinkerJava.java';
 const maxDiagnosticBytes = 4096;
