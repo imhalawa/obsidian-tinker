@@ -349,6 +349,17 @@ describe('SavedOutputStore', () => {
 		expect(loaded.find('a.md', 1, 'h1')).toBeNull();
 	});
 
+	it('keeps an outcome and drops an entry whose outcome is unknown', () => {
+		const good = { ...entry('x'), exitCode: null, outcome: 'interrupted' };
+		const bad = { ...entry('x'), exitCode: null, outcome: 'exploded' };
+		const loaded = SavedOutputStore.fromData({
+			version: 1,
+			notes: { 'a.md': { '0': good, '1': bad } },
+		});
+		expect(loaded.find('a.md', 0, 'h1')?.entry.outcome).toBe('interrupted');
+		expect(loaded.find('a.md', 1, 'h1')).toBeNull();
+	});
+
 	it('survives a round trip through json', () => {
 		const store = new SavedOutputStore();
 		store.save('a.md', 0, entry('x'));

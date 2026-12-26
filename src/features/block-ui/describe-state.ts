@@ -16,19 +16,20 @@ function describeBare(state: BlockState): string {
 				: text;
 		}
 		case 'finished':
-			// The tick says it worked. Only the time is left to tell, and the run count of a session.
-			return state.runNumber === undefined
-				? seconds(state.durationMs)
-				: `Finished [${state.runNumber}] · ${seconds(state.durationMs)}`;
+			// The tick says it worked. Only the time is left to tell. The run count has its own chip.
+			return seconds(state.durationMs);
 		case 'failed':
-			if (state.runNumber !== undefined)
-				return `Failed [${state.runNumber}] · ${seconds(state.durationMs)}`;
+			// A block in a session has no exit code, and no signal either.
+			if (state.exitCode === null && state.signal === null)
+				return `Failed · ${seconds(state.durationMs)}`;
 			return state.exitCode === null
 				? `Crashed (${state.signal}) · ${seconds(state.durationMs)}`
 				: `Failed · exit ${state.exitCode} · ${seconds(state.durationMs)}`;
 		case 'stopped':
 			if (state.variablesLost) return 'Session ended. Variables are lost.';
 			return `Stopped · ${seconds(state.durationMs)}`;
+		case 'interrupted':
+			return `Interrupted · ${seconds(state.durationMs)}`;
 		case 'failed-to-start':
 			if (state.reason === 'requirements') return state.message;
 			if (state.reason === 'command-not-found')

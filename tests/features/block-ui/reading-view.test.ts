@@ -44,6 +44,8 @@ function setup(
 		requestRun: (_path, _index, _language, code) => {
 			requested.push(code);
 		},
+		canRestartJavaSession: () => false,
+		restartJavaSession: () => undefined,
 		...extra,
 	};
 	const children: MarkdownRenderChild[] = [];

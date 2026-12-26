@@ -5,7 +5,9 @@ import { BlockSession, type Scheduler } from '../../../src/features/block-sessio
 import { createRunBar, type RunBarContext } from '../../../src/features/block-ui';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
 
-function setup(options: { olderCode?: boolean } = {}) {
+function setup(
+	options: { olderCode?: boolean; restartable?: boolean; interruptible?: boolean } = {},
+) {
 	let olderChecks = 0;
 	const written: string[] = [];
 	let cleared = 0;
@@ -35,7 +37,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	let listeners: RunListeners = { onOutput: () => undefined };
 	let finish: (result: RunResult) => void = () => undefined;
 	const inputs: string[] = [];
-	const calls = { stop: 0, end: 0, run: 0, clear: 0 };
+	const calls = { stop: 0, end: 0, run: 0, clear: 0, restart: 0, interrupt: 0 };
 	const keys = { held: 0, released: 0 };
 	const session = new BlockSession({
 		start: (_request, given) => {
@@ -49,6 +51,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 					calls.stop++;
 					return Promise.resolve();
 				},
+				...(options.interruptible ? { interrupt: () => void calls.interrupt++ } : {}),
 			};
 			return handle;
 		},
@@ -71,6 +74,8 @@ function setup(options: { olderCode?: boolean } = {}) {
 			olderChecks++;
 			return options.olderCode ?? false;
 		},
+		canRestart: () => options.restartable ?? false,
+		onRestart: () => void calls.restart++,
 		setTooltip: (element, text) => {
 			tooltips.set(element, text);
 			tooltipCalls++;
@@ -123,6 +128,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		cleared: () => cleared,
 		fireTimer: () => timer?.(),
 		print: (text: string) => listeners.onOutput('stdout', text),
+		ignoreInterrupt: () => listeners.onInterruptIgnored?.(),
 		waitForTurn: (waiting: boolean) => listeners.onWaitingForTurn?.(waiting),
 		end: async (result: RunResult) => {
 			finish(result);
@@ -213,6 +219,18 @@ describe('run bar', () => {
 		expect(mark()?.className).toContain('tinker-mark-error');
 	});
 
+	it('shows an interrupted run in the neutral style, not as an error', async () => {
+		const { button, bar, status, end } = setup();
+		button('Run')?.click();
+		await end({ kind: 'interrupted', durationMs: 3200, runNumber: 4 });
+		expect(status()).toBe('Interrupted · 3.2 s');
+		expect(bar.element.querySelector('.tinker-run-count')?.textContent).toBe('run 4');
+		expect(bar.element.querySelector('.tinker-status')?.classList).not.toContain(
+			'tinker-error',
+		);
+		expect(bar.element.querySelector('.tinker-mark')?.className).toContain('tinker-mark-none');
+	});
+
 	it('does not create the terminal before there is output', () => {
 		expect(setup().surfaceCount()).toBe(0);
 	});
@@ -255,13 +273,6 @@ describe('run bar', () => {
 		button('Run')?.click();
 		waitForTurn(true);
 		expect(status()).toBe('Waiting for the block before it');
-	});
-
-	it('does not say Finished twice for a run of a session', async () => {
-		const { button, end, status } = setup();
-		button('Run')?.click();
-		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400, runNumber: 3 });
-		expect(status()).toBe('Finished [3] · 0.4 s');
 	});
 
 	it('stops the program when Stop is pressed', () => {
@@ -335,6 +346,8 @@ describe('run bar', () => {
 			holdKeys: () => () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			canRestart: () => false,
+			onRestart: () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
 				write: (stream, text) => written.push(`${stream}:${text}`),
@@ -370,6 +383,8 @@ describe('run bar', () => {
 			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			canRestart: () => false,
+			onRestart: () => undefined,
 			holdKeys: () => () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
@@ -402,6 +417,8 @@ describe('run bar', () => {
 			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
+			canRestart: () => false,
+			onRestart: () => undefined,
 			holdKeys: () => () => undefined,
 			createSurface: () => ({
 				setDraft: () => undefined,
@@ -903,5 +920,148 @@ describe('run bar', () => {
 			focusIn(field);
 			expect(keys).toEqual({ held: 2, released: 1 });
 		});
+	});
+});
+
+describe('run bar run counter', () => {
+	const exited = (runNumber?: number, exitCode = 0): RunResult => ({
+		kind: 'exited',
+		exitCode,
+		signal: null,
+		durationMs: 1400,
+		...(runNumber === undefined ? {} : { runNumber }),
+	});
+	const chip = (bar: { element: HTMLElement }) =>
+		bar.element.querySelector<HTMLElement>('.tinker-run-count');
+
+	it('shows "run 3" after the third run of a session finished', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited(3));
+		expect(chip(bar)?.hidden).toBe(false);
+		expect(chip(bar)?.textContent).toBe('run 3');
+	});
+
+	it('shows the count after a run of a session failed', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited(4, 1));
+		expect(chip(bar)?.textContent).toBe('run 4');
+	});
+
+	it('shows no count for a block that runs on its own', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited());
+		expect(chip(bar)?.hidden).toBe(true);
+	});
+
+	it('hides the count while the block runs again', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited(3));
+		button('Run again')?.click();
+		expect(chip(bar)?.hidden).toBe(true);
+	});
+
+	it('says the run worked in words for a screen reader, without the count in the status', async () => {
+		const { button, status, end } = setup();
+		button('Run')?.click();
+		await end(exited(3));
+		expect(status()).toBe('Finished in 1.4 s');
+	});
+});
+
+describe('run bar restart button', () => {
+	const finished: RunResult = {
+		kind: 'exited',
+		exitCode: 0,
+		signal: null,
+		durationMs: 1400,
+		runNumber: 3,
+	};
+
+	it('shows a Restart Java session button after a session run finished', async () => {
+		const { button, end } = setup({ restartable: true });
+		button('Run')?.click();
+		await end(finished);
+		expect(button('Restart Java session')).not.toBeNull();
+	});
+
+	it('hides the Restart button while the block runs or waits', () => {
+		const { button, waitForTurn } = setup({ restartable: true });
+		button('Run')?.click();
+		expect(button('Restart Java session')).toBeNull();
+		waitForTurn(true);
+		expect(button('Restart Java session')).toBeNull();
+	});
+
+	it('has no Restart button on a block that does not run in the session', async () => {
+		const { button, end } = setup({ restartable: false });
+		button('Run')?.click();
+		await end(finished);
+		expect(button('Restart Java session')).toBeNull();
+	});
+
+	it('restarts the session when the Restart button is clicked', async () => {
+		const { button, end, calls } = setup({ restartable: true });
+		button('Run')?.click();
+		await end(finished);
+		button('Restart Java session')?.click();
+		expect(calls.restart).toBe(1);
+	});
+});
+
+describe('run bar Ctrl+C in a session', () => {
+	const ctrlC = (target: HTMLElement) => key(target, { key: 'c', ctrlKey: true });
+	const outputOf = (bar: { element: HTMLElement }) => {
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		return output;
+	};
+
+	it('interrupts, and keeps the variables, on Ctrl+C in the input line', () => {
+		const { button, input, calls } = setup({ interruptible: true });
+		button('Run')?.click();
+		ctrlC(input() as HTMLTextAreaElement);
+		expect(calls).toMatchObject({ interrupt: 1, stop: 0 });
+	});
+
+	it('interrupts on Ctrl+C in the output', () => {
+		const { button, bar, calls } = setup({ interruptible: true });
+		button('Run')?.click();
+		ctrlC(outputOf(bar));
+		expect(calls).toMatchObject({ interrupt: 1, stop: 0 });
+	});
+
+	it('stops on Ctrl+C in the input line once the interrupt was ignored', () => {
+		const { button, input, calls, ignoreInterrupt } = setup({ interruptible: true });
+		button('Run')?.click();
+		ignoreInterrupt();
+		ctrlC(input() as HTMLTextAreaElement);
+		expect(calls).toMatchObject({ interrupt: 0, stop: 1 });
+	});
+
+	it('stops on Ctrl+C in the output once the interrupt was ignored', () => {
+		const { button, bar, calls, ignoreInterrupt } = setup({ interruptible: true });
+		button('Run')?.click();
+		ignoreInterrupt();
+		ctrlC(outputOf(bar));
+		expect(calls).toMatchObject({ interrupt: 0, stop: 1 });
+	});
+
+	it('keeps Escape in the input line as leaving it, without interrupting', () => {
+		const { button, input, calls } = setup({ interruptible: true });
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'Escape' });
+		expect(calls).toMatchObject({ interrupt: 0, stop: 0 });
+	});
+
+	it('tells in the hint that Ctrl+C interrupts', () => {
+		const { button, bar } = setup({ interruptible: true });
+		button('Run')?.click();
+		expect(bar.element.querySelector('.tinker-visually-hidden')?.textContent).toContain(
+			'Ctrl+C interrupts the program',
+		);
 	});
 });

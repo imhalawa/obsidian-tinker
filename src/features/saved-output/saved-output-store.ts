@@ -5,6 +5,8 @@ export interface SavedEntry {
 	exitCode: number | null;
 	/** The signal that ended the program, when it did not exit by itself. */
 	signal?: string;
+	/** How a run of a session ended, when there is no exit code to say it. */
+	outcome?: 'failed' | 'interrupted';
 	durationMs: number;
 	savedAt: number;
 	lines: LogLine[];
@@ -79,7 +81,7 @@ function parseLine(value: unknown): LogLine | null {
 
 function parseEntry(value: unknown): SavedEntry | null {
 	if (!isRecord(value)) return null;
-	const { codeHash, exitCode, signal, durationMs, savedAt, lines } = value;
+	const { codeHash, exitCode, signal, outcome, durationMs, savedAt, lines } = value;
 	if (
 		typeof codeHash !== 'string' ||
 		typeof durationMs !== 'number' ||
@@ -88,6 +90,7 @@ function parseEntry(value: unknown): SavedEntry | null {
 		return null;
 	if (exitCode !== null && typeof exitCode !== 'number') return null;
 	if (signal !== undefined && typeof signal !== 'string') return null;
+	if (outcome !== undefined && outcome !== 'failed' && outcome !== 'interrupted') return null;
 	if (!Array.isArray(lines)) return null;
 	const parsed: LogLine[] = [];
 	for (const value of lines) {
@@ -99,6 +102,7 @@ function parseEntry(value: unknown): SavedEntry | null {
 		codeHash,
 		exitCode,
 		...(signal === undefined ? {} : { signal }),
+		...(outcome === undefined ? {} : { outcome }),
 		durationMs,
 		savedAt,
 		lines: parsed,

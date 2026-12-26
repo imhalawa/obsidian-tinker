@@ -18,7 +18,13 @@ describe('describeState', () => {
 			{ kind: 'failed', exitCode: null, signal: 'SIGSEGV', durationMs: 100 },
 			'Crashed (SIGSEGV) · 0.1 s',
 		],
+		[
+			'failed in a session, which has no exit code',
+			{ kind: 'failed', exitCode: null, signal: null, durationMs: 2500 },
+			'Failed · 2.5 s',
+		],
 		['stopped', { kind: 'stopped', durationMs: 5000 }, 'Stopped · 5.0 s'],
+		['interrupted', { kind: 'interrupted', durationMs: 3200 }, 'Interrupted · 3.2 s'],
 		[
 			'missing command',
 			{ kind: 'failed-to-start', reason: 'command-not-found', program: 'java', message: 'm' },
@@ -48,12 +54,12 @@ describe('describeState', () => {
 		[
 			'a run of a session that finished',
 			{ kind: 'finished', exitCode: 0, signal: null, durationMs: 420, runNumber: 3 },
-			'Finished [3] · 0.4 s',
+			'0.4 s',
 		],
 		[
 			'a run of a session that failed',
 			{ kind: 'failed', exitCode: 1, signal: null, durationMs: 2500, runNumber: 4 },
-			'Failed [4] · 2.5 s',
+			'Failed · exit 1 · 2.5 s',
 		],
 		[
 			'a session that was stopped',

@@ -45,6 +45,8 @@ function setup(saved: Record<string, unknown> = {}) {
 	});
 	const directory = new BarDirectory();
 	const requested: string[] = [];
+	const asked: string[] = [];
+	const restarted: string[] = [];
 	const listeners = new Set<() => void>();
 	const dependencies: BarDependencies = {
 		registry,
@@ -61,6 +63,9 @@ function setup(saved: Record<string, unknown> = {}) {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
 		},
+		canRestartJavaSession: (path, language, code) =>
+			asked.push(`${path}:${language}:${code}`) > 0,
+		restartJavaSession: (path) => void restarted.push(path),
 	};
 	return {
 		dependencies,
@@ -68,6 +73,8 @@ function setup(saved: Record<string, unknown> = {}) {
 		directory,
 		store,
 		requested,
+		asked,
+		restarted,
 		runs,
 		settings,
 		latest,
@@ -91,6 +98,19 @@ describe('createBarForBlock', () => {
 		code = 'v2';
 		bar.element.querySelector<HTMLButtonElement>('button')?.click();
 		expect(requested).toEqual(['a.md#1:java:v2']);
+	});
+
+	it('restarts the Java session of the note through the Restart button', () => {
+		const { dependencies, latest, asked, restarted } = setup();
+		const bar = createBarForBlock(dependencies, block('int a = 1;'), document);
+		document.body.append(bar.element);
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		latest.finish();
+		return Promise.resolve().then(() => {
+			expect(asked.at(-1)).toBe('a.md:java:int a = 1;');
+			bar.element.querySelector<HTMLButtonElement>('.tinker-restart')?.click();
+			expect(restarted).toEqual(['a.md']);
+		});
 	});
 
 	it('sets the terminal height from the settings', () => {

@@ -256,9 +256,59 @@ describe('session runner: how the block ends', () => {
 		finish({ kind: 'done', ok: false, n: 2, ms: 5 });
 		expect(await finishedResult(handle)).toMatchObject({
 			kind: 'exited',
-			exitCode: 1,
+			exitCode: null,
+			signal: null,
 			runNumber: 2,
 		});
+	});
+
+	it('says a block was interrupted when the driver reports an Interrupted error', async () => {
+		const { begin, reached, event, finish, output } = setup();
+		const handle = begin();
+		await reached();
+		event({ type: 'out', stream: 'stdout', text: 'started\n' });
+		event({
+			type: 'error',
+			kind: 'Interrupted',
+			line: 3,
+			text: 'Interrupted\n    at (block 1, line 3)',
+		});
+		finish({ kind: 'done', ok: false, n: 1, ms: 1200 });
+		expect(await finishedResult(handle)).toEqual({
+			kind: 'interrupted',
+			durationMs: 1200,
+			runNumber: 1,
+		});
+		expect(output).toEqual(['stdout:started\n']);
+	});
+
+	it('treats an exception of the user named Interrupted as a failure, with its text', async () => {
+		const { begin, reached, event, finish, output } = setup();
+		const handle = begin();
+		await reached();
+		const text = 'Interrupted: boom\n    at $JShell$3.do_it$(block 1, line 1)';
+		event({ type: 'error', kind: 'Interrupted', line: 1, text });
+		finish({ kind: 'done', ok: false, n: 1, ms: 5 });
+		expect(await finishedResult(handle)).toMatchObject({
+			kind: 'exited',
+			exitCode: null,
+			signal: null,
+		});
+		expect(output).toEqual([`stderr:${text}\n`]);
+	});
+
+	it('keeps the note that follows an interrupt, without the trace', async () => {
+		const { begin, reached, event, finish, output } = setup();
+		const handle = begin();
+		await reached();
+		event({
+			type: 'error',
+			kind: 'Interrupted',
+			text: 'Interrupted\n    at (block 1, line 3)\nSome threads are still running.',
+		});
+		finish({ kind: 'done', ok: false, n: 1, ms: 5 });
+		await finishedResult(handle);
+		expect(output).toEqual(['stderr:Some threads are still running.\n']);
 	});
 
 	it('fails when the block reported an error, even if the driver says it is done', async () => {
@@ -267,7 +317,7 @@ describe('session runner: how the block ends', () => {
 		await reached();
 		event({ type: 'error', kind: 'x', text: 'bad' });
 		finish({ kind: 'done', ok: true, n: 1, ms: 1 });
-		expect(await finishedResult(handle)).toMatchObject({ exitCode: 1 });
+		expect(await finishedResult(handle)).toMatchObject({ exitCode: null, signal: null });
 	});
 
 	it('says the variables are lost when the session ended during the block', async () => {

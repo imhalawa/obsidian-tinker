@@ -240,6 +240,13 @@ function stateAfter(result: RunResult): BlockState {
 			...(result.variablesLost ? { variablesLost: true } : {}),
 		};
 	}
+	if (result.kind === 'interrupted') {
+		return {
+			kind: 'interrupted',
+			durationMs: result.durationMs,
+			...(result.runNumber === undefined ? {} : { runNumber: result.runNumber }),
+		};
+	}
 	if (result.kind === 'failed-to-start') {
 		return {
 			kind: 'failed-to-start',
@@ -262,6 +269,9 @@ function stateAfter(result: RunResult): BlockState {
 function restoredState(saved: SavedRun): BlockState {
 	const { exitCode, durationMs } = saved;
 	const signal = saved.signal ?? null;
+	if (saved.outcome === 'interrupted') return { kind: 'interrupted', durationMs };
+	if (saved.outcome === 'failed')
+		return { kind: 'failed', exitCode: null, signal: null, durationMs };
 	if (exitCode === null && signal === null) return { kind: 'stopped', durationMs };
 	return { kind: exitCode === 0 ? 'finished' : 'failed', exitCode, signal, durationMs };
 }

@@ -111,6 +111,10 @@ export default class TinkerPlugin extends Plugin {
 		});
 		this.registry = registry;
 
+		const hasJavaSession = (note: string) =>
+			manager.sessions().some((open) => open.note === note && open.language === 'java');
+		const restartJava = (note: string) =>
+			void restartJavaSession(manager, note, (message) => void new Notice(message));
 		const dependencies: BarDependencies = {
 			registry,
 			directory: this.directory,
@@ -124,6 +128,10 @@ export default class TinkerPlugin extends Plugin {
 			holdKeys: () => holdAppKeys(this.app),
 			requestRun: (path, index, language, code) =>
 				void this.requestRun(registry, path, index, language, code),
+			canRestartJavaSession: (path, language, code) =>
+				runsInSession(language, code, this.settings.shareJavaDefinitions) &&
+				hasJavaSession(path),
+			restartJavaSession: (path) => restartJava(path),
 		};
 		this.bars = dependencies;
 		this.languageSignature = this.signature();
@@ -142,10 +150,8 @@ export default class TinkerPlugin extends Plugin {
 			requestRun: (path, index, language, code) =>
 				dependencies.requestRun(path, index, language, code),
 			notify: (message) => void new Notice(message),
-			hasJavaSession: (note) =>
-				manager.sessions().some((open) => open.note === note && open.language === 'java'),
-			restartJavaSession: (note) =>
-				void restartJavaSession(manager, note, (message) => void new Notice(message)),
+			hasJavaSession,
+			restartJavaSession: restartJava,
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 

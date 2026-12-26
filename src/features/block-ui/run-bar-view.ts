@@ -22,6 +22,10 @@ export interface RunBarContext {
 	holdKeys(): () => void;
 	onRun(): void;
 	onClear(): void;
+	/** True when the block runs in the shared Java session of its note, so the session can be restarted. */
+	canRestart(): boolean;
+	/** Ends the Java session of the note and starts a new one. Its variables are lost. */
+	onRestart(): void;
 	createSurface(container: HTMLElement): OutputSurface;
 }
 
@@ -46,6 +50,10 @@ function create<K extends keyof HTMLElementTagNameMap>(
 }
 
 let hintCount = 0;
+
+const hintStart = 'Type your input. Enter sends a line. Ctrl+D ends the input.';
+const stopHint = 'Ctrl+C stops the program.';
+const interruptHint = 'Ctrl+C interrupts the program and keeps the variables.';
 
 const caretKeys = new Set([
 	'ArrowLeft',
@@ -88,6 +96,10 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const runButton = run.button;
 	const stopButton = iconButton('stop', 'Stop', 'tinker-stop').button;
 	const clearButton = iconButton('clear', 'Clear output', 'tinker-clear').button;
+	const restart = iconButton('restart', 'Restart Java session', 'tinker-restart').button;
+	restart.hidden = true;
+	const runCount = create(controls, 'span', 'tinker-run-count');
+	runCount.hidden = true;
 	create(controls, 'span', 'tinker-language', context.language);
 	const result = create(controls, 'span', 'tinker-result');
 	const statusMark = create(result, 'span', 'tinker-mark');
@@ -113,7 +125,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		terminalRegion,
 		'span',
 		'tinker-visually-hidden',
-		'Type your input. Enter sends a line. Ctrl+D ends the input. Ctrl+C stops the program.',
+		`${hintStart} ${stopHint}`,
 	);
 	hint.id = `tinker-hint-${hintCount++}`;
 	field.setAttribute('aria-describedby', hint.id);
@@ -126,10 +138,21 @@ export function createRunBar(context: RunBarContext): RunBar {
 		return surface;
 	};
 	const stop = () => session.stop().catch(() => undefined);
+	// A block in a session is interrupted first, which keeps the variables. Stop ends the whole
+	// session, so it is only for a program that ignored the interrupt.
+	const interrupts = (): boolean => {
+		const { state } = session;
+		return session.canInterrupt && state.kind === 'running' && !state.interruptIgnored;
+	};
+	const interruptOrStop = () => {
+		if (interrupts()) session.interrupt();
+		else void stop();
+	};
 
 	runButton.addEventListener('click', () => context.onRun());
 	stopButton.addEventListener('click', () => void stop());
 	clearButton.addEventListener('click', () => context.onClear());
+	restart.addEventListener('click', () => context.onRestart());
 
 	const showDraft = () => surface?.setDraft(field.disabled ? null : field.value);
 	const sendLine = (line: string) => session.sendInput(line);
@@ -157,7 +180,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 			field.selectionStart === field.selectionEnd
 		) {
 			event.preventDefault();
-			void stop();
+			interruptOrStop();
 		} else if (
 			caretKeys.has(event.key) ||
 			((event.ctrlKey || event.metaKey) && caretLetters.has(event.key.toLowerCase()))
@@ -207,7 +230,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		if (ctrl && event.key.toLowerCase() === 'c') {
 			if (session.state.kind === 'running' && !selecting) {
 				event.preventDefault();
-				void stop();
+				interruptOrStop();
 			}
 		} else if (ctrl && event.key.toLowerCase() === 'd') {
 			if (session.inputOpen) {
@@ -271,7 +294,11 @@ export function createRunBar(context: RunBarContext): RunBar {
 		runButton.hidden = active;
 		stopButton.hidden = !active;
 		clearButton.hidden = active || !hasOutput;
+		// Asked only when the block is idle, because the answer reads the whole note.
+		restart.hidden = active || !context.canRestart();
 		terminalRegion.classList.toggle('tinker-waiting', waiting);
+		const hintText = `${hintStart} ${interrupts() ? interruptHint : stopHint}`;
+		if (hint.textContent !== hintText) hint.textContent = hintText;
 		const open = session.inputOpen;
 		if (field.disabled === open) {
 			field.disabled = !open;
@@ -286,8 +313,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const older = active ? false : context.isOlderCode();
 		const text = describeState(shownState, older) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
-		// A run of a session already says "Finished" in its text.
-		const worked = state.kind === 'finished' && !older && state.runNumber === undefined;
+		const worked = state.kind === 'finished' && !older;
 		const key = `${worked}|${text}`;
 		if (key !== shownStatus) {
 			shownStatus = key;
@@ -299,6 +325,13 @@ export function createRunBar(context: RunBarContext): RunBar {
 				context.document.createTextNode(text),
 			);
 		}
+		// Only a run of a session has a number. A block that runs on its own shows no count.
+		const count =
+			state.kind === 'finished' || state.kind === 'failed' || state.kind === 'interrupted'
+				? state.runNumber
+				: undefined;
+		runCount.hidden = count === undefined;
+		runCount.textContent = count === undefined ? '' : `run ${count}`;
 		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';
 		status.classList.toggle('tinker-error', failed);
 		const mark =

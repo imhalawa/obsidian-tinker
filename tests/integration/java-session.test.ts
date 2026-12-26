@@ -153,7 +153,7 @@ describe.skipIf(!hasJava)('Java blocks in one session', () => {
 		expect(registry.canInterrupt('two.md', 1)).toBe(true);
 		registry.interrupt('two.md', 1);
 		await stuck.settled();
-		expect(stuck.state).toMatchObject({ kind: 'failed', runNumber: 2 });
+		expect(stuck.state).toMatchObject({ kind: 'interrupted', runNumber: 2 });
 
 		registry.run('two.md', 2, 'java', 'survivor');
 		const after = registry.sessionFor('two.md', 2, '');

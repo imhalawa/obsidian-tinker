@@ -242,6 +242,13 @@ describe('BlockSession', () => {
 		expect(session.state.kind).toBe('stopped');
 	});
 
+	it('shows an interrupted run as interrupted, not as stopped or failed', async () => {
+		const { session, request, end } = setup();
+		session.run(request);
+		await end({ kind: 'interrupted', durationMs: 4, runNumber: 3 });
+		expect(session.state).toEqual({ kind: 'interrupted', durationMs: 4, runNumber: 3 });
+	});
+
 	it('does nothing when stop is pressed while idle', async () => {
 		const { session, calls } = setup();
 		await session.stop();
@@ -332,6 +339,19 @@ describe('BlockSession', () => {
 	])('restores %s with its kind', (_name, exitCode, expected) => {
 		const { session } = setup();
 		session.restore({ lines: [], exitCode, durationMs: 3 });
+		expect(session.state).toEqual(expected);
+	});
+
+	it.each([
+		[
+			'a failed session run',
+			'failed' as const,
+			{ kind: 'failed', exitCode: null, signal: null, durationMs: 3 },
+		],
+		['an interrupted run', 'interrupted' as const, { kind: 'interrupted', durationMs: 3 }],
+	])('restores %s by its saved outcome', (_name, outcome, expected) => {
+		const { session } = setup();
+		session.restore({ lines: [], exitCode: null, outcome, durationMs: 3 });
 		expect(session.state).toEqual(expected);
 	});
 

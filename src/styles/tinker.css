@@ -75,6 +75,21 @@
 	stroke-linejoin: round;
 }
 
+.tinker-run-count {
+	margin-left: var(--size-4-2);
+	padding: 0 var(--size-4-2);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	user-select: none;
+}
+
+.tinker-run-count[hidden] {
+	display: none;
+}
+
 .tinker-language {
 	margin-left: var(--size-4-2);
 	color: var(--text-muted);
