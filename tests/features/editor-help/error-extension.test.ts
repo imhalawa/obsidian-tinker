@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { EditorView } from '@codemirror/view';
+import { RangeSetBuilder, type Extension } from '@codemirror/state';
+import { Decoration, EditorView } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 import { createErrorExtension } from '../../../src/features/editor-help';
 import type { Diagnostic } from '../../../src/features/lsp';
@@ -11,7 +12,7 @@ interface Request {
 	startLines: number[];
 }
 
-function setup(start: { path?: string; doc?: string } = { path: 'a.md' }) {
+function setup(start: { path?: string; doc?: string; others?: Extension } = { path: 'a.md' }) {
 	const checked: Request[] = [];
 	const state = { open: 0, closed: 0, path: start.path };
 	let publish: (diagnostics: Diagnostic[]) => void = () => undefined;
@@ -33,7 +34,10 @@ function setup(start: { path?: string; doc?: string } = { path: 'a.md' }) {
 			},
 		},
 	});
-	const view = new EditorView({ doc: start.doc ?? note, extensions: help.extension });
+	const view = new EditorView({
+		doc: start.doc ?? note,
+		extensions: [help.extension, start.others ?? []],
+	});
 	const type = (before: string, text: string, userEvent: string | undefined = 'input.type') =>
 		view.dispatch({
 			changes: { from: view.state.doc.toString().indexOf(before), insert: text },
@@ -86,6 +90,26 @@ describe('the error extension', () => {
 		type('int a', ' ');
 		publish([error(9)]);
 		expect(marked()).toEqual(['x']);
+	});
+
+	it('keeps one underline over text the highlighter colours piece by piece', () => {
+		// Obsidian wraps each token of code in an element of its own, at a lower precedence than plugins.
+		const tokens = new RangeSetBuilder<Decoration>();
+		const doc = '```java\nString s = twice(2);\n```';
+		for (const token of ['twice', '(', '2', ')']) {
+			const from = doc.indexOf(token);
+			tokens.add(from, from + token.length, Decoration.mark({ class: 'token' }));
+		}
+		const others = EditorView.decorations.of(tokens.finish());
+		const { type, publish, marked } = setup({ path: 'a.md', doc, others });
+		type('String', ' ');
+		publish([
+			{
+				range: { start: { line: 0, character: 12 }, end: { line: 0, character: 20 } },
+				message: 'incompatible types',
+			},
+		]);
+		expect(marked()).toEqual(['twice(2)']);
 	});
 
 	it('takes the underline away when the error is gone', () => {
