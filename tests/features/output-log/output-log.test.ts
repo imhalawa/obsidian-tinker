@@ -205,4 +205,41 @@ describe('OutputLog', () => {
 		expect(log.lines().map((line) => line.text)).toEqual(['x', 'x', 'x', 'x', 'tail']);
 		expect(log.droppedLines).toBe(9_996);
 	});
+
+	it('keeps a held carriage return when the next chunk does not start a new line', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', '10%\r');
+		log.write('stdout', '20%');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: '10%\r20%' }]);
+	});
+
+	it('keeps a held carriage return when the line is already full', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', 'abc\r');
+		log.write('stdout', 'd');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'abc…' }]);
+	});
+
+	it('cuts the line when a held carriage return does not fit', () => {
+		const log = new OutputLog(10, 3);
+		log.write('stdout', 'ab\r');
+		log.write('stdout', 'cd');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'ab\r…' }]);
+	});
+
+	it('is not mid-line when only a carriage return is held', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'done\n');
+		log.write('stdout', '\r');
+		expect(log.endsWithPartialLine()).toBe(false);
+	});
+
+	it('drops a held carriage return when input is written', () => {
+		const log = new OutputLog(10);
+		log.write('stdout', 'done\n');
+		log.write('stdout', '\r');
+		log.writeInput('hi');
+		log.write('stdout', 'next\n');
+		expect(log.lines().map((line) => line.text)).toEqual(['done', 'hi', 'next']);
+	});
 });

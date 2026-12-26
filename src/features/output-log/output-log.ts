@@ -110,9 +110,7 @@ export class OutputLog {
 	}
 
 	endsWithPartialLine(): boolean {
-		return [this.pending.stdout, this.pending.stderr].some(
-			(line) => line.text !== '' || line.returnWaiting,
-		);
+		return this.countPending() > 0;
 	}
 
 	/** The last whole lines that fit in `maxBytes`, joined by newlines. */
