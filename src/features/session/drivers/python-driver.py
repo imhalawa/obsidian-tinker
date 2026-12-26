@@ -191,12 +191,29 @@ class FdCapture:
                         break
                 self.emit(pending[: len(pending) - keep])
                 pending = pending[len(pending) - keep :]
-        except BaseException:
-            # Tinker went away, or the process is ending. Nobody can be told.
-            pass
+        except BaseException as error:
+            # Writers must never block on a full pipe, so keep reading it.
+            self.alive = False
+            self.fence_seen.set()
+            self.drain(error)
         finally:
             self.alive = False
             self.fence_seen.set()
+
+    def drain(self, error):
+        if self.output is not None:
+            try:
+                self.output.protocol.note(
+                    "output capture stopped (%s: %s); output that skips print is lost"
+                    % (type(error).__name__, error)
+                )
+            except BaseException:
+                pass
+        try:
+            while os.read(self.reader_fd, 65536) != b"":
+                pass
+        except BaseException:
+            pass
 
     def emit(self, data):
         if data == b"":
