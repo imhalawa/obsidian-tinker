@@ -128,7 +128,7 @@ describe('run bar', () => {
 		const { button, status, bar } = setup();
 		expect(button('Run')).not.toBeNull();
 		expect(button('Stop')).toBeNull();
-		expect(status()).toBe('Ready');
+		expect(status()).toBe('');
 		expect(bar.element.getAttribute('aria-label')).toBe('Run bar for block 2, java');
 	});
 
@@ -227,7 +227,7 @@ describe('run bar', () => {
 		const { button, status, input, end } = setup();
 		button('Run')?.click();
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400 });
-		expect(status()).toBe('Exit 0 · 0.4 s');
+		expect(status()).toBe('0.4 s');
 		expect(button('Run again')).not.toBeNull();
 		expect(input()).toBeNull();
 	});
@@ -239,7 +239,7 @@ describe('run bar', () => {
 			exitCode: 0,
 			durationMs: 100,
 		});
-		expect(bar.status()).toBe('Output is from older code. Exit 0 · 0.1 s');
+		expect(bar.status()).toBe('Output is from older code. 0.1 s');
 	});
 
 	it('shows saved output in the terminal when the bar is created over a restored session', () => {

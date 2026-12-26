@@ -4,14 +4,10 @@ import type { BlockState } from '../../../src/features/block-session';
 
 describe('describeState', () => {
 	it.each<[string, BlockState, string]>([
-		['idle', { kind: 'idle' }, 'Ready'],
+		['idle', { kind: 'idle' }, ''],
 		['running', { kind: 'running', startedAt: 0, waitingForInput: false }, 'Running'],
 		['waiting', { kind: 'running', startedAt: 0, waitingForInput: true }, 'Waiting for input'],
-		[
-			'finished',
-			{ kind: 'finished', exitCode: 0, signal: null, durationMs: 420 },
-			'Exit 0 · 0.4 s',
-		],
+		['finished', { kind: 'finished', exitCode: 0, signal: null, durationMs: 420 }, '0.4 s'],
 		[
 			'failed',
 			{ kind: 'failed', exitCode: 1, signal: null, durationMs: 2500 },
@@ -54,6 +50,6 @@ describe('describeState', () => {
 
 	it('says when the output is from older code', () => {
 		const state: BlockState = { kind: 'finished', exitCode: 0, signal: null, durationMs: 100 };
-		expect(describeState(state, true)).toBe('Output is from older code. Exit 0 · 0.1 s');
+		expect(describeState(state, true)).toBe('Output is from older code. 0.1 s');
 	});
 });
