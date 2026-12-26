@@ -217,4 +217,31 @@ describe('docs from the keyboard', () => {
 
 		expect(open()).toEqual([]);
 	});
+
+	it.each([
+		['PageDown', 100],
+		['PageUp', -100],
+	])('scrolls long docs with %s', async (key, by) => {
+		const { view, at, press, cursorTo } = setup();
+		cursorTo(at('add'));
+		press('F1');
+		await settle();
+		const docs = view.dom.querySelector<HTMLElement>('.tinker-docs-tooltip');
+		if (!docs) throw new Error('No docs on screen.');
+		Object.defineProperty(docs, 'clientHeight', { value: 100 });
+		Object.defineProperty(docs, 'scrollHeight', { value: 900 });
+		docs.scrollTop = 300;
+
+		expect(press(key)).toBe(true);
+		expect(docs.scrollTop).toBe(300 + by);
+	});
+
+	it('leaves the page keys to the editor when the docs need no scrolling', async () => {
+		const { at, press, cursorTo } = setup();
+		cursorTo(at('add'));
+		press('F1');
+		await settle();
+
+		expect(press('PageDown')).toBe(false);
+	});
 });

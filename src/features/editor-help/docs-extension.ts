@@ -2,6 +2,7 @@ import { completionStatus } from '@codemirror/autocomplete';
 import { Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
 	closeHoverTooltips,
+	getTooltip,
 	hoverTooltip,
 	keymap,
 	showTooltip,
@@ -53,7 +54,7 @@ function tooltip({ from, to }: Word, answer: Hover): Tooltip {
 
 /**
  * Docs of a Java name: in a tooltip while the pointer rests on it, beside any error there, and
- * for the name at the cursor on F1. Escape closes them.
+ * for the name at the cursor on F1. Page Up and Page Down scroll those, and Escape closes them.
  */
 export function createDocsExtension({ language, docs }: DocsExtensionOptions): DocsExtension {
 	async function ask(view: EditorView, word: Word, start: boolean): Promise<Tooltip | null> {
@@ -114,6 +115,15 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		return true;
 	}
 
+	/** Long docs scroll from the keyboard, which stays in the editor. */
+	function scroll(view: EditorView, direction: -1 | 1): boolean {
+		const shown = view.state.field(asked);
+		const box = shown && getTooltip(view, shown)?.dom;
+		if (!box || box.scrollHeight <= box.clientHeight) return false;
+		box.scrollTop += direction * box.clientHeight;
+		return true;
+	}
+
 	/** Tells whether an answer that is still on its way is still wanted. */
 	const watch = ViewPlugin.define((view) => {
 		let questions = 0;
@@ -151,6 +161,8 @@ export function createDocsExtension({ language, docs }: DocsExtensionOptions): D
 		keymap.of([
 			{ key: 'F1', run: showAtCursor },
 			{ key: 'Escape', run: close },
+			{ key: 'PageDown', run: (view) => scroll(view, 1) },
+			{ key: 'PageUp', run: (view) => scroll(view, -1) },
 		]),
 	);
 
