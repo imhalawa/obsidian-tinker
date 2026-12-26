@@ -41,6 +41,8 @@ export interface LspClient {
 
 const defaultTimeoutMs = 10_000;
 const defaultInitializeTimeoutMs = 60_000;
+/** The longest a client with default options waits for a response. */
+export const longestRequestTimeoutMs = Math.max(defaultTimeoutMs, defaultInitializeTimeoutMs);
 const internalError = -32603;
 const methodNotFound = -32601;
 

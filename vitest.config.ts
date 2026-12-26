@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { javaHelperVitePlugin } from './scripts/java-helper-module.mjs';
 
 export default defineConfig({
+	plugins: [javaHelperVitePlugin(`${import.meta.dirname}/src/features/java-help/helper`)],
 	resolve: {
 		alias: {
 			obsidian: `${import.meta.dirname}/tests/mocks/obsidian.ts`,

@@ -1,0 +1,293 @@
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The editor helper. It speaks LSP over stdin and stdout and never runs the user's code.
+ * Nothing but protocol messages may go to stdout, so System.out is moved to stderr.
+ */
+public class TinkerJava {
+	static final int METHOD_NOT_FOUND = -32601;
+
+	static InputStream in;
+	static OutputStream out;
+	static boolean shutdownRequested;
+
+	public static void main(String[] args) throws IOException {
+		out = new BufferedOutputStream(new FileOutputStream(FileDescriptor.out));
+		System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
+		in = System.in;
+		String body;
+		while ((body = readMessage()) != null) {
+			try {
+				if (handle(body)) return;
+			} catch (RuntimeException broken) {
+				// A message that cannot be read gets no answer. The helper keeps serving.
+			}
+		}
+	}
+
+	/** Returns true when the helper must stop. */
+	static boolean handle(String body) throws IOException {
+		if (!(Json.parse(body) instanceof Map<?, ?> message)) return false;
+		Object method = message.get("method");
+		boolean isRequest = message.containsKey("id");
+		if ("exit".equals(method)) {
+			System.exit(shutdownRequested ? 0 : 1);
+			return true;
+		}
+		if (!isRequest) return false;
+		Object id = message.get("id");
+		if ("initialize".equals(method)) {
+			reply(id, capabilities());
+		} else if ("shutdown".equals(method)) {
+			shutdownRequested = true;
+			reply(id, null);
+		} else {
+			replyError(id, METHOD_NOT_FOUND, "Method not found: " + method);
+		}
+		return false;
+	}
+
+	/** Only what has a handler is advertised. No handler yet beyond the lifecycle. */
+	static Map<String, Object> capabilities() {
+		var result = new LinkedHashMap<String, Object>();
+		result.put("capabilities", new LinkedHashMap<String, Object>());
+		return result;
+	}
+
+	static void reply(Object id, Object result) throws IOException {
+		var message = new LinkedHashMap<String, Object>();
+		message.put("jsonrpc", "2.0");
+		message.put("id", id);
+		message.put("result", result);
+		write(Json.write(message));
+	}
+
+	static void replyError(Object id, int code, String text) throws IOException {
+		var error = new LinkedHashMap<String, Object>();
+		error.put("code", code);
+		error.put("message", text);
+		var message = new LinkedHashMap<String, Object>();
+		message.put("jsonrpc", "2.0");
+		message.put("id", id);
+		message.put("error", error);
+		write(Json.write(message));
+	}
+
+	// ---- framing: Content-Length counts bytes, not characters ----
+
+	static void write(String json) throws IOException {
+		byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+		out.write(("Content-Length: " + bytes.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+		out.write(bytes);
+		out.flush();
+	}
+
+	/** Returns the next message body, or null when input has closed. */
+	static String readMessage() throws IOException {
+		int length = -1;
+		for (;;) {
+			String line = readHeaderLine();
+			if (line == null) return null;
+			if (line.isEmpty()) {
+				if (length >= 0) break;
+				continue;
+			}
+			int colon = line.indexOf(':');
+			if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("content-length")) {
+				try {
+					length = Integer.parseInt(line.substring(colon + 1).trim());
+				} catch (NumberFormatException bad) {
+					length = -1;
+				}
+			}
+		}
+		byte[] body = in.readNBytes(length);
+		return body.length < length ? null : new String(body, StandardCharsets.UTF_8);
+	}
+
+	static String readHeaderLine() throws IOException {
+		var line = new ByteArrayOutputStream();
+		int next;
+		while ((next = in.read()) >= 0) {
+			if (next == '\n') {
+				String text = line.toString(StandardCharsets.UTF_8);
+				return text.endsWith("\r") ? text.substring(0, text.length() - 1) : text;
+			}
+			line.write(next);
+		}
+		return null;
+	}
+
+	// ---- a small JSON reader and writer ----
+
+	static final class Json {
+		private final String text;
+		private int at;
+
+		private Json(String text) {
+			this.text = text;
+		}
+
+		static Object parse(String text) {
+			var reader = new Json(text);
+			Object value = reader.value();
+			reader.space();
+			if (reader.at != text.length()) throw new IllegalArgumentException("Extra text after JSON");
+			return value;
+		}
+
+		private void space() {
+			while (at < text.length() && Character.isWhitespace(text.charAt(at))) at++;
+		}
+
+		private char peek() {
+			if (at >= text.length()) throw new IllegalArgumentException("Unexpected end of JSON");
+			return text.charAt(at);
+		}
+
+		private void expect(char wanted) {
+			if (peek() != wanted) throw new IllegalArgumentException("Expected " + wanted + " at " + at);
+			at++;
+		}
+
+		private Object value() {
+			space();
+			char first = peek();
+			if (first == '{') return object();
+			if (first == '[') return array();
+			if (first == '"') return string();
+			if (text.startsWith("true", at)) { at += 4; return Boolean.TRUE; }
+			if (text.startsWith("false", at)) { at += 5; return Boolean.FALSE; }
+			if (text.startsWith("null", at)) { at += 4; return null; }
+			return number();
+		}
+
+		private Map<String, Object> object() {
+			var map = new LinkedHashMap<String, Object>();
+			expect('{');
+			space();
+			if (peek() == '}') { at++; return map; }
+			for (;;) {
+				space();
+				String key = string();
+				space();
+				expect(':');
+				map.put(key, value());
+				space();
+				if (peek() == ',') { at++; continue; }
+				expect('}');
+				return map;
+			}
+		}
+
+		private List<Object> array() {
+			var list = new ArrayList<Object>();
+			expect('[');
+			space();
+			if (peek() == ']') { at++; return list; }
+			for (;;) {
+				list.add(value());
+				space();
+				if (peek() == ',') { at++; continue; }
+				expect(']');
+				return list;
+			}
+		}
+
+		private String string() {
+			expect('"');
+			var result = new StringBuilder();
+			for (;;) {
+				char next = text.charAt(at++);
+				if (next == '"') return result.toString();
+				if (next != '\\') { result.append(next); continue; }
+				char escaped = text.charAt(at++);
+				switch (escaped) {
+					case 'n' -> result.append('\n');
+					case 't' -> result.append('\t');
+					case 'r' -> result.append('\r');
+					case 'b' -> result.append('\b');
+					case 'f' -> result.append('\f');
+					case 'u' -> {
+						result.append((char) Integer.parseInt(text.substring(at, at + 4), 16));
+						at += 4;
+					}
+					default -> result.append(escaped);
+				}
+			}
+		}
+
+		private BigDecimal number() {
+			int start = at;
+			while (at < text.length() && "+-.eE0123456789".indexOf(text.charAt(at)) >= 0) at++;
+			return new BigDecimal(text.substring(start, at));
+		}
+
+		static String write(Object value) {
+			var result = new StringBuilder();
+			append(result, value);
+			return result.toString();
+		}
+
+		private static void append(StringBuilder result, Object value) {
+			switch (value) {
+				case null -> result.append("null");
+				case Map<?, ?> map -> {
+					result.append('{');
+					boolean first = true;
+					for (var entry : map.entrySet()) {
+						if (!first) result.append(',');
+						first = false;
+						quote(result, String.valueOf(entry.getKey()));
+						result.append(':');
+						append(result, entry.getValue());
+					}
+					result.append('}');
+				}
+				case List<?> list -> {
+					result.append('[');
+					for (int index = 0; index < list.size(); index++) {
+						if (index > 0) result.append(',');
+						append(result, list.get(index));
+					}
+					result.append(']');
+				}
+				case String text -> quote(result, text);
+				case BigDecimal number -> result.append(number.toPlainString());
+				default -> result.append(value);
+			}
+		}
+
+		private static void quote(StringBuilder result, String text) {
+			result.append('"');
+			for (int index = 0; index < text.length(); index++) {
+				char next = text.charAt(index);
+				switch (next) {
+					case '"' -> result.append("\\\"");
+					case '\\' -> result.append("\\\\");
+					case '\n' -> result.append("\\n");
+					case '\r' -> result.append("\\r");
+					case '\t' -> result.append("\\t");
+					default -> {
+						if (next < 0x20) result.append(String.format("\\u%04x", (int) next));
+						else result.append(next);
+					}
+				}
+			}
+			result.append('"');
+		}
+	}
+}

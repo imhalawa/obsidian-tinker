@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { setTimeout, clearTimeout } from 'node:timers';
-import { killLeftovers, killTree } from '../runner/kill-tree';
+import { killLeftovers, killTree } from '../runner';
 
 const defaultTimeoutMilliseconds = 30_000;
 const outputLimitBytes = 256 * 1024;
