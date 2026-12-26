@@ -109,6 +109,22 @@ describe('SessionRegistry with shared runs', () => {
 		expect(registry.sessionFor('a.md', 0, 'int x;').state).toEqual({ kind: 'waiting' });
 	});
 
+	it('does not save a block that still waits for its turn when the plugin unloads', () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'int x;');
+		started[0]?.listeners.onWaitingForTurn?.(true);
+		expect(registry.snapshotRunning()).toBe(false);
+		expect(store.find('a.md', 0, hashCode('int x;'))).toBeNull();
+	});
+
+	it('saves a block that runs in a session when the plugin unloads', () => {
+		const { registry, store, started } = setup();
+		registry.run('a.md', 0, 'java', 'int x;');
+		started[0]?.listeners.onOutput('stdout', 'hi\n');
+		expect(registry.snapshotRunning()).toBe(true);
+		expect(store.find('a.md', 0, hashCode('int x;'))).not.toBeNull();
+	});
+
 	it('interrupts a running block of a session, and says whether it can', () => {
 		const { registry, started } = setup();
 		registry.run('a.md', 0, 'java', 'int x;');

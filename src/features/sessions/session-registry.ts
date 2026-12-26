@@ -256,8 +256,8 @@ export class SessionRegistry {
 					lines: slot.session.log.lines(),
 				});
 				stored = true;
-			} else if (slot.saving) {
-				this.storeResult(slot, code);
+			} else if (slot.saving && this.storeResult(slot, code)) {
+				// A block that waits for its turn has no result yet, so there is nothing to keep.
 				stored = true;
 			}
 		}
