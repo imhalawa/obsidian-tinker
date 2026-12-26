@@ -300,4 +300,62 @@ describe('OutputLog', () => {
 		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
 		expect(log.droppedLines).toBe(1);
 	});
+
+	describe('an unfinished line on one stream and finished lines on the other', () => {
+		it('evicts the older pending stdout line for a finished stderr line', () => {
+			const log = new OutputLog(1);
+			log.write('stdout', 'old');
+			log.write('stderr', 'new\n');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+			expect(log.droppedLines).toBe(1);
+		});
+
+		it('keeps only the newest finished stderr lines while stdout stays unfinished', () => {
+			const log = new OutputLog(1);
+			log.write('stdout', 'old');
+			log.write('stderr', 'a\n');
+			log.write('stderr', 'b\n');
+			log.write('stderr', 'c\n');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'c' }]);
+			expect(log.droppedLines).toBe(3);
+		});
+
+		it('keeps the newest two with a limit of 2', () => {
+			const log = new OutputLog(2);
+			log.write('stdout', 'old');
+			log.write('stderr', 'a\n');
+			expect(log.lines()).toEqual([
+				{ stream: 'stderr', text: 'a' },
+				{ stream: 'stdout', text: 'old' },
+			]);
+			log.write('stderr', 'b\n');
+			log.write('stderr', 'c\n');
+			expect(log.lines()).toEqual([
+				{ stream: 'stderr', text: 'b' },
+				{ stream: 'stderr', text: 'c' },
+			]);
+			expect(log.droppedLines).toBe(2);
+		});
+
+		it('keeps an evicted pending line suppressed until its newline', () => {
+			const log = new OutputLog(1);
+			log.write('stdout', 'old');
+			log.write('stderr', 'new\n');
+			log.write('stdout', ' more');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+			log.write('stdout', ' end\n');
+			expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+			log.write('stdout', 'fresh');
+			expect(log.lines()).toEqual([{ stream: 'stdout', text: 'fresh' }]);
+		});
+
+		it('evicts the older pending stderr line for a finished stdout line', () => {
+			const log = new OutputLog(1);
+			log.write('stderr', 'old');
+			log.write('stdout', 'new\n');
+			log.write('stdout', 'newer\n');
+			expect(log.lines()).toEqual([{ stream: 'stdout', text: 'newer' }]);
+			expect(log.droppedLines).toBe(2);
+		});
+	});
 });
