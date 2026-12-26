@@ -89,6 +89,18 @@ public final class TinkerShell {
             + " if (b < 0) return -1;"
             + " buffer[offset] = (byte) b;"
             + " return 1; } }); }";
+    /**
+     * Run once in the remote process. When the driver ends, however it ends (a kill leaves no time for
+     * a clean up), the remote process halts at once. Without this a thread, a lock or a shutdown hook
+     * of the user's code can keep it running for good. The pid is the driver's, so the remote process
+     * needs no other way to know its parent.
+     */
+    static String watchDriver(long driverPid) {
+        return "{ java.util.Optional<ProcessHandle> driver = ProcessHandle.of(" + driverPid + "L);"
+                + " if (driver.isPresent()) { driver.get().onExit().thenRun(() -> Runtime.getRuntime().halt(0)); }"
+                + " else { Runtime.getRuntime().halt(0); } }";
+    }
+
     /** The remote Java process that runs the code writes and reads text as UTF-8. */
     static final String[] REMOTE_OPTIONS = {
         "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
@@ -1158,6 +1170,7 @@ public final class TinkerShell {
                 shell.eval("import " + name + ";");
             }
             shell.eval(INSTALL_INPUT);
+            shell.eval(watchDriver(ProcessHandle.current().pid()));
             shell.onShutdown(closed -> flag.set(true));
         }
 
@@ -1719,6 +1732,11 @@ public final class TinkerShell {
             Thread reader = new Thread(this::readLoop, "tinker-reader");
             reader.setDaemon(true);
             reader.start();
+            // A signal that asks the driver to end must take the Java process of the session along.
+            Runtime.getRuntime().addShutdownHook(new Thread(session::close, "tinker-shutdown"));
+            // Tinker may crash with the pipe still open (for example when a child holds it).
+            ProcessHandle.current().parent().ifPresent(
+                    parent -> parent.onExit().thenRun(this::leave));
             output.send(Json.object("type", "ready"));
             for (;;) {
                 Object next = runs.take();
@@ -1743,7 +1761,12 @@ public final class TinkerShell {
             } catch (IOException e) {
                 note("could not read: " + e);
             }
-            // Tinker closed the pipe. Leave even if a block still runs, and end the Java process of the session.
+            // Tinker closed the pipe.
+            leave();
+        }
+
+        /** Leaves even if a block still runs, and ends the Java process of the session first. */
+        private void leave() {
             session.close();
             output.flush();
             Runtime.getRuntime().halt(0);
