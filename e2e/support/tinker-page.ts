@@ -82,6 +82,35 @@ export class TinkerPage {
 		})()`);
 	}
 
+	/** Puts the cursor in the editor of the note on screen. Lines and columns start at 0. */
+	async setCursor(line: number, ch: number): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const editor = app.workspace.getMostRecentLeaf().view.editor;
+			editor.focus();
+			editor.setCursor({ line: ${line}, ch: ${ch} });
+			return true;
+		})()`);
+	}
+
+	line(line: number): Promise<string> {
+		return this.app.evaluate(`app.workspace.getMostRecentLeaf().view.editor.getLine(${line})`);
+	}
+
+	/** The labels in the completion popup; empty when there is no popup. */
+	completions(): Promise<string[]> {
+		return this.app.evaluate(
+			'[...activeDocument.querySelectorAll(".cm-tooltip-autocomplete .cm-completionLabel")].map((l) => l.textContent)',
+		);
+	}
+
+	async waitForCompletion(label: string): Promise<void> {
+		await waitFor(`the completion "${label}"`, async () =>
+			(await this.completions()).includes(label) ? true : null,
+		);
+		// The popup ignores accept keys for a moment after it opens.
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+
 	async setReadingView(reading: boolean): Promise<void> {
 		await this.app.evaluate(`(async () => {
 			const leaf = app.workspace.getMostRecentLeaf();
