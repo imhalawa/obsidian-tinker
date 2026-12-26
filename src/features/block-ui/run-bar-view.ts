@@ -51,6 +51,7 @@ function create<K extends keyof HTMLElementTagNameMap>(
 
 let hintCount = 0;
 
+const hintStart = 'Type your input. Enter sends a line. Ctrl+D ends the input.';
 const stopHint = 'Ctrl+C stops the program.';
 const interruptHint = 'Ctrl+C interrupts the program and keeps the variables.';
 
@@ -124,7 +125,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		terminalRegion,
 		'span',
 		'tinker-visually-hidden',
-		`Type your input. Enter sends a line. Ctrl+D ends the input. ${stopHint}`,
+		`${hintStart} ${stopHint}`,
 	);
 	hint.id = `tinker-hint-${hintCount++}`;
 	field.setAttribute('aria-describedby', hint.id);
@@ -296,10 +297,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 		// Asked only when the block is idle, because the answer reads the whole note.
 		restart.hidden = active || !context.canRestart();
 		terminalRegion.classList.toggle('tinker-waiting', waiting);
-		const keyHint = interrupts() ? interruptHint : stopHint;
-		const hintText = hint.textContent ?? '';
-		if (!hintText.endsWith(keyHint))
-			hint.textContent = hintText.replace(/Ctrl\+C .*$/, keyHint);
+		const hintText = `${hintStart} ${interrupts() ? interruptHint : stopHint}`;
+		if (hint.textContent !== hintText) hint.textContent = hintText;
 		const open = session.inputOpen;
 		if (field.disabled === open) {
 			field.disabled = !open;
