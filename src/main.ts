@@ -113,7 +113,7 @@ export default class TinkerPlugin extends Plugin {
 		this.registry?.disposeAll();
 	}
 
-	/** Saves the settings. Redraws the bars only when the set of languages changed. */
+	/** Saves the settings. Redraws the bars only when the languages or the code block options changed. */
 	async saveSettings(): Promise<void> {
 		await this.saveAll();
 		const { bars } = this;
@@ -126,7 +126,8 @@ export default class TinkerPlugin extends Plugin {
 	}
 
 	private signature(): string {
-		return this.settings.languages.map((entry) => entry.key).join('\n');
+		const { languages, showLineNumbers, wrapLines } = this.settings;
+		return [showLineNumbers, wrapLines, ...languages.map((entry) => entry.key)].join('\n');
 	}
 
 	private warnNotSaved(): void {
