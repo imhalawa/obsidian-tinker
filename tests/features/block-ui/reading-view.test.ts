@@ -33,6 +33,7 @@ function setup(readNote: () => Promise<string> = () => Promise.resolve(note)) {
 		registry,
 		directory,
 		getSettings: () => settings,
+		setTooltip: () => undefined,
 		requestRun: (_path, _index, _language, code) => {
 			requested.push(code);
 		},
