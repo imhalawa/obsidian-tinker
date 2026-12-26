@@ -1,4 +1,4 @@
-import { findFences } from '../blocks';
+import { fencesOf } from './fence-cache';
 import { findLanguage, type LanguageEntry } from '../language-map';
 
 export interface CodeLine {
@@ -10,7 +10,7 @@ export interface CodeLine {
 
 /** The code lines of every runnable block of a note, with the number each one shows. */
 export function codeLineNumbers(note: string, languages: readonly LanguageEntry[]): CodeLine[] {
-	return findFences(note).flatMap((fence) => {
+	return fencesOf(note).flatMap((fence) => {
 		if (!findLanguage(languages, fence.language)) return [];
 		const count = fence.closeLine - fence.openLine - 1;
 		return Array.from({ length: Math.max(count, 0) }, (_, position) => ({

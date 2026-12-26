@@ -1,5 +1,5 @@
-import { RangeSetBuilder, StateField, type EditorState } from '@codemirror/state';
-import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
+import { RangeSetBuilder, StateEffect, StateField, type EditorState } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, type DecorationSet } from '@codemirror/view';
 import type { TinkerSettings } from '../settings';
 import { codeLineNumbers } from './code-lines';
 
@@ -29,6 +29,22 @@ export function numberedLineDecorations(
 	return builder.finish();
 }
 
+/** Tells the line numbers of one editor to be drawn again with the settings as they are now. */
+export const refreshLineNumbers = StateEffect.define<null>();
+
+/**
+ * Redraws the line numbers when a setting changes, so the editor and its run bars stay as they are.
+ * `onSettingsChange` returns a function that stops listening.
+ */
+export function createLineNumberRefresh(onSettingsChange: (listener: () => void) => () => void) {
+	return ViewPlugin.define((view) => {
+		const stop = onSettingsChange(() =>
+			view.dispatch({ effects: refreshLineNumbers.of(null) }),
+		);
+		return { destroy: stop };
+	});
+}
+
 /**
  * Line numbers and line wrapping for the code of runnable blocks while editing.
  * `isNote` says whether the editor shows a note. Canvas cards and popovers do not, and get none.
@@ -42,7 +58,9 @@ export function createLineNumberExtension(
 	return StateField.define<DecorationSet>({
 		create: build,
 		update: (value, transaction) =>
-			transaction.docChanged || isNote(transaction.startState) !== isNote(transaction.state)
+			transaction.docChanged ||
+			transaction.effects.some((effect) => effect.is(refreshLineNumbers)) ||
+			isNote(transaction.startState) !== isNote(transaction.state)
 				? build(transaction.state)
 				: value,
 		provide: (field) => EditorView.decorations.from(field),
