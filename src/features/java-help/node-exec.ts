@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { setTimeout, clearTimeout } from 'node:timers';
-import { killTree } from '../runner/kill-tree';
+import { killLeftovers, killTree } from '../runner/kill-tree';
 
 const defaultTimeoutMilliseconds = 30_000;
 const outputLimitBytes = 256 * 1024;
+const settleGraceMilliseconds = 300;
 
 export interface NodeExecOptions {
 	/** How long the program may run before its whole process tree is killed. */
@@ -49,29 +50,40 @@ export function nodeExec(
 		const timer = setTimeout(() => {
 			timedOut = true;
 			void killTree(child).finally(() => {
+				killLeftovers(child);
 				settle(() =>
 					reject(new Error(`${program} timed out after ${timeoutMilliseconds} ms`)),
 				);
 			});
 		}, timeoutMilliseconds);
 		child.once('error', (error) => {
+			killLeftovers(child);
 			settle(() => reject(new Error(error.message, { cause: error })));
 		});
-		child.once('close', (code, signal) => {
-			if (timedOut) return;
-			settle(() => {
-				if (code === 0) {
-					resolve(
-						`${Buffer.concat(chunks.stdout).toString('utf8')}\n${Buffer.concat(chunks.stderr).toString('utf8')}`,
-					);
-				} else {
-					const how = signal ? `signal ${signal}` : `code ${code}`;
-					const detail = Buffer.concat(chunks.stderr).toString('utf8').trim();
-					reject(
-						new Error(`${program} exited with ${how}${detail ? `: ${detail}` : ''}`),
-					);
-				}
-			});
+		child.once('exit', (code, signal) => {
+			// Whatever the program left behind may hold the pipes open: kill it, then give the
+			// pipes a moment to hand over what is left instead of waiting for the timeout.
+			killLeftovers(child);
+			const finish = () => {
+				if (timedOut) return;
+				settle(() => {
+					if (code === 0) {
+						resolve(
+							`${Buffer.concat(chunks.stdout).toString('utf8')}\n${Buffer.concat(chunks.stderr).toString('utf8')}`,
+						);
+					} else {
+						const how = signal ? `signal ${signal}` : `code ${code}`;
+						const detail = Buffer.concat(chunks.stderr).toString('utf8').trim();
+						reject(
+							new Error(
+								`${program} exited with ${how}${detail ? `: ${detail}` : ''}`,
+							),
+						);
+					}
+				});
+			};
+			child.once('close', finish);
+			setTimeout(finish, settleGraceMilliseconds);
 		});
 	});
 }
