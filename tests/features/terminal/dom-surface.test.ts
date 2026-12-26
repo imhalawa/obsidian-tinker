@@ -166,6 +166,34 @@ describe('DOM output surface', () => {
 		).toEqual(['e', 'f', 'g']);
 	});
 
+	it('does not hold an endless escape code in memory', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}`);
+		surface.write('stdout', 'hello\n');
+		expect(lines().join('')).toContain('hello');
+	});
+
+	it('adds the cut marker once when a chunk fills the line exactly', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcde');
+		surface.write('stdout', 'f');
+		surface.write('stdout', 'g');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
+	});
+
+	it('does not count the open line twice when one write holds more than fit', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3 });
+		surface.write('stdout', 'x');
+		surface.write('stdout', 'a\nb\nc\nd\ne\nf\n');
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'3 earlier lines dropped',
+		);
+	});
+
 	it('clears everything including a half-written escape code', () => {
 		const { surface, lines } = setup();
 		surface.write('stdout', 'a\u001b[');

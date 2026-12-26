@@ -15,10 +15,14 @@ interface OpenLine {
 	element: HTMLElement;
 	stream: Stream;
 	length: number;
+	cut: boolean;
 }
 
 const defaultMaxLineLength = 20_000;
 const compactAfter = 1000;
+/** A color or cursor code is short. A longer unfinished one is noise, not worth keeping. */
+const longestUnfinishedEscape = 64;
+const cutMarker = '…';
 
 /** Shows program output as lines of text in an element the plugin owns. */
 export function createDomSurface(
@@ -77,23 +81,26 @@ export function createDomSurface(
 
 	const append = (stream: Stream, text: string) => {
 		if (open && open.stream !== stream && stream !== 'input') open = null;
-		const line = open ?? { element: newLine(), stream, length: 0 };
+		const line = open ?? { element: newLine(), stream, length: 0, cut: false };
 		open = line;
 		if (text === '') return;
 		if (returnPending && stream !== 'input') {
 			line.element.textContent = '';
 			line.length = 0;
+			line.cut = false;
 		}
 		if (stream !== 'input') returnPending = false;
+		if (line.cut) return;
 		const room = maxLineLength - line.length;
-		if (room <= 0) return;
 		const cut = text.length > room;
 		const span = document.createElement('span');
 		span.className =
 			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
-		span.textContent = cut ? `${text.slice(0, room)}…` : text;
+		span.textContent =
+			room <= 0 ? cutMarker : cut ? `${text.slice(0, room)}${cutMarker}` : text;
 		line.element.append(span);
-		line.length += cut ? maxLineLength : text.length;
+		line.cut = cut || room <= 0;
+		line.length += cut ? room : room <= 0 ? 0 : text.length;
 	};
 
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
@@ -104,11 +111,15 @@ export function createDomSurface(
 			const { complete, unfinished } = splitUnfinishedEscape(
 				unfinishedEscape[stream] + rawText,
 			);
-			unfinishedEscape[stream] = unfinished;
+			unfinishedEscape[stream] =
+				unfinished.length > longestUnfinishedEscape ? '' : unfinished;
 			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
 			const worthKeeping = options.maxLines + 1;
 			if (pieces.length > worthKeeping) {
-				dropped += pieces.length - worthKeeping;
+				const continuesOpenLine =
+					open !== null && (open.stream === stream || stream === 'input');
+				// The open line is dropped later by `trim`, which counts it.
+				dropped += pieces.length - worthKeeping - (continuesOpenLine ? 1 : 0);
 				pieces = pieces.slice(pieces.length - worthKeeping);
 				open = null;
 				returnPending = false;
