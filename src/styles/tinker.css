@@ -232,6 +232,10 @@
 	border: 1px solid var(--text-faint);
 }
 
+.tinker-terminal:not(.tinker-waiting, :focus-within) .tinker-caret {
+	visibility: hidden;
+}
+
 .tinker-terminal:focus-within .tinker-caret {
 	background: var(--interactive-accent);
 	border-color: var(--interactive-accent);
