@@ -38,7 +38,8 @@ final class Completion {
 	/** The items in the order to list them. An import goes before `importLine` of the note. */
 	record Found(List<Item> items, int importLine) {}
 
-	private static final String MARK = "$Here";
+	/** Stands in the code where something is looked for. */
+	static final String MARK = "$Here";
 	private static final int LIMIT = 200;
 	/** After one of these the marker needs no `;`. */
 	private static final String SEPARATORS = ";),.](=<>+-*/&|?:{[";
@@ -86,30 +87,16 @@ final class Completion {
 	}
 
 	/** The brackets that are open at the end of the code, closed, with the `;` a statement needs. */
-	private static String closers(String code) {
+	static String closers(String code) {
 		var open = new ArrayDeque<Character>();
-		for (int at = 0; at < code.length(); at++) {
-			char next = code.charAt(at);
-			if (code.startsWith("//", at)) {
-				at = code.indexOf('\n', at);
-			} else if (code.startsWith("/*", at)) {
-				at = code.indexOf("*/", at + 2) + 1;
-				if (at == 0) at = -1;
-			} else if (code.startsWith("\"\"\"", at)) {
-				at = code.indexOf("\"\"\"", at + 3) + 2;
-				if (at == 1) at = -1;
-			} else if (next == '"' || next == '\'') {
-				for (at++; at < code.length() && code.charAt(at) != next && code.charAt(at) != '\n'; at++) {
-					if (code.charAt(at) == '\\') at++;
-				}
-			} else if (next == '(' || next == '[' || next == '{') {
+		Code.walk(code, 0, (at, next) -> {
+			if (next == '(' || next == '[' || next == '{') {
 				open.push(next);
 			} else if ((next == ')' || next == ']' || next == '}') && !open.isEmpty()) {
 				open.pop();
 			}
-			// What is not closed runs to the end.
-			if (at < 0) break;
-		}
+			return true;
+		});
 		var closed = new StringBuilder();
 		boolean ended = false;
 		for (char bracket : open) {
@@ -120,6 +107,30 @@ final class Completion {
 			closed.append(bracket == '(' ? ')' : bracket == '[' ? ']' : '}');
 		}
 		return ended ? closed.toString() : closed.append(';').toString();
+	}
+
+	/** Where the marker is in one reading, or null. */
+	static TreePath marker(Splitter.Reading reading) {
+		var found = new TreePath[1];
+		new TreePathScanner<Void, Void>() {
+			@Override
+			public Void visitIdentifier(IdentifierTree tree, Void unused) {
+				if (tree.getName().contentEquals(MARK)) found[0] = getCurrentPath();
+				return null;
+			}
+
+			@Override
+			public Void visitMemberSelect(MemberSelectTree tree, Void unused) {
+				if (tree.getIdentifier().contentEquals(MARK)) found[0] = getCurrentPath();
+				return super.visitMemberSelect(tree, unused);
+			}
+
+			@Override
+			public Void visitErroneous(ErroneousTree tree, Void unused) {
+				return scan(tree.getErrorTrees(), unused);
+			}
+		}.scan(reading.unit(), null);
+		return found[0];
 	}
 
 	/** A method shows its signature with the fewest parameters, and how many more there are. */
@@ -159,34 +170,11 @@ final class Completion {
 			this.joined = joined;
 			reading = Joiner.analyze(joined);
 			elements = reading.task().getElements();
-			path = marker();
+			path = marker(reading);
 		}
 
 		static Search in(String marked, List<Integer> starts) {
 			return new Search(Joiner.join(marked, starts));
-		}
-
-		private TreePath marker() {
-			var found = new TreePath[1];
-			new TreePathScanner<Void, Void>() {
-				@Override
-				public Void visitIdentifier(IdentifierTree tree, Void unused) {
-					if (tree.getName().contentEquals(MARK)) found[0] = getCurrentPath();
-					return null;
-				}
-
-				@Override
-				public Void visitMemberSelect(MemberSelectTree tree, Void unused) {
-					if (tree.getIdentifier().contentEquals(MARK)) found[0] = getCurrentPath();
-					return super.visitMemberSelect(tree, unused);
-				}
-
-				@Override
-				public Void visitErroneous(ErroneousTree tree, Void unused) {
-					return scan(tree.getErrorTrees(), unused);
-				}
-			}.scan(reading.unit(), null);
-			return found[0];
 		}
 
 		Found found(String typed) {
