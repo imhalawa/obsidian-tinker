@@ -392,6 +392,12 @@ export function createDomSurface(
 				keepCaretInView();
 			}
 		},
+		setDraft(text) {
+			draftText = text;
+			placeDraft();
+			// Typing must always be seen, even when the output was scrolled up.
+			if (text !== null) root.scrollTop = root.scrollHeight;
+		},
 		clear() {
 			draftText = null;
 			root.textContent = '';
