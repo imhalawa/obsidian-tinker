@@ -221,10 +221,9 @@ class FdCapture:
             try:
                 os.write(self.writer_fd, self.marker)
             except OSError:
-                self.alive = False
                 return
-            if not self.fence_seen.wait(FENCE_TIMEOUT):
-                self.alive = False
+            # On a timeout the reader may only be slow. It clears `alive` itself if it died.
+            self.fence_seen.wait(FENCE_TIMEOUT)
 
     def settle(self, received_before):
         """Waits for output of a child that just ended, up to a short limit."""

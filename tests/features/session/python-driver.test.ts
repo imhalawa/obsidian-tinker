@@ -450,6 +450,24 @@ describe('Python driver: output of child processes and raw writes', () => {
 		expect(joinedOut(messages)).toBe('raw printed\n');
 	});
 
+	it('keeps ordering after one fence timed out', async () => {
+		const driver = await startReady();
+		await driver.run(
+			findCapture +
+				'driver_globals["FENCE_TIMEOUT"] = 0.2\nslow_emit(0.5, 1)\nos.write(1, b"a")\nprint("b")\n',
+		);
+		const messages = await driver.run(
+			findCapture +
+				'time.sleep(0.8)\n' +
+				'slow_emit(0.1)\n' +
+				"os.write(1, b'c')\n" +
+				"print('d')\n" +
+				'cap.alive',
+		);
+		expect(joinedOut(messages)).toBe('cd\n');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': 'True' }]);
+	}, 20000);
+
 	it('still prints many lines fast', async () => {
 		const driver = await startReady();
 		const started = Date.now();
