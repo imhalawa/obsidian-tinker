@@ -8,6 +8,8 @@ const defaults = {
 	maxOutputLines: 5000,
 	terminalLines: 16,
 	waitingMilliseconds: 400,
+	showLineNumbers: true,
+	wrapLines: true,
 };
 
 describe('parseSettings', () => {
@@ -26,6 +28,8 @@ describe('parseSettings', () => {
 			maxOutputLines: 100,
 			terminalLines: 8,
 			waitingMilliseconds: 250,
+			showLineNumbers: false,
+			wrapLines: false,
 			languages: [{ key: 'node', command: 'node {file}', extension: 'js' }],
 		};
 		expect(parseSettings(saved, 'linux')).toEqual(saved);
@@ -98,5 +102,20 @@ describe('parseSettings', () => {
 			['Go', 'b'],
 			['rust', 'd'],
 		]);
+	});
+
+	it('shows line numbers and wraps long lines unless the user turned that off', () => {
+		expect(parseSettings({}, 'linux')).toMatchObject({
+			showLineNumbers: true,
+			wrapLines: true,
+		});
+		expect(parseSettings({ showLineNumbers: false, wrapLines: false }, 'linux')).toMatchObject({
+			showLineNumbers: false,
+			wrapLines: false,
+		});
+		expect(parseSettings({ showLineNumbers: 'no', wrapLines: 0 }, 'linux')).toMatchObject({
+			showLineNumbers: true,
+			wrapLines: true,
+		});
 	});
 });

@@ -3,6 +3,8 @@ import { normalizeNewlines, skipEscapeRest, splitUnfinishedEscape, stripAnsi } f
 
 export interface DomSurfaceOptions {
 	maxLines: number;
+	/** True wraps long lines. False keeps each line whole and scrolls sideways. */
+	wrap?: boolean;
 	/** Longest line shown. The rest of a longer line is cut, so one endless line cannot fill memory. */
 	maxLineLength?: number;
 }
@@ -45,11 +47,11 @@ function isLowSurrogate(code: number): boolean {
 export function createDomSurface(
 	container: HTMLElement,
 	options: DomSurfaceOptions,
-): OutputSurface {
+): OutputSurface & { setWrap(wrap: boolean): void } {
 	const document = container.ownerDocument;
 	const maxLineLength = options.maxLineLength ?? defaultMaxLineLength;
 	const root = document.createElement('div');
-	root.className = 'tinker-output';
+	root.className = options.wrap === false ? 'tinker-output tinker-nowrap' : 'tinker-output';
 	root.setAttribute('role', 'log');
 	root.setAttribute('tabindex', '0');
 	root.setAttribute('aria-live', 'off');
@@ -182,6 +184,20 @@ export function createDomSurface(
 		return `…${tail}`;
 	};
 
+	/**
+	 * Without wrapping, a long draft can run past the right edge. Only this box moves.
+	 * scrollIntoView would also scroll the note around it.
+	 */
+	const keepCaretInView = () => {
+		const caretBox = caret.getBoundingClientRect();
+		const rootBox = root.getBoundingClientRect();
+		// The visible part excludes the border and a vertical scrollbar.
+		const visibleLeft = rootBox.left + root.clientLeft;
+		const visibleRight = visibleLeft + root.clientWidth;
+		if (caretBox.right > visibleRight) root.scrollLeft += caretBox.right - visibleRight;
+		else if (caretBox.left < visibleLeft) root.scrollLeft -= visibleLeft - caretBox.left;
+	};
+
 	const placeDraft = () => {
 		detachDraft();
 		if (draftText === null) return;
@@ -230,13 +246,19 @@ export function createDomSurface(
 			});
 			trim();
 			placeDraft();
-			if (follow) root.scrollTop = root.scrollHeight;
+			if (follow) {
+				root.scrollTop = root.scrollHeight;
+				if (draftText !== null) keepCaretInView();
+			}
 		},
 		setDraft(text) {
 			draftText = text;
 			placeDraft();
 			// Typing must always be seen, even when the output was scrolled up.
-			if (text !== null) root.scrollTop = root.scrollHeight;
+			if (text !== null) {
+				root.scrollTop = root.scrollHeight;
+				keepCaretInView();
+			}
 		},
 		clear() {
 			draftText = null;
@@ -256,6 +278,11 @@ export function createDomSurface(
 		},
 		focus() {
 			root.focus();
+		},
+		setWrap(wrap) {
+			root.classList.toggle('tinker-nowrap', !wrap);
+			// A long draft can now run past the right edge.
+			if (draftText !== null) keepCaretInView();
 		},
 		dispose() {
 			root.remove();

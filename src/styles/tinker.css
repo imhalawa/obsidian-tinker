@@ -1,7 +1,11 @@
 /* Tinker run bar and terminal. One box under the code block, sized in the same steps as the editor. */
+.tinker-bar,
+.cm-line.tinker-code-line {
+	--tinker-gutter: calc(var(--size-4-9) + var(--size-4-1));
+	--tinker-pad: var(--size-4-3);
+}
+
 .tinker-bar {
-	--tinker-gutter: 40px;
-	--tinker-pad: 12px;
 	margin: 0 0 var(--size-4-3);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
@@ -17,7 +21,7 @@
 	gap: 2px;
 	box-sizing: border-box;
 	min-height: 30px;
-	padding: 3px var(--tinker-pad) 3px 8px;
+	padding: var(--size-4-1) var(--tinker-pad) var(--size-4-1) var(--size-4-2);
 }
 
 .tinker-bar .tinker-button {
@@ -65,6 +69,13 @@
 	stroke-width: 2;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+
+.tinker-language {
+	margin-left: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	user-select: none;
 }
 
 .tinker-result {
@@ -147,6 +158,11 @@
 .tinker-bar .tinker-button:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: -2px;
+}
+
+.tinker-output.tinker-nowrap {
+	white-space: pre;
+	word-break: normal;
 }
 
 .tinker-line {
@@ -241,4 +257,33 @@
 .tinker-problems {
 	color: var(--text-error);
 	font-size: var(--font-ui-smaller);
+}
+
+/*
+ * Line numbers of runnable blocks while editing. Drawn by CSS, so they never reach the clipboard.
+ * The class is repeated to outweigh the theme's rules for code lines without using !important.
+ */
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line[data-tinker-line] {
+	position: relative;
+	padding-left: calc(var(--tinker-gutter) + var(--tinker-pad));
+}
+
+.cm-line.tinker-code-line[data-tinker-line]::before {
+	content: attr(data-tinker-line);
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	width: var(--tinker-gutter);
+	height: 100%;
+	padding-right: var(--size-4-2);
+	text-align: right;
+	color: var(--text-muted);
+	border-right: var(--border-width) solid var(--background-modifier-border);
+	user-select: none;
+	pointer-events: none;
+}
+
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line.tinker-code-nowrap {
+	white-space: pre;
 }

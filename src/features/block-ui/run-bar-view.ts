@@ -8,6 +8,8 @@ export interface RunBarContext {
 	/** The document that will hold the bar. Popout windows have their own. */
 	document: Document;
 	session: BlockSession;
+	/** The language word shown quietly in the bar, such as `java`. */
+	language: string;
 	/** Says what the block is, for screen readers: "block 2, java". */
 	blockLabel: string;
 	isOlderCode(): boolean;
@@ -86,6 +88,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const runButton = run.button;
 	const stopButton = iconButton('stop', 'Stop', 'tinker-stop').button;
 	const clearButton = iconButton('clear', 'Clear output', 'tinker-clear').button;
+	create(controls, 'span', 'tinker-language', context.language);
 	const result = create(controls, 'span', 'tinker-result');
 	const statusMark = create(result, 'span', 'tinker-mark');
 	statusMark.setAttribute('aria-hidden', 'true');
