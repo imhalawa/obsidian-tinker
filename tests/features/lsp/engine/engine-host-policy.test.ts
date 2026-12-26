@@ -68,6 +68,7 @@ function setup() {
 			return transport;
 		},
 		idleMs: 1000,
+		requestTimeoutMs: 1000,
 		timers: clock.timers,
 		now: clock.now,
 		crashLimit: { crashes: 2, withinMs: 60_000 },
@@ -103,6 +104,7 @@ describe('createEngineHost with a transport', () => {
 		const host = createEngineHost({
 			start: () => new Promise<FakeTransport>((resolve) => (release = resolve)),
 			idleMs: 1000,
+			requestTimeoutMs: 1000,
 		});
 		const pending = host.use();
 		host.dispose();
@@ -113,7 +115,11 @@ describe('createEngineHost with a transport', () => {
 
 	it('still takes a Worker', async () => {
 		const worker = new FakeWorker();
-		const host = createEngineHost({ start: () => worker, idleMs: 1000 });
+		const host = createEngineHost({
+			start: () => worker,
+			idleMs: 1000,
+			requestTimeoutMs: 1000,
+		});
 		(await host.use()).send('x');
 		expect(worker.posted).toEqual(['x']);
 		host.dispose();
@@ -192,6 +198,7 @@ describe('createEngineHost crash limit', () => {
 				throw new Error('cannot start');
 			},
 			idleMs: 1000,
+			requestTimeoutMs: 1000,
 			crashLimit: { crashes: 2, withinMs: 60_000 },
 		});
 		await expect(host.use()).rejects.toThrow('cannot start');
@@ -209,6 +216,7 @@ describe('createEngineHost crash limit', () => {
 				return worker;
 			},
 			idleMs: 1000,
+			requestTimeoutMs: 1000,
 		});
 		for (let round = 0; round < 4; round++) {
 			await host.use();

@@ -7,6 +7,10 @@ export interface BarDependencies {
 	registry: SessionRegistry;
 	directory: BarDirectory;
 	getSettings(): TinkerSettings;
+	/** Shows a tooltip on hover. Called again with new words when a button is renamed. */
+	setTooltip(element: HTMLElement, text: string): void;
+	/** Keeps the app's hotkeys from editing the note while the output has focus. Returns the call that gives them back. */
+	holdKeys(): () => void;
 	/** Asks for the first-run notice when needed, then runs. */
 	requestRun(path: string, index: number, language: string, code: string): void;
 }

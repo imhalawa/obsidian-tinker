@@ -16,7 +16,9 @@ import { SavedOutputStore } from './features/saved-output';
 import { SessionRegistry } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
+import { holdAppKeys } from './obsidian-adapter/key-scope';
 import { windowScheduler } from './obsidian-adapter/scheduler';
+import { setHoverTooltip } from './obsidian-adapter/tooltip';
 import { vaultFolder } from './obsidian-adapter/vault-folder';
 
 export default class TinkerPlugin extends Plugin {
@@ -65,6 +67,8 @@ export default class TinkerPlugin extends Plugin {
 			registry,
 			directory: this.directory,
 			getSettings: () => this.settings,
+			setTooltip: setHoverTooltip,
+			holdKeys: () => holdAppKeys(this.app),
 			requestRun: (path, index, language, code) =>
 				void this.requestRun(registry, path, index, language, code),
 		};

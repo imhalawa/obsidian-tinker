@@ -42,7 +42,8 @@ function setup() {
 				return entry;
 			},
 			clearTimeout(handle) {
-				timeouts.splice(timeouts.indexOf(handle as (typeof timeouts)[number]), 1);
+				const index = timeouts.indexOf(handle as (typeof timeouts)[number]);
+				if (index >= 0) timeouts.splice(index, 1);
 			},
 		},
 		now: () => now,
@@ -78,5 +79,22 @@ describe('createJavaEngineHost', () => {
 		await host.use();
 		children[1]?.emit('exit', 1, null);
 		await expect(host.use()).rejects.toBeInstanceOf(EngineUnavailableError);
+	});
+
+	it('waits out the longest client timeout before it counts Java as idle', async () => {
+		const { host, timeouts } = setup();
+		(await host.use()).send('{"jsonrpc":"2.0","id":1,"method":"initialize"}');
+		expect(timeouts.map((timer) => timer.ms)).toEqual([60_000]);
+	});
+
+	it('counts Java as idle again once it answers', async () => {
+		const { host, children, timeouts } = setup();
+		const transport = await host.use();
+		const answered = new Promise((resolve) => transport.onMessage(resolve));
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"initialize"}');
+		const body = '{"jsonrpc":"2.0","id":1,"result":null}';
+		children[0]?.stdout?.push(`Content-Length: ${body.length}\r\n\r\n${body}`);
+		await answered;
+		expect(timeouts.map((timer) => timer.ms)).toEqual([600_000]);
 	});
 });

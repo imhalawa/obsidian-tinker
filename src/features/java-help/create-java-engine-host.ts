@@ -1,6 +1,11 @@
 import { tmpdir } from 'node:os';
 import { javaHelperSources } from 'tinker-java-helper';
-import { createEngineHost, type EngineHost, type EngineTimers } from '../lsp';
+import {
+	createEngineHost,
+	longestRequestTimeoutMs,
+	type EngineHost,
+	type EngineTimers,
+} from '../lsp';
 import { startJavaHelper, type SpawnProgram } from './start-helper';
 
 const idleMilliseconds = 10 * 60 * 1000;
@@ -31,6 +36,7 @@ export function createJavaEngineHost(options: JavaEngineHostOptions): EngineHost
 				spawn: options.spawn,
 			}),
 		idleMs: idleMilliseconds,
+		requestTimeoutMs: longestRequestTimeoutMs,
 		crashLimit: { crashes: 2, withinMs: crashWindowMilliseconds },
 		timers: options.timers,
 		now: options.now,

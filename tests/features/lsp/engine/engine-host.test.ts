@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createLspClient } from '../../../../src/features/lsp/client';
 import { createEngineHost, type EngineTimers } from '../../../../src/features/lsp/engine';
 import { FakeWorker } from './fake-worker';
 
@@ -37,7 +38,7 @@ function crashSoon(worker: FakeWorker) {
 		.then(() => worker.emit('error', {}));
 }
 
-function setup(idleMs = 1000) {
+function setup(idleMs = 1000, requestTimeoutMs = 60_000) {
 	const workers: FakeWorker[] = [];
 	const clock = fakeTimers();
 	const host = createEngineHost({
@@ -47,6 +48,7 @@ function setup(idleMs = 1000) {
 			return worker;
 		},
 		idleMs,
+		requestTimeoutMs,
 		timers: clock.timers,
 	});
 	return { host, workers, clock };
@@ -70,6 +72,7 @@ describe('createEngineHost', () => {
 		const host = createEngineHost({
 			start: () => Promise.resolve(worker),
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: fakeTimers().timers,
 		});
 		const transport = await host.use();
@@ -158,6 +161,7 @@ describe('createEngineHost', () => {
 		const host = createEngineHost({
 			start: () => new Promise<FakeWorker>((resolve) => (release = resolve)),
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: fakeTimers().timers,
 		});
 		const pending = host.use();
@@ -176,6 +180,7 @@ describe('createEngineHost', () => {
 				return new FakeWorker();
 			},
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: fakeTimers().timers,
 		});
 		await expect(host.use()).rejects.toThrow('no worker');
@@ -197,6 +202,7 @@ describe('createEngineHost', () => {
 		const host = createEngineHost({
 			start: () => new Promise<FakeWorker>((resolve) => (release = resolve)),
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: fakeTimers().timers,
 		});
 		const second = host.use();
@@ -219,6 +225,7 @@ describe('createEngineHost', () => {
 				return Promise.resolve(worker);
 			},
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: fakeTimers().timers,
 		});
 		const transport = await host.use();
@@ -238,11 +245,12 @@ describe('createEngineHost', () => {
 				return Promise.resolve(worker);
 			},
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: clock.timers,
 		});
-		await host.use();
+		await expect(host.use()).rejects.toThrow('closed right after');
 		clock.advance(1000);
-		// Only the second engine's own idle stop ran.
+		// No idle timer was armed for either closed engine.
 		expect(workers[0]?.terminated).toBe(1);
 		expect(workers[1]?.terminated).toBe(1);
 	});
@@ -257,6 +265,7 @@ describe('createEngineHost', () => {
 				return Promise.resolve(worker);
 			},
 			idleMs: 1000,
+			requestTimeoutMs: 60_000,
 			timers: fakeTimers().timers,
 		});
 		const [first, second] = await Promise.all([host.use(), host.use()]);
@@ -274,5 +283,143 @@ describe('createEngineHost', () => {
 		workers[0]?.emit('error', {});
 		transport.onClose(handler);
 		expect(closes).toBe(1);
+	});
+
+	it('starts at most two engines for three callers when every engine crashes early', async () => {
+		const workers: FakeWorker[] = [];
+		const host = createEngineHost({
+			start: () => {
+				const worker = new FakeWorker();
+				workers.push(worker);
+				crashSoon(worker);
+				return Promise.resolve(worker);
+			},
+			idleMs: 1000,
+			requestTimeoutMs: 60_000,
+			timers: fakeTimers().timers,
+		});
+		const results = await Promise.allSettled([host.use(), host.use(), host.use()]);
+		expect(results.map((result) => result.status)).toEqual([
+			'rejected',
+			'rejected',
+			'rejected',
+		]);
+		expect(workers).toHaveLength(2);
+	});
+
+	it('does not stop the engine while a request waits for its response', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		clock.advance(5000);
+		expect(workers[0]?.terminated).toBe(0);
+	});
+
+	it('counts idle time from the last response when no request is left', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		clock.advance(5000);
+		workers[0]?.emit('message', { data: '{"jsonrpc":"2.0","id":1,"result":null}' });
+		clock.advance(999);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(1);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('waits for every outstanding request', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"a"}');
+		transport.send('{"jsonrpc":"2.0","id":2,"method":"b"}');
+		workers[0]?.emit('message', { data: '{"jsonrpc":"2.0","id":1,"result":null}' });
+		clock.advance(5000);
+		expect(workers[0]?.terminated).toBe(0);
+		workers[0]?.emit('message', { data: '{"jsonrpc":"2.0","id":2,"error":{}}' });
+		clock.advance(1000);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('restarts the idle wait when a notification is sent', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		clock.advance(800);
+		transport.send('{"jsonrpc":"2.0","method":"textDocument/didChange"}');
+		clock.advance(800);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(200);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('restarts the idle wait when a notification arrives', async () => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		clock.advance(800);
+		workers[0]?.emit('message', { data: '{"jsonrpc":"2.0","method":"window/logMessage"}' });
+		clock.advance(800);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(200);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('still hands every message to the caller handler', async () => {
+		const { host, workers } = setup();
+		const transport = await host.use();
+		const received: string[] = [];
+		transport.onMessage((message) => received.push(message));
+		workers[0]?.emit('message', { data: 'not json' });
+		workers[0]?.emit('message', { data: '{"id":1,"result":1}' });
+		expect(received).toEqual(['not json', '{"id":1,"result":1}']);
+	});
+
+	it('forgets outstanding requests when the engine restarts', async () => {
+		const { host, workers, clock } = setup(1000);
+		const first = await host.use();
+		first.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		workers[0]?.emit('error', {});
+		await host.use();
+		clock.advance(1000);
+		expect(workers[1]?.terminated).toBe(1);
+	});
+
+	it.each([
+		['no result or error', '{"jsonrpc":"2.0","id":1}'],
+		['both result and error', '{"jsonrpc":"2.0","id":1,"result":null,"error":{}}'],
+		['no jsonrpc version', '{"id":1,"result":null}'],
+		['a wrong jsonrpc version', '{"jsonrpc":"1.0","id":1,"result":null}'],
+	])('keeps waiting when a response has %s', async (_name, malformed) => {
+		const { host, workers, clock } = setup(1000);
+		const transport = await host.use();
+		transport.onMessage(() => undefined);
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		workers[0]?.emit('message', { data: malformed });
+		clock.advance(5000);
+		expect(workers[0]?.terminated).toBe(0);
+	});
+
+	it('gives up on a request after requestTimeoutMs and then stops when idle', async () => {
+		const { host, workers, clock } = setup(1000, 300);
+		const transport = await host.use();
+		transport.send('{"jsonrpc":"2.0","id":1,"method":"slow"}');
+		clock.advance(299);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(1);
+		clock.advance(999);
+		expect(workers[0]?.terminated).toBe(0);
+		clock.advance(1);
+		expect(workers[0]?.terminated).toBe(1);
+	});
+
+	it('stops an engine whose request the client gave up on', async () => {
+		const { host, workers, clock } = setup(1000, 20);
+		const transport = await host.use();
+		const client = createLspClient(transport, { requestTimeoutMs: 20 });
+		await expect(client.request('slow', {})).rejects.toThrow('timed out');
+		clock.advance(20);
+		clock.advance(1000);
+		expect(workers[0]?.terminated).toBe(1);
 	});
 });

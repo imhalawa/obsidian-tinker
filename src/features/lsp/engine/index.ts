@@ -1,5 +1,5 @@
 export { createWorkerTransport } from './worker-transport';
-export type { WorkerEventName, WorkerLike } from './worker-transport';
+export type { WorkerEventName, WorkerLike, WorkerTransportOptions } from './worker-transport';
 export { createEngineHost, EngineUnavailableError } from './engine-host';
 export type {
 	CrashLimit,
