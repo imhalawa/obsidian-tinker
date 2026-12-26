@@ -4,29 +4,21 @@ import type { BlockState } from '../../../src/features/block-session';
 
 describe('describeState', () => {
 	it.each<[string, BlockState, string]>([
-		['idle', { kind: 'idle' }, 'Ready'],
+		['idle', { kind: 'idle' }, ''],
 		['running', { kind: 'running', startedAt: 0, waitingForInput: false }, 'Running'],
-		[
-			'waiting',
-			{ kind: 'running', startedAt: 0, waitingForInput: true },
-			'Running, waiting for input?',
-		],
-		[
-			'finished',
-			{ kind: 'finished', exitCode: 0, signal: null, durationMs: 420 },
-			'Finished, exit 0, 0.4 s',
-		],
+		['waiting', { kind: 'running', startedAt: 0, waitingForInput: true }, 'Waiting for input'],
+		['finished', { kind: 'finished', exitCode: 0, signal: null, durationMs: 420 }, '0.4 s'],
 		[
 			'failed',
 			{ kind: 'failed', exitCode: 1, signal: null, durationMs: 2500 },
-			'Failed, exit 1, 2.5 s',
+			'Failed · exit 1 · 2.5 s',
 		],
 		[
 			'killed by a signal',
 			{ kind: 'failed', exitCode: null, signal: 'SIGSEGV', durationMs: 100 },
-			'Crashed, signal SIGSEGV, 0.1 s',
+			'Crashed (SIGSEGV) · 0.1 s',
 		],
-		['stopped', { kind: 'stopped', durationMs: 5000 }, 'Stopped by you, 5.0 s'],
+		['stopped', { kind: 'stopped', durationMs: 5000 }, 'Stopped · 5.0 s'],
 		[
 			'missing command',
 			{ kind: 'failed-to-start', reason: 'command-not-found', program: 'java', message: 'm' },
@@ -58,8 +50,6 @@ describe('describeState', () => {
 
 	it('says when the output is from older code', () => {
 		const state: BlockState = { kind: 'finished', exitCode: 0, signal: null, durationMs: 100 };
-		expect(describeState(state, true)).toBe(
-			'Output is from older code. Finished, exit 0, 0.1 s',
-		);
+		expect(describeState(state, true)).toBe('Output is from older code. 0.1 s');
 	});
 });

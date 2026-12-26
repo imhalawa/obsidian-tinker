@@ -22,6 +22,7 @@ export function createBarForBlock(
 	const bar = createRunBar({
 		document,
 		session,
+		setTooltip: (element, text) => dependencies.setTooltip(element, text),
 		blockLabel: `block ${block.index + 1}, ${block.language}`,
 		isOlderCode: () => registry.isOlderCode(block.path, block.index, block.getCode() ?? ''),
 		onRun: () => {

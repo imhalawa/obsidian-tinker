@@ -48,6 +48,7 @@ function setup() {
 		registry,
 		directory,
 		getSettings: () => settings,
+		setTooltip: () => undefined,
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
@@ -120,7 +121,7 @@ describe('createBarForBlock', () => {
 		});
 		const bar = createBarForBlock(dependencies, block('x'), document);
 		const clear = [...bar.element.querySelectorAll('button')].find(
-			(button) => button.textContent === 'Clear',
+			(button) => button.getAttribute('aria-label') === 'Clear output',
 		);
 		clear?.click();
 		expect(store.find('a.md', 1, hashCode('x'))).toBeNull();
@@ -139,7 +140,7 @@ describe('createBarForBlock', () => {
 		await registry.sessionFor('a.md', 1, 'x').settled();
 		settings.maxOutputLines = 3;
 		const runAgain = [...bar.element.querySelectorAll('button')].find(
-			(candidate) => candidate.textContent === 'Run again',
+			(candidate) => candidate.getAttribute('aria-label') === 'Run again',
 		);
 		runAgain?.click();
 		latest.listeners.onOutput('stdout', 'b\n'.repeat(20));
