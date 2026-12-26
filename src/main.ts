@@ -13,7 +13,13 @@ import { askFirstRun, createAskOnce } from './features/first-run';
 import { findLanguage } from './features/language-map';
 import { startRun } from './features/runner';
 import { SavedOutputStore } from './features/saved-output';
-import { SessionRegistry } from './features/sessions';
+import { createSessionManager, type SessionManager } from './features/session';
+import {
+	createSessionRunner,
+	endSessionsInside,
+	runsInSession,
+	SessionRegistry,
+} from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
 import { holdAppKeys } from './obsidian-adapter/key-scope';
@@ -26,6 +32,7 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
+	private sessions: SessionManager | null = null;
 	private readonly directory = new BarDirectory(
 		() => this.releaseClosedNotes(false),
 		(run) => this.runAfterRedraw(run),
@@ -62,6 +69,18 @@ export default class TinkerPlugin extends Plugin {
 			process.platform,
 		);
 		this.store = SavedOutputStore.fromData('saved' in saved ? saved.saved : null);
+		const sessionRunner = createSessionRunner({
+			manager: () => manager,
+			scheduler: windowScheduler,
+		});
+		const manager = createSessionManager({
+			languages: () => this.settings.languages,
+			workingDirectory: () => vaultFolder(this.app),
+			scheduler: windowScheduler,
+			listener: sessionRunner.listener,
+			tempRoot: join(tmpdir(), 'tinker'),
+		});
+		this.sessions = manager;
 		const registry = new SessionRegistry({
 			getSettings: () => this.settings,
 			tempRoot: join(tmpdir(), 'tinker'),
@@ -76,6 +95,12 @@ export default class TinkerPlugin extends Plugin {
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,
+			shared: {
+				accepts: (languageKey, code) =>
+					runsInSession(languageKey, code, this.settings.shareJavaDefinitions),
+				start: sessionRunner.start,
+				endSessionsInside: (path) => endSessionsInside(manager, path),
+			},
 		});
 		this.registry = registry;
 
@@ -110,6 +135,12 @@ export default class TinkerPlugin extends Plugin {
 			requestRun: (path, index, language, code) =>
 				dependencies.requestRun(path, index, language, code),
 			notify: (message) => void new Notice(message),
+			hasJavaSession: (note) =>
+				manager.sessions().some((open) => open.note === note && open.language === 'java'),
+			restartJavaSession: (note) =>
+				void manager.restart(note, 'java').catch((error: unknown) => {
+					new Notice(error instanceof Error ? error.message : String(error));
+				}),
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
@@ -135,6 +166,8 @@ export default class TinkerPlugin extends Plugin {
 		if (stored && !this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
 		void this.registry?.disposeAll();
+		// Idle sessions have no running block to stop, so the manager ends them all.
+		void this.sessions?.stopAll().catch(() => undefined);
 	}
 
 	/**

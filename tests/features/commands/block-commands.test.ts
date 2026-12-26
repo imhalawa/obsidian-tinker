@@ -7,7 +7,10 @@ type Check = (checking: boolean, editor: Editor, context: MarkdownFileInfo) => b
 
 const note = ['# T', '```python', 'print(1)', '```', 'text'].join('\n');
 
-function setup(languages = defaultLanguages('linux')) {
+function setup(
+	languages = defaultLanguages('linux'),
+	sessions = { interruptible: true, has: true },
+) {
 	const log: string[] = [];
 	const commands = new Map<string, { name: string; check?: Check; run?: () => void }>();
 	const plugin = {
@@ -16,7 +19,9 @@ function setup(languages = defaultLanguages('linux')) {
 			name: string;
 			editorCheckCallback?: Check;
 			callback?: () => void;
+			hotkeys?: unknown;
 		}) => {
+			if (command.hotkeys !== undefined) throw new Error('commands have no default hotkeys');
 			commands.set(command.id, {
 				name: command.name,
 				check: command.editorCheckCallback,
@@ -30,7 +35,11 @@ function setup(languages = defaultLanguages('linux')) {
 			stop: (path: string, index: number) => log.push(`stop ${path}#${index}`),
 			clear: (path: string, index: number) => log.push(`clear ${path}#${index}`),
 			stopAll: () => log.push('stop all'),
+			interrupt: (path: string, index: number) => log.push(`interrupt ${path}#${index}`),
+			canInterrupt: () => sessions.interruptible,
 		} as never,
+		hasJavaSession: (path) => sessions.has && path === 'a.md',
+		restartJavaSession: (path) => log.push(`restart ${path}`),
 		directory: {
 			focusOutput: (path: string, index: number) => {
 				log.push(`focus ${path}#${index}`);
@@ -108,5 +117,46 @@ describe('block commands', () => {
 		const { commands, log } = setup();
 		commands.get('stop-all')?.run?.();
 		expect(log).toEqual(['stop all']);
+	});
+
+	it('interrupts the block under the cursor when it can be interrupted', () => {
+		const { call, log } = setup();
+		expect(call('interrupt-block', 2)).toBe(true);
+		expect(log).toEqual(['interrupt a.md#0']);
+	});
+
+	it('offers no interrupt for a block that cannot be interrupted, or outside a block', () => {
+		const none = setup(undefined, { interruptible: false, has: true });
+		expect(none.call('interrupt-block', 2)).toBe(false);
+		expect(setup().call('interrupt-block', 4)).toBe(false);
+	});
+
+	it('can interrupt a block whose language was removed from the settings', () => {
+		const { call, log } = setup([]);
+		expect(call('interrupt-block', 2)).toBe(true);
+		expect(log).toEqual(['interrupt a.md#0']);
+	});
+
+	it('restarts the Java session of the note, wherever the cursor is', () => {
+		const { call, log } = setup();
+		expect(call('restart-java-session', 4)).toBe(true);
+		expect(log).toEqual(['restart a.md']);
+	});
+
+	it('offers a restart only for a note that has a Java session', () => {
+		expect(
+			setup(undefined, { interruptible: true, has: false }).call('restart-java-session', 2),
+		).toBe(false);
+		expect(setup().call('restart-java-session', 2, 'b.md')).toBe(false);
+		expect(setup().call('restart-java-session', 2, null)).toBe(false);
+	});
+
+	it('names the commands plainly and gives them no hotkey', () => {
+		const { commands } = setup();
+		expect(commands.get('interrupt-block')?.name).toBe('Interrupt block at cursor');
+		expect(commands.get('restart-java-session')?.name).toBe(
+			'Restart Java session of this note',
+		);
+		expect(commands.get('stop-all')?.name).toBe('Stop all running blocks');
 	});
 });
