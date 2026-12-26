@@ -1,3 +1,5 @@
+import com.sun.source.tree.AnnotatedTypeTree;
+import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -13,6 +15,7 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,7 +48,31 @@ final class Splitter {
 	 * starts when it is not static yet, `nameAt` is where a variable's name is, and `varAt` is where
 	 * its `var` is. Each is -1 when there is none.
 	 */
-	record Declared(Member member, String key, int staticAt, int nameAt, int varAt) {}
+	record Declared(Member member, String key, int staticAt, int nameAt, int varAt) {
+		String name() {
+			int parameters = key.indexOf('(');
+			return key.substring(key.indexOf(' ') + 1, parameters < 0 ? key.length() : parameters);
+		}
+
+		/** Whether one of two declarations takes the place of the other. */
+		boolean sameAs(Declared other) {
+			if (member != Member.METHOD || other.member != Member.METHOD) return key.equals(other.key);
+			if (!name().equals(other.name())) return false;
+			var mine = parameters();
+			var theirs = other.parameters();
+			if (mine.length != theirs.length) return false;
+			// A type may be written in full in one of them and not in the other.
+			for (int index = 0; index < mine.length; index++) {
+				if (!mine[index].equals(theirs[index]) && !mine[index].endsWith("." + theirs[index])
+						&& !theirs[index].endsWith("." + mine[index])) return false;
+			}
+			return true;
+		}
+
+		private String[] parameters() {
+			return key.substring(key.indexOf('(') + 1, key.length() - 1).split(",", -1);
+		}
+	}
 
 	/**
 	 * `text` is the block's own text from `start`, with spaces for the modifiers JShell ignores on a
@@ -354,11 +381,14 @@ final class Splitter {
 					staticAt(type.getModifiers().getFlags(), at), -1, -1);
 		}
 		if (tree instanceof MethodTree method) {
-			// Type arguments are left out, as two methods that differ only in them cannot both exist.
+			// Methods with the same parameters once the types are erased cannot both exist.
+			var bounds = new HashMap<String, Tree>();
+			for (var variable : method.getTypeParameters()) {
+				bounds.put(variable.getName().toString(),
+						variable.getBounds().isEmpty() ? null : variable.getBounds().get(0));
+			}
 			String parameters = method.getParameters().stream()
-					.map(parameter -> parameter.getType() instanceof ParameterizedTypeTree generic
-							? generic.getType().toString()
-							: String.valueOf(parameter.getType()))
+					.map(parameter -> erased(parameter.getType(), bounds))
 					.collect(Collectors.joining(","));
 			return new Declared(Member.METHOD, "method " + method.getName() + "(" + parameters + ")",
 					staticAt(method.getModifiers().getFlags(), at), -1, -1);
@@ -373,6 +403,19 @@ final class Splitter {
 		int varAt = variable.getType() == null ? lastWord(wrapped.text(), "var", nameAt) : -1;
 		return new Declared(Member.VARIABLE, "variable " + name,
 				staticAt(variable.getModifiers().getFlags(), at), nameAt, varAt);
+	}
+
+	/** A type without its type arguments, and with the bound of a type variable in its place. */
+	private static String erased(Tree type, Map<String, Tree> bounds) {
+		if (type instanceof ParameterizedTypeTree generic) return erased(generic.getType(), bounds);
+		if (type instanceof ArrayTypeTree array) return erased(array.getType(), bounds) + "[]";
+		if (type instanceof AnnotatedTypeTree annotated) return erased(annotated.getUnderlyingType(), bounds);
+		String written = String.valueOf(type);
+		if (!bounds.containsKey(written)) return written;
+		// The bound may name another type variable, and must not lead back to this one.
+		var others = new HashMap<>(bounds);
+		var bound = others.remove(written);
+		return bound == null ? "Object" : erased(bound, others);
 	}
 
 	private static int staticAt(Set<Modifier> flags, int at) {

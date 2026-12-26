@@ -201,6 +201,21 @@ public class JoinerTests {
 		reports("keeps final on a class, as JShell does", "1:16 cannot inherit from final A",
 				"final class A {}\nclass B extends A {}");
 
+		compiles("replaces a generic method that names its type variable otherwise",
+				"<T> void g(T t) {}", "<U> void g(U u) {}\ng(1);");
+
+		compiles("replaces a method whose parameter type is now written in full",
+				"void s(String a) {}", "void s(java.lang.String a) {}\ns(\"\");");
+
+		compiles("replaces a method whose generic parameter is now written in full",
+				"void l(List<String>[] a) {}", "void l(java.util.List<Integer>[] a) {}\nl(null);");
+
+		compiles("keeps generic methods with other bounds",
+				"<T extends Number> void h(T t) {}", "<T extends CharSequence> void h(T t) {}", "h(1);\nh(\"a\");");
+
+		compiles("keeps overloads for types of two packages with one name",
+				"void f(java.util.Date d) {}", "void f(java.sql.Date d) {}", "f(new java.util.Date());");
+
 		Check.that("runs none of the code it joins and checks", () -> {
 			var file = Path.of("ran-by-joiner").toAbsolutePath();
 			var touch = "java.nio.file.Files.createFile(java.nio.file.Path.of(\""

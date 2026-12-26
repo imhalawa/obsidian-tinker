@@ -208,17 +208,17 @@ final class Joiner {
 
 	/** Goes backwards, so the last declaration of a name wins. The current block keeps all it has. */
 	private static List<Item> replace(List<Placed> placed) {
-		var taken = new HashSet<String>();
+		var taken = new ArrayList<Splitter.Declared>();
 		var items = new ArrayList<Item>();
 		for (int index = placed.size() - 1; index >= 0; index--) {
 			var next = placed.get(index);
 			var declared = next.piece().declared();
 			var replaced = new LinkedHashSet<Splitter.Declared>();
 			if (!next.current()) {
-				declared.stream().filter(one -> taken.contains(one.key())).forEach(replaced::add);
+				declared.stream().filter(one -> taken.stream().anyMatch(one::sameAs)).forEach(replaced::add);
 				if (!declared.isEmpty() && replaced.size() == declared.size()) continue;
 			}
-			declared.forEach(one -> taken.add(one.key()));
+			taken.addAll(declared);
 			items.add(0, new Item(next, replaced));
 		}
 		return items;
@@ -326,7 +326,7 @@ final class Joiner {
 			if (type != null) edits.add(new Edit(declared.varAt(), "var".length(), type));
 			if (item.replaced().contains(declared) && declared.nameAt() >= 0) {
 				String name = "$r" + item.placed().at() + "_" + renamed++;
-				edits.add(new Edit(declared.nameAt(), declared.key().length() - "variable ".length(), name));
+				edits.add(new Edit(declared.nameAt(), declared.name().length(), name));
 			}
 		}
 		edits.sort(Comparator.comparingInt(Edit::at).thenComparingInt(Edit::length));
