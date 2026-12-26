@@ -21,6 +21,10 @@ describe('the settings tab in real Obsidian', () => {
 			return found.includes('Line numbers') ? found : null;
 		});
 		for (const name of [
+			'Languages',
+			'java',
+			'python',
+			'go',
 			'Line numbers',
 			'Wrap long lines',
 			'Lines kept per block',
