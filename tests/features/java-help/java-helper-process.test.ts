@@ -76,8 +76,13 @@ describe('the real Java helper', () => {
 		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
 
 		const result = await client.initialize();
-		// LSP has no capability for published errors, so full text sync is all there is to name.
-		expect(result).toEqual({ capabilities: { textDocumentSync: 1 } });
+		// LSP has no capability for published errors, so only sync and completion are named.
+		expect(result).toEqual({
+			capabilities: {
+				textDocumentSync: 1,
+				completionProvider: { triggerCharacters: ['.'] },
+			},
+		});
 		await client.shutdown();
 
 		await until(() => recorded.exited);
@@ -109,6 +114,50 @@ describe('the real Java helper', () => {
 		client.didChange(uri, 'int a = 1;\nint s = a;');
 		await until(() => published.length === 2);
 		expect(published[1]).toEqual({ uri, version: 2, diagnostics: [] });
+		await client.shutdown();
+	}, 90_000);
+
+	it('completes at a place in the text, with the import line the name needs', async () => {
+		const { client } = await startClient();
+		client.notify('tinker/blocks', { uri, startLines: [0, 1] });
+		client.didOpen(uri, 'java', 'int a = 1;\nclass A {\n  ArrayLis\n}');
+
+		const result = await client.request('textDocument/completion', {
+			textDocument: { uri },
+			position: { line: 2, character: 10 },
+		});
+
+		const top = { line: 1, character: 0 };
+		expect(result).toEqual({
+			isIncomplete: true,
+			items: [
+				{
+					label: 'ArrayList',
+					kind: 7,
+					detail: 'java.util',
+					sortText: '0000',
+					additionalTextEdits: [
+						{
+							range: { start: top, end: top },
+							newText: 'import java.util.ArrayList;\n',
+						},
+					],
+				},
+			],
+		});
+		await client.shutdown();
+	}, 90_000);
+
+	it('answers completion of a text it does not have with nothing, and keeps serving', async () => {
+		const { client } = await startClient();
+
+		const ask = (params: unknown) => client.request('textDocument/completion', params);
+		const nothing = { isIncomplete: true, items: [] };
+
+		await expect(
+			ask({ textDocument: { uri }, position: { line: 0, character: 0 } }),
+		).resolves.toEqual(nothing);
+		await expect(ask({})).resolves.toEqual(nothing);
 		await client.shutdown();
 	}, 90_000);
 
@@ -168,6 +217,13 @@ describe('the real Java helper', () => {
 		client.didOpen(uri, 'java', [...earlier, ...current].join('\n'));
 
 		await until(() => published.length === 1);
+		// Completion reads the same code, at the end of every line of it.
+		for (const [line, text] of [...earlier, ...current].entries()) {
+			await client.request('textDocument/completion', {
+				textDocument: { uri },
+				position: { line, character: text.length },
+			});
+		}
 		server.close();
 		// The one mistake is found, so javac read the whole block.
 		expect(published[0]).toMatchObject({

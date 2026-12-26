@@ -92,6 +92,20 @@ final class Joiner {
 			return end;
 		}
 
+		/** Whether the current block has code outside a type: statements, variables or methods. */
+		boolean currentIsLoose() {
+			return pieces.stream().filter(Placed::current).anyMatch(placed -> isLoose(placed.piece()));
+		}
+
+		/** The note offset of the current block's first import, or -1. */
+		int firstImport() {
+			return pieces.stream()
+					.filter(placed -> placed.current() && placed.piece().kind() == Splitter.Kind.IMPORT)
+					.mapToInt(Placed::at)
+					.findFirst()
+					.orElse(-1);
+		}
+
 		/** The piece at a note offset, or null. */
 		Splitter.Piece pieceAt(int offset) {
 			Splitter.Piece found = null;
@@ -246,9 +260,12 @@ final class Joiner {
 
 	/** Loose code gets all of java.base, like a compact source file. A block of types alone does not. */
 	private static boolean needsBaseModule(Item item) {
-		boolean loose = item.piece().declared().stream().anyMatch(declared ->
+		return isLoose(item.piece()) && (!item.piece().declared().isEmpty() || item.placed().current());
+	}
+
+	private static boolean isLoose(Splitter.Piece piece) {
+		return piece.kind() == Splitter.Kind.STATEMENT || piece.declared().stream().anyMatch(declared ->
 				declared.member() == Splitter.Member.VARIABLE || declared.member() == Splitter.Member.METHOD);
-		return loose || item.placed().current() && item.piece().kind() == Splitter.Kind.STATEMENT;
 	}
 
 	/** Puts a statement into a method of its own, so it does not see the locals of another. */

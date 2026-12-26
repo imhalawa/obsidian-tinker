@@ -65,6 +65,14 @@ final class Documents {
 		return text == null ? null : Joiner.join(text, blockStarts(text, startLines.getOrDefault(uri, List.of())));
 	}
 
+	/** What can be written at a position of an open document. Nothing when it is not open. */
+	Completion.Found complete(String uri, int line, int character) {
+		String text = texts.get(uri);
+		if (text == null) return new Completion.Found(List.of(), -1);
+		var starts = blockStarts(text, startLines.getOrDefault(uri, List.of()));
+		return Completion.find(text, starts, offset(text, line, character));
+	}
+
 	/** The offset where each block starts. A line that is out of order or outside the text is left out. */
 	private static List<Integer> blockStarts(String text, List<Integer> lines) {
 		var starts = new ArrayList<Integer>();
