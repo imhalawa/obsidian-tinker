@@ -1,5 +1,7 @@
 export { createErrorExtension } from './error-extension';
 export type { ErrorExtensionOptions } from './error-extension';
+export { createDocsExtension } from './docs-extension';
+export type { DocsExtension, DocsExtensionOptions } from './docs-extension';
 export { blockCompletion } from './block-completion';
 export type { BlockCompletionSettings } from './block-completion';
 export { blockContext } from './block-context';

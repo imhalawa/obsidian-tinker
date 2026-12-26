@@ -679,7 +679,8 @@
 	text-decoration-skip-ink: none;
 }
 
-.tinker-error-tooltip {
+.tinker-error-tooltip,
+.tinker-docs-tooltip {
 	max-width: 60ch;
 	padding: var(--size-4-2) var(--size-4-3);
 	color: var(--text-normal);
@@ -688,4 +689,18 @@
 	background: var(--background-primary);
 	border: var(--border-width) solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
+}
+
+/* Docs of a name. A long description scrolls. */
+.tinker-docs-tooltip {
+	max-height: 40vh;
+	overflow-y: auto;
+}
+
+.tinker-docs-signature {
+	font-family: var(--font-monospace);
+}
+
+.tinker-docs-signature + .tinker-docs-text {
+	margin-top: var(--size-4-2);
 }

@@ -12,6 +12,7 @@ import { registerBlockCommands } from './features/commands';
 import {
 	blockCompletion,
 	combineSources,
+	createDocsExtension,
 	createErrorExtension,
 	createJavaSource,
 	wordsSource,
@@ -164,7 +165,10 @@ export default class TinkerPlugin extends Plugin {
 		return language.toLowerCase() === 'java' ? (this.javaHelp?.status() ?? null) : null;
 	}
 
-	/** Underlines errors in Java blocks. Java starts on the first edit in one, not before. */
+	/**
+	 * Underlines errors in Java blocks and shows docs on a name. Java starts
+	 * on the first edit or request in such a block, not before.
+	 */
 	private addJavaHelp(): JavaHelp {
 		const javaHelp = createJavaHelp({
 			command: () => findLanguage(this.settings.languages, 'java')?.command,
@@ -180,6 +184,10 @@ export default class TinkerPlugin extends Plugin {
 			notePath: notePathOf,
 		});
 		this.registerEditorExtension(help.extension);
+		// After the errors, so an error stands above the docs of the same name.
+		this.registerEditorExtension(
+			createDocsExtension({ language: 'java', docs: javaHelp }).extension,
+		);
 		return javaHelp;
 	}
 

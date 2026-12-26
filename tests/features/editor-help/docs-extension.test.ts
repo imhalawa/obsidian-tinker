@@ -1,0 +1,167 @@
+// @vitest-environment happy-dom
+import { EditorState } from '@codemirror/state';
+import {
+	activateHover,
+	EditorView,
+	hasHoverTooltips,
+	keymap,
+	showTooltip,
+	type Tooltip,
+} from '@codemirror/view';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDocsExtension } from '../../../src/features/editor-help';
+import type { JavaPositionRequest } from '../../../src/features/java-help';
+import type { Hover } from '../../../src/features/lsp';
+
+const views: EditorView[] = [];
+afterEach(() => {
+	while (views.length) views.pop()?.destroy();
+});
+
+const note = 'Prose word\n```java\nxs.add(1);\n```';
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const answer: Hover = { signature: 'boolean add(E e)', text: 'Appends <b>it</b>.' };
+
+function setup(result: Hover | null = answer) {
+	const asked: { request: JavaPositionRequest; start: boolean }[] = [];
+	const help = createDocsExtension({
+		language: 'java',
+		docs: {
+			hover(request, { start }) {
+				asked.push({ request, start });
+				return Promise.resolve(result);
+			},
+		},
+	});
+	const view = new EditorView({
+		parent: document.body,
+		state: EditorState.create({ doc: note, extensions: help.extension }),
+	});
+	views.push(view);
+	const at = (text: string) => view.state.doc.toString().indexOf(text);
+	const press = (key: string): boolean => {
+		for (const group of view.state.facet(keymap)) {
+			for (const binding of group) {
+				if (binding.key === key && binding.run?.(view)) return true;
+			}
+		}
+		return false;
+	};
+	const open = () =>
+		view.state.facet(showTooltip).filter((tooltip): tooltip is Tooltip => tooltip !== null);
+	const shown = () =>
+		open()
+			.map((tooltip) => tooltip.create(view).dom.textContent)
+			.join('');
+	const cursorTo = (offset: number) => view.dispatch({ selection: { anchor: offset } });
+	return { view, help, asked, at, press, open, shown, cursorTo };
+}
+
+describe('docs on hover', () => {
+	it('shows the signature and the text of the name under the pointer, as text', async () => {
+		const { view, help, asked, at } = setup();
+
+		const tooltip = await help.hover(view, at('add') + 1, 1);
+
+		expect(tooltip).toMatchObject({ pos: at('add'), end: at('add') + 3 });
+		const { dom } = tooltip?.create(view) ?? { dom: undefined };
+		expect(dom?.querySelector('.tinker-docs-signature')?.textContent).toBe('boolean add(E e)');
+		expect(dom?.querySelector('.tinker-docs-text')?.textContent).toBe('Appends <b>it</b>.');
+		expect(dom?.querySelector('b')).toBeNull();
+		expect(asked).toEqual([
+			{
+				start: false,
+				request: {
+					text: 'xs.add(1);',
+					startLines: [0],
+					position: { line: 0, character: 3 },
+				},
+			},
+		]);
+	});
+
+	it.each<[string, string, -1 | 1]>([
+		['in prose', 'word', 1],
+		['on the point after a name', '.add', 1],
+		['on the bracket after a name', '(1', 1],
+		['on the point before a name', 'add', -1],
+	])('asks nothing %s', async (_, text, side) => {
+		const { view, help, asked, at } = setup();
+
+		await expect(help.hover(view, at(text), side)).resolves.toBeNull();
+
+		expect(asked).toEqual([]);
+	});
+
+	it('shows nothing when there is no answer', async () => {
+		const { view, help, at } = setup(null);
+
+		await expect(help.hover(view, at('add'), 1)).resolves.toBeNull();
+	});
+});
+
+describe('docs from the keyboard', () => {
+	it('closes the docs under the pointer on Escape too', async () => {
+		const { view, at, press } = setup();
+		activateHover(view, at('add'), 1);
+		await settle();
+		expect(hasHoverTooltips(view.state)).toBe(true);
+
+		expect(press('Escape')).toBe(true);
+		expect(hasHoverTooltips(view.state)).toBe(false);
+	});
+
+	it('shows the docs of the name at the cursor, and may start Java', async () => {
+		const { asked, at, press, shown, cursorTo } = setup();
+		cursorTo(at('add') + 3);
+
+		expect(press('F1')).toBe(true);
+		await settle();
+
+		expect(shown()).toContain('boolean add(E e)');
+		expect(asked.map((one) => one.start)).toEqual([true]);
+	});
+
+	it('leaves the key alone outside Java blocks', () => {
+		const { asked, press, cursorTo } = setup();
+		cursorTo(2);
+
+		expect(press('F1')).toBe(false);
+		expect(asked).toEqual([]);
+	});
+
+	it('closes on Escape, and leaves Escape alone when nothing is open', async () => {
+		const { at, press, open, cursorTo } = setup();
+		cursorTo(at('add'));
+		press('F1');
+		await settle();
+
+		expect(press('Escape')).toBe(true);
+		expect(open()).toEqual([]);
+		expect(press('Escape')).toBe(false);
+	});
+
+	it.each<[string, (view: EditorView) => void]>([
+		['moves the cursor', (view) => view.dispatch({ selection: { anchor: 0 } })],
+		['types', (view) => view.dispatch({ changes: { from: 0, insert: 'a' } })],
+	])('closes when the person %s', async (_, act) => {
+		const { view, at, press, open, cursorTo } = setup();
+		cursorTo(at('add'));
+		press('F1');
+		await settle();
+
+		act(view);
+
+		expect(open()).toEqual([]);
+	});
+
+	it('shows nothing when the cursor has moved on before the answer', async () => {
+		const { at, press, open, cursorTo } = setup();
+		cursorTo(at('add'));
+		press('F1');
+		cursorTo(0);
+		await settle();
+
+		expect(open()).toEqual([]);
+	});
+});
