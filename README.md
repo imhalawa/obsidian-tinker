@@ -16,9 +16,21 @@ Status: pre-release. Design in [docs/design.md](docs/design.md), research in [do
 3. In Obsidian, open Settings, Community plugins, turn on community plugins, and enable Tinker.
 4. Open a note with a fenced block such as ` ```java ` and press Run under it.
 
-On Windows the folder is `<vault>\.obsidian\plugins\tinker\`. Use `python` instead of `python3` in the language command there. Windows and macOS are not tested yet.
+On Windows the folder is `<vault>\.obsidian\plugins\tinker\`. Use `python` instead of `python3` in the language command there. The Windows unit and language tests run in CI on main. macOS is not tested yet.
 
-Tinker needs a JDK, Python or Go on your PATH for the matching language. Suggested keys (set them in Obsidian's hotkeys): `Mod+Enter` run block, `Mod+.` stop block.
+## Requirements
+
+Put the tools for the languages you use on your PATH. Tinker is tested on these minimum versions and on newer ones.
+
+| Language | Minimum | Notes                                                                                                   |
+| -------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| Java     | 25      | A JDK. 25 is needed for a file with no class around its code. Older JDKs (11 and up) run classic files. |
+| Python   | 3.10    | On Windows the command is `python`, on macOS and Linux `python3`.                                       |
+| Go       | 1.24    | Runs a single file with `go run`.                                                                       |
+
+Obsidian 1.13.1 or newer, on desktop.
+
+Suggested keys (set them in Obsidian's hotkeys): `Mod+Enter` run block, `Mod+.` stop block.
 
 ## Limits
 

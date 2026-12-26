@@ -1,7 +1,7 @@
 import { MarkdownRenderChild, type MarkdownPostProcessorContext } from 'obsidian';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
-import { blocksInSection, codeInSection } from './section-blocks';
+import { blocksInSection, codeInSection, linesBefore } from './section-blocks';
 
 /**
  * Adds the run bar to code blocks in reading view.
@@ -25,6 +25,7 @@ export function createReadingViewProcessor(
 		// The element may not be in the page yet when this resumes, so only its unload counts.
 		const note = await readNote(context.sourcePath).catch(() => null);
 		if (note === null || unloaded) return;
+		const before = linesBefore(note, section.lineStart);
 		const blocks = blocksInSection(note, section, dependencies.getSettings().languages);
 		for (const block of blocks) {
 			const bar = createBarForBlock(
@@ -38,7 +39,7 @@ export function createReadingViewProcessor(
 					getCode: () => {
 						const current = context.getSectionInfo(element);
 						const code = current
-							? codeInSection(current, block.position, block.language)
+							? codeInSection(current, block.position, block.language, before)
 							: undefined;
 						return code === block.code ? code : undefined;
 					},

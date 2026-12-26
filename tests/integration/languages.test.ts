@@ -8,7 +8,7 @@ import { OutputLog } from '../../src/features/output-log';
 import { startRun, type RunHandle } from '../../src/features/runner';
 
 /**
- * These tests need a JDK (25 for compact files), Python and Go on the PATH. CI installs them.
+ * These tests need a JDK (25 for compact files), Python (3.10 or newer) and Go (1.24 or newer) on the PATH. CI installs them.
  * On a machine without a toolchain the tests of that language do not run. In CI they always run,
  * so a missing toolchain fails the build.
  */
