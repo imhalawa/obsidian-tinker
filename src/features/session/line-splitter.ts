@@ -42,11 +42,13 @@ export function createLineSplitter(maxLength: number = MAX_MESSAGE_LENGTH): Line
 				start = newline + 1;
 				newline = chunk.indexOf('\n', start);
 			}
-			if (!dropping) pending += chunk.slice(start);
-			// One extra character leaves room for a `\r` that is not part of the line.
-			if (pending.length > maxLength + 1) {
-				dropping = true;
-				pending = '';
+			if (!dropping) {
+				// One extra character leaves room for a `\r` that is not part of the line.
+				const room = maxLength + 1 - pending.length;
+				if (chunk.length - start > room) {
+					dropping = true;
+					pending = '';
+				} else pending += chunk.slice(start);
 			}
 			return events;
 		},

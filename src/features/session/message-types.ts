@@ -1,4 +1,4 @@
-/** Largest line a driver may send, in characters (8 MiB, from the design). */
+/** Largest line a driver may send, in UTF-16 characters, not bytes: 8 Mi characters, up to 24 MiB of UTF-8. */
 export const MAX_MESSAGE_LENGTH = 8 * 1024 * 1024;
 
 /** Maps a type such as `text/plain` or `image/png` to its data. Kept as data only. */

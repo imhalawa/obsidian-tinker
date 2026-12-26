@@ -105,3 +105,15 @@ describe('oversized chunks', () => {
 		expect(splitter.pendingLength()).toBe(0);
 	});
 });
+
+describe('one huge chunk without a newline', () => {
+	it('is dropped without being held', () => {
+		const splitter = createLineSplitter(5);
+		expect(splitter.push('x'.repeat(65536))).toEqual([]);
+		expect(splitter.pendingLength()).toBe(0);
+		expect(splitter.push('\nok\n')).toEqual([
+			{ kind: 'too-long' },
+			{ kind: 'line', line: 'ok' },
+		]);
+	});
+});
