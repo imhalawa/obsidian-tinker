@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createJavaEngineHost } from '../../../src/features/java-help';
 import { EngineUnavailableError } from '../../../src/features/lsp';
+import { unusedPid } from '../../support/unused-pid';
 
 let tempRoot = '';
 beforeEach(() => {
@@ -27,7 +28,7 @@ function setup() {
 		spawn: (program) => {
 			spawnPrograms.push(program);
 			const child = Object.assign(new ChildProcess(), {
-				pid: 4242,
+				pid: unusedPid,
 				stdin: new PassThrough(),
 				stdout: new PassThrough(),
 				stderr: new PassThrough(),

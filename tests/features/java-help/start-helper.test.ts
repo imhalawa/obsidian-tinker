@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startJavaHelper } from '../../../src/features/java-help';
 import { killTree } from '../../../src/features/runner';
 import { isAlive } from '../../support/is-alive';
+import { unusedPid } from '../../support/unused-pid';
 
 function fakeChild() {
 	const stdin = new PassThrough();
 	const stdout = new PassThrough();
 	const stderr = new PassThrough();
-	return Object.assign(new ChildProcess(), { pid: 4242, stdin, stdout, stderr });
+	return Object.assign(new ChildProcess(), { pid: unusedPid, stdin, stdout, stderr });
 }
 
 let tempRoot = '';
