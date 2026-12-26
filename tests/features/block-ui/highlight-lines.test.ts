@@ -26,6 +26,19 @@ describe('highlightLines', () => {
 		expect(highlightLines('x = 1', 'python', highlighter)).toEqual(plain('x = 1'));
 	});
 
+	it('does not colour a huge block, so the note still draws', () => {
+		let asked = false;
+		const highlighter: Highlighter = {
+			tokenize: () => {
+				asked = true;
+				return [];
+			},
+		};
+		const code = 'x\n'.repeat(60_000);
+		expect(highlightLines(code, 'python', highlighter)).toHaveLength(60_001);
+		expect(asked).toBe(false);
+	});
+
 	it('names the classes of a token and keeps the text around it', () => {
 		const highlighter: Highlighter = {
 			tokenize: () => [{ types: ['keyword'], content: ['def'] }, ' f'],

@@ -43,6 +43,23 @@ describe('createReadingCode', () => {
 		]);
 	});
 
+	it('lets the keyboard scroll long lines', () => {
+		const body = make().element.querySelector('.tinker-code-body');
+		expect(body?.getAttribute('tabindex')).toBe('0');
+	});
+
+	it('does not throw when the clipboard is not there', async () => {
+		const { element } = make();
+		const copy = element.querySelector('.tinker-copy') as HTMLElement;
+		Object.defineProperty(window.navigator, 'clipboard', {
+			value: undefined,
+			configurable: true,
+		});
+		expect(() => copy.click()).not.toThrow();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(copy.getAttribute('aria-label')).toBe('Could not copy');
+	});
+
 	it('follows the wrap setting', () => {
 		const cell = make({ wrap: true });
 		cell.setWrap(false);
@@ -59,7 +76,7 @@ describe('createReadingCode', () => {
 		});
 		const button = make().element.querySelector<HTMLButtonElement>('.tinker-copy');
 		button?.click();
-		await Promise.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(written).toEqual(['a = 1\n\nprint(a)']);
 		expect(button?.getAttribute('aria-label')).toBe('Copied');
 	});

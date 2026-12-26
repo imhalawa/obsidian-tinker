@@ -11,7 +11,11 @@ export interface Piece {
 	classes: string[];
 }
 
+/** A block this long is shown plain, so colouring it cannot hold up the note. */
+const longestColoredCode = 100_000;
+
 function tokensOf(code: string, language: string, highlighter: Highlighter | null) {
+	if (code.length > longestColoredCode) return [code];
 	try {
 		return highlighter?.tokenize(code, language) ?? [code];
 	} catch {

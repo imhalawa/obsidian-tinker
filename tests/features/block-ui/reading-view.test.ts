@@ -196,6 +196,15 @@ describe('createReadingViewProcessor', () => {
 			expect(element.querySelector('.tinker-cell')).toBeNull();
 		});
 
+		it('keeps a box whose text is not the code of the block', async () => {
+			const { process, context } = setup();
+			const element = withBoxes('<pre> that is raw html');
+			await process(element, context);
+			expect(element.querySelector('pre')).not.toBeNull();
+			expect(element.querySelector('.tinker-cell')).toBeNull();
+			expect(element.querySelectorAll('.tinker-bar')).toHaveLength(1);
+		});
+
 		it('keeps the code visible when the cell fails to draw', async () => {
 			const { process, context } = setup(undefined, {
 				onSettingsChange: () => {

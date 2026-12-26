@@ -29,6 +29,8 @@ export function createReadingCode(document: Document, options: ReadingCodeOption
 	root.setAttribute('aria-label', `Code of ${options.label}`);
 	const body = document.createElement('div');
 	body.className = 'tinker-code-body';
+	// Long lines scroll sideways without wrapping, so the keyboard must be able to reach the box.
+	body.tabIndex = 0;
 	for (const pieces of highlightLines(options.code, options.language, options.highlighter)) {
 		const row = document.createElement('div');
 		row.className = 'tinker-row';
@@ -62,10 +64,13 @@ export function createReadingCode(document: Document, options: ReadingCodeOption
 		options.setTooltip(copy, words);
 	};
 	copy.addEventListener('click', () => {
-		void view?.navigator.clipboard.writeText(options.code).then(
-			() => say('Copied'),
-			() => say('Could not copy'),
-		);
+		// The clipboard may be missing, so the call itself is part of the attempt.
+		void Promise.resolve()
+			.then(() => view?.navigator.clipboard.writeText(options.code))
+			.then(
+				() => say('Copied'),
+				() => say('Could not copy'),
+			);
 		view?.clearTimeout(reset);
 		reset = view?.setTimeout(() => say('Copy code'), copiedForMilliseconds);
 	});

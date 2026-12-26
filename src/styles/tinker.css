@@ -492,6 +492,11 @@
 	counter-reset: tinker-line;
 }
 
+.tinker-code-body:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: -2px;
+}
+
 .tinker-code-body {
 	overflow-x: auto;
 	padding: var(--size-4-3) 0;
@@ -512,7 +517,7 @@
 	min-width: 0;
 	padding: 0 var(--tinker-pad) 0 var(--tinker-pad);
 	white-space: pre-wrap;
-	word-break: break-word;
+	overflow-wrap: anywhere;
 }
 
 .tinker-numbered .tinker-row::before {

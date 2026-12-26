@@ -4,6 +4,8 @@ import { createBarForBlock } from './bar-for-block';
 import { createReadingCode } from './reading-cell';
 import { blocksInSection, codeInSection, linesBefore, type SectionBlock } from './section-blocks';
 
+const trimEnd = (text: string | null) => (text ?? '').trimEnd();
+
 /**
  * Adds the run bar to code blocks in reading view.
  * `readNote` returns the text of the note. The section info only says which lines a section covers.
@@ -34,8 +36,15 @@ export function createReadingViewProcessor(
 		if (unloaded) return;
 		// Obsidian's code box is replaced only when each runnable block of the section has one.
 		const boxes = [...element.querySelectorAll('pre')];
-		const boxFor = (position: number) =>
-			boxes.length === blocks.length ? boxes[position] : undefined;
+		// A box counts only when its text is the code of the block, so a raw HTML `pre` that
+		// happens to stand at the same place is never replaced.
+		const boxFor = (position: number) => {
+			const box = boxes.length === blocks.length ? boxes[position] : undefined;
+			const code = blocks[position]?.code;
+			return box && code !== undefined && trimEnd(box.textContent) === trimEnd(code)
+				? box
+				: undefined;
+		};
 		// Builds the cell first. Obsidian's box is swapped out as the last step, so when anything
 		// fails the original stays and the note never loses its code.
 		const drawCell = (box: Element, block: SectionBlock, barElement: HTMLElement): boolean => {
