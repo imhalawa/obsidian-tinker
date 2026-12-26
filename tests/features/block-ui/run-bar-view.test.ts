@@ -15,6 +15,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		focus: () => undefined,
 		dispose: () => undefined,
 	};
+	const tooltips = new Map<Element, string>();
 	let timer: (() => void) | null = null;
 	const scheduler: Scheduler = {
 		now: () => 0,
@@ -60,6 +61,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		session,
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
+		setTooltip: (element, text) => void tooltips.set(element, text),
 		onRun: () => {
 			calls.run++;
 			session.run(request);
@@ -89,6 +91,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		context,
 		session,
 		written,
+		tooltips,
 		calls,
 		inputs,
 		button,
@@ -126,6 +129,17 @@ describe('run bar', () => {
 		expect(run?.querySelector('svg')).not.toBeNull();
 		for (const candidate of bar.element.querySelectorAll('button'))
 			expect(candidate.getAttribute('aria-label')).toBeTruthy();
+	});
+
+	it('shows a tooltip with the name of each button, and renames it with the button', async () => {
+		const { button, tooltips, end, print } = setup();
+		const run = button('Run');
+		expect(tooltips.get(run as Element)).toBe('Run');
+		run?.click();
+		print('x\n');
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(tooltips.get(button('Run again') as Element)).toBe('Run again');
+		expect(tooltips.get(button('Clear output') as Element)).toBe('Clear output');
 	});
 
 	it('shows the terminal for a session that is already running', () => {
@@ -232,6 +246,7 @@ describe('run bar', () => {
 			session,
 			blockLabel: 'b',
 			isOlderCode: () => false,
+			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
 			createSurface: () => ({

@@ -10,6 +10,8 @@ export interface RunBarContext {
 	/** Says what the block is, for screen readers: "block 2, java". */
 	blockLabel: string;
 	isOlderCode(): boolean;
+	/** Shows a tooltip on hover. Called again with new words when a button is renamed. */
+	setTooltip(element: HTMLElement, text: string): void;
 	onRun(): void;
 	onClear(): void;
 	createSurface(container: HTMLElement): OutputSurface;
@@ -48,6 +50,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		button.append(createIcon(context.document, icon));
 		const rename = (label: string) => {
 			button.setAttribute('aria-label', label);
+			context.setTooltip(button, label);
 		};
 		rename(name);
 		return { button, rename };

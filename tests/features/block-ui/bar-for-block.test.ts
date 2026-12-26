@@ -40,6 +40,7 @@ function setup() {
 		registry,
 		directory,
 		getSettings: () => settings,
+		setTooltip: () => undefined,
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);

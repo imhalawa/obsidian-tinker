@@ -119,7 +119,7 @@
 	max-height: calc(var(--tinker-terminal-lines, 16) * 1.5em + var(--size-4-3));
 	overflow: auto;
 	box-sizing: border-box;
-	padding: 6px var(--tinker-pad) 6px calc(var(--tinker-gutter) + var(--tinker-pad));
+	padding: 6px var(--tinker-pad);
 	font-family: var(--font-monospace);
 	font-size: var(--font-smaller);
 	line-height: 1.5;
