@@ -104,6 +104,7 @@ export class DevtoolsConnection {
 	}
 
 	/** Moves the pointer, or presses and releases a mouse button, at a point of the window. */
+	/** Moves the pointer, or presses and releases a mouse button, at a point of the window. */
 	/** Prints the page to PDF with Electron's own print engine and returns the file's bytes. */
 	async printToPdf(): Promise<Buffer> {
 		const result = (await this.send('Page.printToPDF', { printBackground: true })) as {

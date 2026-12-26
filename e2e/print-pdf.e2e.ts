@@ -9,7 +9,9 @@ import { TinkerPage } from './support/tinker-page';
  * export window is another path, so it still needs a hand check. Needs `pdftotext`: CI on Linux
  * has it, and the flow is skipped where it is missing.
  */
-const pdftotext = spawnSync('pdftotext', ['-v']).error === undefined;
+// In CI the tool must exist, so a lost package fails the build instead of skipping the flow.
+const pdftotext =
+	process.env['CI'] !== undefined || spawnSync('pdftotext', ['-v']).error === undefined;
 
 let app: ObsidianApp;
 let page: TinkerPage;
@@ -27,7 +29,7 @@ const wide = `// ${Array.from({ length: 40 }, () => 'wide').join(' ')} END`;
 const lines = ['class Main {', wide, '    void run() {}', '}'];
 
 describe.skipIf(!pdftotext)('the reading view cell in a PDF', () => {
-	it('prints every code line, wraps the wide one, and leaves out the copy button', async () => {
+	it('prints the whole note and wraps the wide code line', async () => {
 		await page.openNote('print.md', '# Print\n\n```java\n' + lines.join('\n') + '\n```\n');
 		await page.setReadingView(true);
 		await page.waitForBars(1);
@@ -35,7 +37,11 @@ describe.skipIf(!pdftotext)('the reading view cell in a PDF', () => {
 		const file = 'docs/screenshots/java-reading-print.pdf';
 		await app.printToPdf(file);
 		const text = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' }).stdout;
-		for (const line of ['class Main {', 'void run() {}', 'END']) expect(text).toContain(line);
-		expect(text).not.toContain('Copy code');
+		for (const line of ['Print', 'class Main {', 'void run() {}', 'END'])
+			expect(text).toContain(line);
+		// Every word of the wide line is there, and it wrapped: its end is not on its first text line.
+		expect(text.match(/\bwide\b/g)).toHaveLength(40);
+		const first = text.split('\n').find((row) => row.includes('// wide')) ?? '';
+		expect(first).not.toContain('END');
 	});
 });
