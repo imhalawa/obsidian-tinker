@@ -87,6 +87,8 @@ export async function startJavaHelper(options: JavaHelperOptions): Promise<JavaH
 				windowsHide: true,
 			},
 		);
+		// An error event without a listener is uncaught, and a process can report more than one.
+		child.on('error', () => undefined);
 	} catch (error) {
 		await rm(folder, { recursive: true, force: true });
 		throw error;
@@ -113,6 +115,21 @@ export async function startJavaHelper(options: JavaHelperOptions): Promise<JavaH
 		inner.close();
 		(options.kill ?? ((target) => killTree(target, platform)))(child).catch(() => false);
 	};
+
+	let closed = false;
+	let closeReported = false;
+	let closeHandler: (() => void) | undefined;
+	const reportClose = () => {
+		if (!closed || closeReported || !closeHandler) return;
+		closeReported = true;
+		closeHandler();
+	};
+	// The transport also closes itself, on a bad frame or a full queue. The process must not outlive it.
+	inner.onClose(() => {
+		closed = true;
+		stop();
+		reportClose();
+	});
 	child.once('exit', () => {
 		stopped = true;
 		inner.close();
@@ -130,7 +147,10 @@ export async function startJavaHelper(options: JavaHelperOptions): Promise<JavaH
 	return {
 		send: (message) => inner.send(message),
 		onMessage: (handler) => inner.onMessage(handler),
-		onClose: (handler) => inner.onClose(handler),
+		onClose(handler) {
+			closeHandler = handler;
+			reportClose();
+		},
 		close: stop,
 		diagnostic: () => diagnostic.toString('utf8'),
 	};
