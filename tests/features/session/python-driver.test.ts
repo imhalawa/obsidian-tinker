@@ -304,6 +304,128 @@ describe('Python driver: output', () => {
 	});
 });
 
+const joinedOut = (messages: readonly FromDriverMessage[]) =>
+	outputOf(messages)
+		.map(([, text]) => text)
+		.join('');
+
+describe('Python driver: output of child processes and raw writes', () => {
+	it('sends what a child process prints before the end of the run', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import subprocess, sys\nsubprocess.run([sys.executable, "-c", \'print("child")\'])',
+		);
+		expect(outputOf(messages)).toEqual([['stdout', 'child\n']]);
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('sends what os.system prints', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('import os\nos.system("echo from-shell")');
+		expect(joinedOut(messages).trim()).toBe('from-shell');
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('keeps a raw write without a newline from corrupting the next message', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import os\nos.write(1, b'no newline')\n1 + 1");
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '2' }]);
+		expect(joinedOut(messages)).toBe('no newline');
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('sends a raw write to the error stream as plain output', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import os\nos.write(2, b'raw err')");
+		expect(joinedOut(messages)).toBe('raw err');
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('sends what sys.__stdout__ writes', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import sys\nsys.__stdout__.write('original')\n7");
+		expect(joinedOut(messages)).toBe('original');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '7' }]);
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('keeps the order of prints and a child process in one block', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			"import subprocess, sys\nprint('a')\nsubprocess.run([sys.executable, '-c', 'print(\"b\")'])\nprint('c')",
+		);
+		expect(joinedOut(messages)).toBe('a\nb\nc\n');
+	});
+
+	it('keeps the error stream of the code on the error stream', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			"import os, sys\nprint('x', file=sys.stderr)\nos.system('echo y')",
+		);
+		expect(outputOf(messages)).toEqual([
+			['stderr', 'x\n'],
+			['stdout', 'y\n'],
+		]);
+	});
+
+	it('does not hang or corrupt when a child writes 5 MB at once', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdout.write(\"x\" * 5_000_000)'])",
+		);
+		expect(joinedOut(messages)).toBe('x'.repeat(5_000_000));
+		expect(driver.rejected).toEqual([]);
+		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+	}, 30000);
+
+	it('decodes text split across reads', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			"import os\nbytes_ = '\u00e9\u2713\u{1F600}'.encode()\nfor b in bytes_:\n    os.write(1, bytes([b]))",
+		);
+		expect(joinedOut(messages)).toBe('\u00e9\u2713\u{1F600}');
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('replaces bytes that are not UTF-8', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("import os\nos.write(1, b'a\\xffb')");
+		expect(joinedOut(messages)).toBe('a\ufffdb');
+	});
+
+	it('keeps the protocol valid after all of it', async () => {
+		const driver = await startReady();
+		await driver.run('import os, subprocess, sys\nos.write(1, b"{\\"type\\":\\"do")');
+		await driver.run('os.system("echo hi")\nsys.__stdout__.write("tail")');
+		const messages = await driver.run("print('end')\n3 * 3");
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': '9' }]);
+		expect(driver.rejected).toEqual([]);
+		expect(driver.messages.filter((message) => message.type === 'done')).toHaveLength(3);
+	});
+
+	it('does not let a child process see the protocol channel', async () => {
+		const driver = await startReady();
+		// A child that writes to every inherited descriptor above 2 would reach the protocol.
+		const messages = await driver.run(
+			'import subprocess, sys\n' +
+				'code = \'import os\\nfor fd in range(3, 20):\\n    try:\\n        os.write(fd, b"LEAK")\\n    except OSError:\\n        pass\'\n' +
+				'subprocess.run([sys.executable, "-c", code], close_fds=False)',
+		);
+		expect(driver.rejected).toEqual([]);
+		expect(joinedOut(messages)).not.toContain('LEAK');
+	});
+
+	it('still prints many lines fast', async () => {
+		const driver = await startReady();
+		const started = Date.now();
+		await driver.run("for i in range(100000):\n    print('line')");
+		expect(Date.now() - started).toBeLessThan(5000);
+	}, 10000);
+});
+
 describe('Python driver: input', () => {
 	it('asks Tinker for a line and returns it from input()', async () => {
 		const driver = await startReady();
