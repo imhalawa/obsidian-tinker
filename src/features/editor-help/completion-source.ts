@@ -11,12 +11,21 @@ export interface CompletionRequest {
 	explicit?: boolean;
 }
 
+/** Whole lines that go into the block, such as an import. */
+export interface AddedLines {
+	/** The line of the block they go before, counted from 0. */
+	beforeLine: number;
+	lines: readonly string[];
+}
+
 export interface CompletionItem {
 	label: string;
 	detail?: string;
 	kind?: string;
 	/** Text to put in the note when it differs from the label. */
 	insertText?: string;
+	/** What accepting the item adds elsewhere in the block. */
+	addedLines?: readonly AddedLines[];
 	/** Higher is listed first: this block, then earlier blocks, then keywords. */
 	rank?: number;
 }

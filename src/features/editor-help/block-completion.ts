@@ -3,16 +3,18 @@ import {
 	autocompletion,
 	closeCompletion,
 	completionStatus,
+	pickedCompletion,
 	type Completion,
 	type CompletionContext,
 	type CompletionResult,
 } from '@codemirror/autocomplete';
 import { EditorState, Prec, type Extension, type Text } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
+import { keymap, type EditorView } from '@codemirror/view';
 import { findFences, type Fence } from '../blocks';
 import type { LanguageEntry } from '../language-map';
+import { addedLineChanges } from './added-lines';
 import { blockContext } from './block-context';
-import type { CompletionItem, CompletionSource } from './completion-source';
+import type { AddedLines, CompletionItem, CompletionSource } from './completion-source';
 
 export interface BlockCompletionSettings {
 	languages: readonly LanguageEntry[];
@@ -57,6 +59,27 @@ function cursorInBlockBody(
 	return blockContext(note, head, getSettings().languages, fences) !== null;
 }
 
+/** Accepts an item that also adds lines, in one step, so one undo takes both back. */
+function insertWithLines(item: CompletionItem, added: readonly AddedLines[]) {
+	return (view: EditorView, completion: Completion, from: number, to: number) => {
+		const { doc } = view.state;
+		const line = doc.lineAt(from).number - 1;
+		const fence = parsedNote(doc).fences.find(
+			(one) => line > one.openLine && line < one.closeLine,
+		);
+		const changes = view.state.changes([
+			...(fence ? addedLineChanges(doc, fence, added) : []),
+			{ from, to, insert: item.insertText ?? item.label },
+		]);
+		view.dispatch({
+			changes,
+			selection: { anchor: changes.mapPos(to, 1) },
+			userEvent: 'input.complete',
+			annotations: pickedCompletion.of(completion),
+		});
+	};
+}
+
 /**
  * Completion popup inside the body of fenced blocks of known languages, never elsewhere.
  *
@@ -87,7 +110,9 @@ export function blockCompletion(getSettings: () => BlockCompletionSettings): Ext
 			label: item.label,
 			detail: item.detail,
 			type: item.kind,
-			apply: item.insertText ?? item.label,
+			apply: item.addedLines?.length
+				? insertWithLines(item, item.addedLines)
+				: (item.insertText ?? item.label),
 			section: answer.label,
 			boost: item.rank,
 		}));

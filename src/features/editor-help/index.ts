@@ -6,6 +6,7 @@ export { blockContext } from './block-context';
 export type { BlockContext } from './block-context';
 export { combineSources } from './combine-sources';
 export type {
+	AddedLines,
 	CompletionAnswer,
 	CompletionItem,
 	CompletionRequest,
