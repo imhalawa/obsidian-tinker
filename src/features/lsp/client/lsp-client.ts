@@ -14,15 +14,28 @@ export interface LspClientOptions {
 	configuration?: (item: ConfigurationItem) => unknown;
 }
 
+/** A JSON-RPC error answer from the server. Keeps the server's code and data. */
+export class LspError extends Error {
+	readonly code: number | undefined;
+	readonly data: unknown;
+
+	constructor(message: string, code?: number, data?: unknown) {
+		super(message);
+		this.name = 'LspError';
+		this.code = code;
+		this.data = data;
+	}
+}
+
 export interface LspClient {
 	request(method: string, params: unknown): Promise<unknown>;
 	notify(method: string, params: unknown): void;
 	onNotification(method: string, handler: (params: unknown) => void): () => void;
 	initialize(): Promise<unknown>;
 	shutdown(): Promise<void>;
-	didOpen(uri: string, languageId: string, text: string): void;
-	didChange(uri: string, text: string): void;
-	didClose(uri: string): void;
+	didOpen: (uri: string, languageId: string, text: string) => void;
+	didChange: (uri: string, text: string) => void;
+	didClose: (uri: string) => void;
 }
 
 const defaultTimeoutMs = 10_000;
@@ -64,6 +77,19 @@ function errorMessage(error: unknown): string {
 	return isObject(error) && typeof error.message === 'string' ? error.message : 'request failed';
 }
 
+function toLspError(error: unknown): LspError {
+	if (!isObject(error)) return new LspError(errorMessage(error));
+	return new LspError(
+		errorMessage(error),
+		typeof error.code === 'number' ? error.code : undefined,
+		error.data,
+	);
+}
+
+function isResponse(message: JsonObject): boolean {
+	return message.jsonrpc === '2.0' && 'result' in message !== 'error' in message;
+}
+
 function configurationItems(params: unknown): ConfigurationItem[] {
 	if (!isObject(params) || !Array.isArray(params.items)) return [];
 	return params.items.map((item: unknown) => {
@@ -80,14 +106,15 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 	const initializeTimeoutMs = options.initializeTimeoutMs ?? defaultInitializeTimeoutMs;
 	const pending = new Map<number, PendingRequest>();
 	const notificationHandlers = new Map<string, Set<(params: unknown) => void>>();
-	const versions = new Map<string, number>();
+	const documents = new Map<string, { version: number; languageId: string }>();
 	let nextId = 1;
 	let closed = false;
+	let shuttingDown = false;
 
 	const write = (message: JsonObject) =>
 		transport.send(JSON.stringify({ jsonrpc: '2.0', ...message }));
 
-	function replyToServer(id: string | number, method: string, params: unknown) {
+	function answerFor(id: string | number, method: string, params: unknown): JsonObject {
 		switch (method) {
 			case 'workspace/configuration': {
 				const answer = options.configuration;
@@ -95,31 +122,39 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 					const result = configurationItems(params).map((item) =>
 						answer ? (answer(item) ?? null) : null,
 					);
-					write({ id, result });
+					return { id, result };
 				} catch (error) {
-					write({ id, error: { code: internalError, message: errorMessage(error) } });
+					return { id, error: { code: internalError, message: errorMessage(error) } };
 				}
-				return;
 			}
 			case 'client/registerCapability':
 			case 'window/workDoneProgress/create':
-				write({ id, result: null });
-				return;
+				return { id, result: null };
 			default:
-				write({
+				return {
 					id,
 					error: { code: methodNotFound, message: `Method not found: ${method}` },
-				});
+				};
+		}
+	}
+
+	function replyToServer(id: string | number, method: string, params: unknown) {
+		try {
+			write(answerFor(id, method, params));
+		} catch {
+			// The server can no longer be reached. Closing rejects what is waiting on it.
+			transport.close();
 		}
 	}
 
 	function settle(id: unknown, message: JsonObject) {
 		if (typeof id !== 'number') return;
+		if (!isResponse(message)) return;
 		const request = pending.get(id);
 		if (!request) return;
 		pending.delete(id);
 		clearTimeout(request.timer);
-		if ('error' in message) request.reject(new Error(errorMessage(message.error)));
+		if ('error' in message) request.reject(toLspError(message.error));
 		else request.resolve(message.result);
 	}
 
@@ -174,10 +209,43 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 		});
 	}
 
-	const request = (method: string, params: unknown) => requestWithin(timeoutMs, method, params);
+	const request = (method: string, params: unknown) =>
+		shuttingDown
+			? Promise.reject(new Error('client is shutting down'))
+			: requestWithin(timeoutMs, method, params);
+
+	function send(method: string, params: unknown) {
+		write({ method, params });
+	}
 
 	function notify(method: string, params: unknown) {
-		write({ method, params });
+		if (!shuttingDown) send(method, params);
+	}
+
+	function didClose(uri: string) {
+		if (!documents.delete(uri)) return;
+		notify('textDocument/didClose', { textDocument: { uri } });
+	}
+
+	function didChange(uri: string, text: string) {
+		const current = documents.get(uri);
+		if (!current) return;
+		current.version += 1;
+		notify('textDocument/didChange', {
+			textDocument: { uri, version: current.version },
+			contentChanges: [{ text }],
+		});
+	}
+
+	function didOpen(uri: string, languageId: string, text: string) {
+		const current = documents.get(uri);
+		if (current?.languageId === languageId) {
+			didChange(uri, text);
+			return;
+		}
+		if (current) didClose(uri);
+		documents.set(uri, { version: 1, languageId });
+		notify('textDocument/didOpen', { textDocument: { uri, languageId, version: 1, text } });
 	}
 
 	return {
@@ -201,38 +269,20 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 			return result;
 		},
 		async shutdown() {
+			shuttingDown = true;
 			try {
 				await requestWithin(initializeTimeoutMs, 'shutdown', undefined);
 			} finally {
 				// The server must always be told to exit. Closing the transport is the caller's job.
 				try {
-					notify('exit', undefined);
+					send('exit', undefined);
 				} catch {
 					// The transport is already gone.
 				}
 			}
 		},
-		didOpen(uri, languageId, text) {
-			if (versions.has(uri)) {
-				this.didChange(uri, text);
-				return;
-			}
-			versions.set(uri, 1);
-			notify('textDocument/didOpen', { textDocument: { uri, languageId, version: 1, text } });
-		},
-		didChange(uri, text) {
-			const current = versions.get(uri);
-			if (current === undefined) return;
-			const version = current + 1;
-			versions.set(uri, version);
-			notify('textDocument/didChange', {
-				textDocument: { uri, version },
-				contentChanges: [{ text }],
-			});
-		},
-		didClose(uri) {
-			if (!versions.delete(uri)) return;
-			notify('textDocument/didClose', { textDocument: { uri } });
-		},
+		didOpen,
+		didChange,
+		didClose,
 	};
 }

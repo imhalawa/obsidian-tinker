@@ -1,4 +1,4 @@
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { createStdioTransport } from '../../../../src/features/lsp/client';
 
@@ -123,5 +123,92 @@ describe('createStdioTransport', () => {
 		let closes = 0;
 		transport.onClose(() => (closes += 1));
 		expect(closes).toBe(1);
+	});
+
+	it('delivers a message whose header is split across chunks', () => {
+		const { incoming, received } = setup();
+		incoming.write('Content-Le');
+		incoming.write('ngth: 2\r\n\r');
+		incoming.write('\n{}');
+		expect(received).toEqual(['{}']);
+	});
+
+	it('delivers a large body that arrives in many small chunks', () => {
+		const { incoming, received } = setup();
+		const body = JSON.stringify({ text: 'x'.repeat(10_000) });
+		const bytes = frame(body);
+		for (let at = 0; at < bytes.length; at += 100) incoming.write(bytes.subarray(at, at + 100));
+		expect(received).toEqual([body]);
+	});
+
+	it('does not throw on an input error after close', () => {
+		const { incoming, transport } = setup();
+		transport.close();
+		expect(() => incoming.emit('error', new Error('late'))).not.toThrow();
+	});
+
+	it('closes when the header block has no terminator within 8 KiB', () => {
+		const { incoming, outgoing } = setup();
+		let closes = 0;
+		const transport = createStdioTransport(incoming, outgoing);
+		transport.onClose(() => (closes += 1));
+		incoming.write('X'.repeat(9000));
+		expect(closes).toBe(1);
+	});
+
+	it('closes when the output stalls past 64 MiB of queued bytes', () => {
+		const stalled = new Writable({ write: () => undefined });
+		const transport = createStdioTransport(new PassThrough(), stalled);
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		transport.send('a'.repeat(40 * 1024 * 1024));
+		expect(closes).toBe(0);
+		transport.send('a'.repeat(40 * 1024 * 1024));
+		expect(closes).toBe(1);
+	});
+
+	it('delivers messages received before the handler was set, then reports closed', async () => {
+		const incoming = new PassThrough();
+		const transport = createStdioTransport(incoming, new PassThrough());
+		incoming.write(frame('{"a":1}'));
+		incoming.end();
+		await new Promise((resolve) => setImmediate(resolve));
+		const events: string[] = [];
+		transport.onClose(() => events.push('closed'));
+		transport.onMessage((message) => events.push(message));
+		expect(events).toEqual(['{"a":1}', 'closed']);
+	});
+
+	it.each(['Content-Length: abc', 'X-Other: 1', 'Content-Length: -1'])(
+		'closes on the bad header %s and does not skip to the next frame',
+		(header) => {
+			const { incoming, received, transport } = setup();
+			let closes = 0;
+			transport.onClose(() => (closes += 1));
+			incoming.write(Buffer.concat([Buffer.from(`${header}\r\n\r\n`), frame('{"a":1}')]));
+			expect(closes).toBe(1);
+			expect(received).toEqual([]);
+		},
+	);
+
+	it('treats an output error as a close', () => {
+		const { outgoing, transport } = setup();
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		outgoing.emit('error', new Error('EPIPE'));
+		expect(closes).toBe(1);
+	});
+
+	it('treats the output closing as a close', () => {
+		const { outgoing, transport } = setup();
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		outgoing.destroy();
+		return new Promise<void>((resolve) =>
+			setImmediate(() => {
+				expect(closes).toBe(1);
+				resolve();
+			}),
+		);
 	});
 });

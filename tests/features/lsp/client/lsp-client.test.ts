@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
 	createLspClient,
 	createStdioTransport,
+	LspError,
 	type LspClient,
 	type LspClientOptions,
 	type Transport,
@@ -33,6 +34,7 @@ function startServer(options: LspClientOptions = {}) {
 function manualTransport() {
 	const sent: unknown[] = [];
 	let sendFails = false;
+	let closeCalls = 0;
 	let deliver: (message: string) => void = () => undefined;
 	let signalClose: () => void = () => undefined;
 	const transport: Transport = {
@@ -42,7 +44,10 @@ function manualTransport() {
 		},
 		onMessage: (handler) => (deliver = handler),
 		onClose: (handler) => (signalClose = handler),
-		close: () => signalClose(),
+		close: () => {
+			closeCalls += 1;
+			signalClose();
+		},
 	};
 	return {
 		transport,
@@ -51,6 +56,7 @@ function manualTransport() {
 		sayRaw: (message: string) => deliver(message),
 		serverCloses: () => signalClose(),
 		breakSend: () => (sendFails = true),
+		closeCalls: () => closeCalls,
 	};
 }
 
@@ -339,6 +345,97 @@ describe('LspClient with a manual transport', () => {
 		const { transport, sayRaw } = manualTransport();
 		createLspClient(transport);
 		expect(() => sayRaw(raw)).not.toThrow();
+	});
+});
+
+describe('LspClient hardening', () => {
+	it('closes the transport and rejects pending requests when a reply cannot be sent', async () => {
+		const { transport, serverSays, breakSend, closeCalls } = manualTransport();
+		const client = createLspClient(transport);
+		const pending = client.request('a', null);
+		breakSend();
+		expect(() => serverSays({ jsonrpc: '2.0', id: 'x', method: 'made/up' })).not.toThrow();
+		await expect(pending).rejects.toThrow('closed');
+		expect(closeCalls()).toBe(1);
+	});
+
+	it.each([
+		['no jsonrpc version', { id: 1, result: 1 }],
+		['wrong jsonrpc version', { jsonrpc: '1.0', id: 1, result: 1 }],
+		['neither result nor error', { jsonrpc: '2.0', id: 1 }],
+		['both result and error', { jsonrpc: '2.0', id: 1, result: 1, error: { message: 'x' } }],
+	])('ignores a response with %s and keeps the request pending', async (_name, bad) => {
+		const { transport, serverSays } = manualTransport();
+		const client = createLspClient(transport);
+		const pending = client.request('a', null);
+		serverSays(bad);
+		serverSays({ jsonrpc: '2.0', id: 1, result: 'ok' });
+		expect(await pending).toBe('ok');
+	});
+
+	it('rejects with an LspError that keeps the server code and data', async () => {
+		const { transport, serverSays } = manualTransport();
+		const client = createLspClient(transport);
+		const pending = client.request('a', null);
+		serverSays({
+			jsonrpc: '2.0',
+			id: 1,
+			error: { code: -32001, message: 'bad', data: { k: 1 } },
+		});
+		const error: unknown = await pending.catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(LspError);
+		expect(error).toMatchObject({ message: 'bad', code: -32001, data: { k: 1 } });
+	});
+
+	it('closes the old document and opens the new one when the language changes', () => {
+		const { transport, sent } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		client.didOpen('file:///a', 'ruby', 'two');
+		expect(sent.slice(1)).toEqual([
+			{
+				jsonrpc: '2.0',
+				method: 'textDocument/didClose',
+				params: { textDocument: { uri: 'file:///a' } },
+			},
+			{
+				jsonrpc: '2.0',
+				method: 'textDocument/didOpen',
+				params: {
+					textDocument: { uri: 'file:///a', languageId: 'ruby', version: 1, text: 'two' },
+				},
+			},
+		]);
+	});
+
+	it('rejects new requests and drops notifications once shutdown begins', async () => {
+		const { transport, sent, serverSays } = manualTransport();
+		const client = createLspClient(transport);
+		const shutdown = client.shutdown();
+		await expect(client.request('late', null)).rejects.toThrow('shut');
+		client.notify('late/notify', null);
+		client.didOpen('file:///a', 'python', 'x');
+		serverSays({ jsonrpc: '2.0', id: 1, result: null });
+		await shutdown;
+		expect(sent).toEqual([
+			{ jsonrpc: '2.0', id: 1, method: 'shutdown' },
+			{ jsonrpc: '2.0', method: 'exit' },
+		]);
+	});
+
+	it('works when didOpen, didChange and didClose are destructured', () => {
+		const { transport, sent } = manualTransport();
+		const { didOpen, didChange, didClose } = createLspClient(transport);
+		didOpen('file:///a', 'python', 'one');
+		didOpen('file:///a', 'python', 'again');
+		didChange('file:///a', 'two');
+		didClose('file:///a');
+		expect(sent.map((message) => (message as { method: string }).method)).toEqual([
+			'textDocument/didOpen',
+			'textDocument/didChange',
+			'textDocument/didChange',
+			'textDocument/didClose',
+		]);
 	});
 });
 
