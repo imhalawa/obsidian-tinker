@@ -55,13 +55,18 @@ describe('code completion', () => {
 		await page.setCursor(4, 0);
 		await app.insertText('hello');
 		// Java starts with the first typing and gives nothing until then, so ask again.
-		await waitFor('Java to list the members', async () => {
-			await app.insertText('.');
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-			if ((await page.completions()).includes('length')) return true;
-			await page.pressKeys('Backspace');
-			return null;
-		});
+		await waitFor(
+			'Java to list the members',
+			async () => {
+				await app.insertText('.');
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+				if ((await page.completions()).includes('length')) return true;
+				await page.pressKeys('Backspace');
+				return null;
+				// Each try takes over a second. Fewer than the default, so a failure shows this message.
+			},
+			30,
+		);
 		await app.insertText('toUpp');
 		await page.waitForCompletion('toUpperCase');
 		expect(await page.completionSources()).toEqual([expect.stringMatching(/^Java \d+$/)]);
