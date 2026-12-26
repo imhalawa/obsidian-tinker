@@ -9,7 +9,7 @@ interface Message {
 }
 
 /** The helper's end of one connection: it records what arrives and answers initialize. */
-function fakeHelper() {
+function fakeHelper(options: { refuses?: boolean } = {}) {
 	let receive: (message: string) => void = () => undefined;
 	const sent: Message[] = [];
 	const transport: Transport = {
@@ -18,7 +18,15 @@ function fakeHelper() {
 			sent.push(message);
 			if (message.method === 'initialize') {
 				queueMicrotask(() =>
-					receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} })),
+					receive(
+						JSON.stringify({
+							jsonrpc: '2.0',
+							id: message.id,
+							...(options.refuses
+								? { error: { code: 1, message: 'no' } }
+								: { result: {} }),
+						}),
+					),
 				);
 			}
 		},
@@ -47,11 +55,13 @@ function fakeHelper() {
 
 const ok: JavaCheckResult = { status: 'ok', path: '/jdk/bin/java', major: 25 };
 
-function setup(options: { result?: JavaCheckResult; unavailable?: boolean } = {}) {
+function setup(
+	options: { result?: JavaCheckResult; unavailable?: boolean; refuses?: boolean } = {},
+) {
 	const settings = { command: 'java {file}' as string | undefined, result: options.result ?? ok };
 	const checked: string[] = [];
 	const hosts: { java: string; disposed: boolean }[] = [];
-	const helpers = [fakeHelper()];
+	const helpers = [fakeHelper(options)];
 	let current = 0;
 	const errors = createJavaErrors({
 		command: () => settings.command,
@@ -287,6 +297,15 @@ describe('createJavaErrors', () => {
 		await settle();
 
 		expect(errors.status()).toContain('Java help stopped.');
+	});
+
+	it('says that Java help could not start when the helper refuses to', async () => {
+		const { errors, document, helper } = setup({ refuses: true });
+		document.check(first);
+		await settle();
+
+		expect(errors.status()).toContain('Java help could not start.');
+		expect(helper().documentMessages()).toEqual([]);
 	});
 
 	it('stops the helper when disposed, and checks nothing after that', async () => {
