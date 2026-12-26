@@ -9,6 +9,7 @@ import {
 	type BarDependencies,
 } from './features/block-ui';
 import {
+	createShiftEnterExtension,
 	registerBatchCommands,
 	registerBlockCommands,
 	type BlockResult,
@@ -168,6 +169,14 @@ export default class TinkerPlugin extends Plugin {
 				restartJavaSession(manager, note, (message) => void new Notice(message)),
 			notify: (message) => void new Notice(message),
 		});
+		this.registerEditorExtension(
+			createShiftEnterExtension({
+				enabled: () => this.settings.shiftEnterRuns,
+				getLanguages: () => this.settings.languages,
+				requestRun: (path, index, language, code) =>
+					dependencies.requestRun(path, index, language, code),
+			}),
+		);
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
 		this.registerEvent(
