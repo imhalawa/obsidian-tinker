@@ -145,7 +145,8 @@ export function createDomSurface(
 		}
 		const room = maxLineLength - line.length;
 		const cut = text.length > room;
-		const kept = cut ? room - (splitsPair(text, room) ? 1 : 0) : text.length;
+		// An emoji that already passed the limit leaves no room, so keep nothing.
+		const kept = cut ? Math.max(0, room - (splitsPair(text, room) ? 1 : 0)) : text.length;
 		const span = document.createElement('span');
 		span.className =
 			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
