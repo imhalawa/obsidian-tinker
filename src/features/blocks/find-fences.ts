@@ -1,4 +1,9 @@
-import { firstWord, parseOpeningFenceLine, withoutTrailingCarriageReturn } from '../../text';
+import {
+	firstWord,
+	parseListMarkerLine,
+	parseOpeningFenceLine,
+	withoutTrailingCarriageReturn,
+} from '../../text';
 
 export interface Fence {
 	/** First word of the info string, lower case. Empty when the fence has no info string. */
@@ -21,8 +26,17 @@ interface OpenFence {
 	infoString: string;
 	/** How many `>` markers the opening line sits behind. */
 	quoteDepth: number;
-	/** Columns of white space between the quote markers and the fence. */
+	/** Columns between the quote markers and the fence. This much is removed from each body line. */
 	indent: number;
+	/** Columns the list item content starts at, or 0 outside a list. The closing fence is measured from here. */
+	containerIndent: number;
+}
+
+/** The list item the scan is inside. */
+interface ListItem {
+	quoteDepth: number;
+	/** Columns between the quote markers and the item content. */
+	contentIndent: number;
 }
 
 const tabWidth = 4;
@@ -90,7 +104,43 @@ function leadingColumns(from: Remainder): number {
 	return columnsOf(whitespace, from.column);
 }
 
-function parseOpening(line: string): OpenFence | null {
+const maxFenceIndent = 3;
+
+function withoutAllQuotes(line: string): { depth: number; rest: Remainder } {
+	let depth = 0;
+	let rest: Remainder = { text: line, column: 0 };
+	for (let next = withoutQuote(rest); next; next = withoutQuote(rest)) {
+		rest = next;
+		depth++;
+	}
+	return { depth, rest };
+}
+
+/** The list item that is open after a line that is not part of a fence. */
+function listAfter(
+	list: ListItem | null,
+	line: string,
+	previousWasBlank: boolean,
+): ListItem | null {
+	const { depth, rest } = withoutAllQuotes(line);
+	if (rest.text.trim() === '') return list;
+	const marker = parseListMarkerLine(rest.text);
+	if (marker) {
+		const spaces = columnsOf(
+			marker.spaces,
+			rest.column + marker.indent.length + marker.marker.length,
+		);
+		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
+		const contentIndent = leadingColumns(rest) + marker.marker.length + gap;
+		return { quoteDepth: depth, contentIndent };
+	}
+	if (!list || list.quoteDepth !== depth) return null;
+	// A less indented line right after text continues the paragraph of the item.
+	if (leadingColumns(rest) >= list.contentIndent || !previousWasBlank) return list;
+	return null;
+}
+
+function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const opening = parseOpeningFenceLine(line);
 	if (!opening) return null;
 	const { prefix, marker, rest } = opening;
@@ -99,15 +149,17 @@ function parseOpening(line: string): OpenFence | null {
 	const quoteDepth = [...prefix].filter((character) => character === '>').length;
 	const afterQuotes = withoutQuotes(prefix, quoteDepth) ?? { text: '', column: 0 };
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
-	return { marker, prefix, infoString, quoteDepth, indent };
+	const hasListMarker = afterQuotes.text.trim() !== '';
+	const inList = list !== null && list.quoteDepth === quoteDepth && indent >= list.contentIndent;
+	const containerIndent = hasListMarker ? indent : inList ? list.contentIndent : 0;
+	if (!hasListMarker && indent - containerIndent > maxFenceIndent) return null;
+	return { marker, prefix, infoString, quoteDepth, indent, containerIndent };
 }
-
-const maxClosingIndent = 3;
 
 function closes(open: OpenFence, line: string): boolean {
 	const rest = withoutQuotes(line, open.quoteDepth);
 	if (rest === null) return false;
-	if (leadingColumns(rest) > open.indent + maxClosingIndent) return false;
+	if (leadingColumns(rest) > open.containerIndent + maxFenceIndent) return false;
 	const fence = rest.text.trim();
 	const fenceCharacter = open.marker.charAt(0);
 	return fence.length >= open.marker.length && [...fence].every((c) => c === fenceCharacter);
@@ -122,12 +174,18 @@ function stripPrefix(line: string, open: OpenFence): string {
 export function findFences(note: string): Fence[] {
 	const lines = note.split('\n').map((line) => withoutTrailingCarriageReturn(line));
 	const fences: Fence[] = [];
+	let list: ListItem | null = null;
 	let index = 0;
 	while (index < lines.length) {
-		const opening = parseOpening(lines[index] ?? '');
+		const line = lines[index] ?? '';
+		const opening = parseOpening(line, list);
 		if (!opening) {
+			list = listAfter(list, line, index === 0 || (lines[index - 1] ?? '').trim() === '');
 			index++;
 			continue;
+		}
+		if (opening.containerIndent > 0) {
+			list = { quoteDepth: opening.quoteDepth, contentIndent: opening.containerIndent };
 		}
 		let closeIndex = index + 1;
 		while (closeIndex < lines.length && !closes(opening, lines[closeIndex] ?? '')) closeIndex++;

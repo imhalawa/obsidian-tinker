@@ -133,4 +133,41 @@ describe('findFences', () => {
 		const note = ['- item', '  ```py', '\tx', '  ```'].join('\n');
 		expect(findFences(note)[0]?.body).toBe('  x');
 	});
+
+	it('opens a fence on the same line as a bullet marker', () => {
+		const [fence] = findFences('- ~~~python\n  print(1)\n  ~~~');
+		expect(fence).toMatchObject({
+			language: 'python',
+			prefix: '- ',
+			body: 'print(1)',
+			openLine: 0,
+			closeLine: 2,
+		});
+	});
+
+	it('opens a fence on the same line as a numbered marker', () => {
+		const [fence] = findFences('1. ```python\n   print(1)\n   ```');
+		expect(fence).toMatchObject({ language: 'python', prefix: '1. ', body: 'print(1)' });
+	});
+
+	it('does not treat a fence indented four columns outside a list as a fence', () => {
+		expect(findFences('    ```js\nx\n    ```')).toEqual([]);
+		expect(findFences('text\n\n\t```js\nx\n```')).toEqual([]);
+	});
+
+	it('does not treat a fence indented four columns inside a quote as a fence', () => {
+		expect(findFences('>     ```js\n> x\n> ```')).toEqual([]);
+	});
+
+	it('still opens a fence indented more than three columns inside a list item', () => {
+		expect(findFences('- item\n\n    ```js\n    x\n    ```')).toHaveLength(1);
+	});
+
+	it('ends a list at an unindented paragraph after a blank line', () => {
+		expect(findFences('- item\n\ntext\n    ```js\n    x\n    ```')).toEqual([]);
+	});
+
+	it('keeps a list open through a lazy continuation line', () => {
+		expect(findFences('- item\ntext\n    ```js\n    x\n    ```')).toHaveLength(1);
+	});
 });

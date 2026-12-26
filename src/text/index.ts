@@ -2,6 +2,7 @@ import {
 	fileExtension,
 	fenceBreakingCharacter,
 	languageSettingKey,
+	listMarkerLine,
 	openingFenceLine,
 	terminalEscapeCode,
 	unfinishedEscapeCode,
@@ -55,6 +56,20 @@ export function parseOpeningFenceLine(line: string): OpeningFence | null {
 	if (!match) return null;
 	const [, prefix = '', marker = '', rest = ''] = match;
 	return { prefix, marker, rest };
+}
+
+export interface ListMarker {
+	indent: string;
+	marker: string;
+	spaces: string;
+}
+
+/** Splits a list item line into its indent, marker and the white space after it, or returns null. */
+export function parseListMarkerLine(line: string): ListMarker | null {
+	const match = listMarkerLine.exec(line);
+	if (!match) return null;
+	const [, indent = '', marker = '', spaces = ''] = match;
+	return { indent, marker, spaces };
 }
 
 /** True when a language name has white space or a fence character in it. */
