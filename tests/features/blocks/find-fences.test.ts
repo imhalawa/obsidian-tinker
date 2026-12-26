@@ -355,4 +355,9 @@ describe('findFences', () => {
 	it('still continues an item paragraph with a less indented line', () => {
 		expect(findFences('- item\ntext\n    ~~~js\n    x\n    ~~~')).toHaveLength(1);
 	});
+
+	it('treats a marker after five spaces as code, not a fence', () => {
+		const note = '-     - ```js\n        x\n        ```';
+		expect(findFences(note)).toEqual([]);
+	});
 });
