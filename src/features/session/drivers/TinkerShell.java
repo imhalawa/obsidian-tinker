@@ -1207,6 +1207,10 @@ public final class TinkerShell {
         /** Guards the fields below, which the thread that reads messages and the thread that runs blocks share. */
         private final Object state = new Object();
         private boolean running;
+        /** Runs that were dispatched and have not started yet. */
+        private int queued;
+        /** An interrupt came while a run waited: the next run is cancelled. */
+        private boolean cancelNext;
         /** The snippets the running block defined, in order. Used by the thread that runs blocks only. */
         private final List<Snippet> defined = new ArrayList<>();
         /** Snippets that used something not defined yet. A later snippet of the block may define it. */
@@ -1257,6 +1261,13 @@ public final class TinkerShell {
             }
         }
 
+        /** Called when a run message arrives, so an interrupt right after it finds the run. */
+        void runQueued() {
+            synchronized (state) {
+                queued++;
+            }
+        }
+
         /** Starts a fresh jshell. Everything defined before is gone. */
         private void restart() {
             JShell old = shell;
@@ -1303,6 +1314,12 @@ public final class TinkerShell {
         /** Runs the snippets of a block in order. Returns false when the block stopped early. */
         boolean run(int number, String code) {
             synchronized (state) {
+                queued--;
+                if (cancelNext) {
+                    // The interrupt came before the block started: it never runs.
+                    cancelNext = false;
+                    return false;
+                }
                 running = true;
                 interrupted = false;
                 generation++;
@@ -1415,6 +1432,10 @@ public final class TinkerShell {
         void interrupt() {
             int mine;
             synchronized (state) {
+                if (!running && queued > 0) {
+                    cancelNext = true;
+                    return;
+                }
                 if (!running || interrupted) {
                     return;
                 }
@@ -1910,6 +1931,7 @@ public final class TinkerShell {
             Object type = message.get("type");
             if ("run".equals(type)) {
                 if (message.get("id") instanceof String && message.get("code") instanceof String) {
+                    session.runQueued();
                     runs.add(message);
                 } else {
                     note("ignored a run message without an id and code");

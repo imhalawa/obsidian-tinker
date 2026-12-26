@@ -231,4 +231,18 @@ describe('Java driver: threads left behind by an interrupted block', () => {
 		await interruptWhenRunning(driver, DEADLOCK);
 		expect(plainValuesOf(await driver.run('kept'))).toEqual(['7']);
 	});
+
+	it('does not lose an interrupt that comes right after the run', async () => {
+		const driver = await startReady();
+		const since = driver.messages.length;
+		driver.send({ type: 'run', id: 'quick', code: 'while (true) {}' });
+		driver.send({ type: 'interrupt' });
+		const done = await driver.waitFor(
+			(message) => message.type === 'done' && message.id === 'quick',
+			since,
+		);
+		expect(done).toMatchObject({ ok: false });
+		const after = await driver.run('1 + 1');
+		expect(plainValuesOf(after)).toEqual(['2']);
+	}, 8000);
 });
