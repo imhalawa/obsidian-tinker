@@ -10,6 +10,8 @@ export interface Section {
 }
 
 export interface SectionBlock {
+	/** How many fenced blocks the section has, runnable or not. */
+	fenceCount: number;
 	/** Number of the block among all fenced blocks of the note. */
 	index: number;
 	/** Number of the block among the fenced blocks of this section. */
@@ -54,7 +56,17 @@ export function blocksInSection(
 		);
 	return inside.flatMap(({ fence, index }, position) => {
 		const entry = findLanguage(languages, fence.language);
-		return entry ? [{ index, position, language: entry.key, code: fence.body }] : [];
+		return entry
+			? [
+					{
+						fenceCount: inside.length,
+						index,
+						position,
+						language: entry.key,
+						code: fence.body,
+					},
+				]
+			: [];
 	});
 }
 

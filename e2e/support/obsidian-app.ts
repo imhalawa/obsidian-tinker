@@ -153,11 +153,38 @@ export class ObsidianApp {
 		return this.connection.evaluate<T>(expression);
 	}
 
+	/** Presses and releases a real key, so Obsidian's own key handling sees it as the user's. */
+	key(
+		key: string,
+		code: string,
+		keyCode: number,
+		text: string | null,
+		modifiers: number,
+	): Promise<void> {
+		return this.connection.key(key, code, keyCode, text, modifiers);
+	}
+
 	/** Switches between the light and dark theme. */
 	async setTheme(theme: 'light' | 'dark'): Promise<void> {
 		await this.evaluate(
 			`(app.changeTheme(${JSON.stringify(theme === 'dark' ? 'obsidian' : 'moonstone')}), true)`,
 		);
+	}
+
+	/**
+	 * Prints the window to a PDF file with Electron's own print engine. The DevTools protocol of
+	 * the window has no print command, so this asks the window's web contents through Electron.
+	 */
+	async printToPdf(path: string): Promise<void> {
+		const data = await this.evaluate<string>(
+			`(async () => {
+				const electron = require("electron");
+				const contents = electron.remote.getCurrentWebContents();
+				const pdf = await contents.printToPDF({ printBackground: true });
+				return Buffer.from(pdf).toString("base64");
+			})()`,
+		);
+		writeFileSync(path, Buffer.from(data, 'base64'));
 	}
 
 	async screenshot(path: string): Promise<void> {

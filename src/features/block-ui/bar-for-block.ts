@@ -18,9 +18,11 @@ export function createBarForBlock(
 ): RunBar {
 	const { registry, directory } = dependencies;
 	const session = registry.sessionFor(block.path, block.index, block.getCode() ?? '');
+	const release = registry.hold(block.path, block.index);
 	const bar = createRunBar({
 		document,
 		session,
+		language: block.language,
 		setTooltip: (element, text) => dependencies.setTooltip(element, text),
 		holdKeys: () => dependencies.holdKeys(),
 		blockLabel: `block ${block.index + 1}, ${block.language}`,
@@ -35,12 +37,17 @@ export function createBarForBlock(
 		createSurface: (container) => {
 			const surface = createDomSurface(container, {
 				maxLines: dependencies.getSettings().maxOutputLines,
+				wrap: dependencies.getSettings().wrapLines,
 			});
 			container.style.setProperty(
 				'--tinker-terminal-lines',
 				String(dependencies.getSettings().terminalLines),
 			);
-			return surface;
+			// A bar that is already on screen follows the wrap setting when it changes.
+			const stopListening = dependencies.onSettingsChange(() =>
+				surface.setWrap(dependencies.getSettings().wrapLines),
+			);
+			return { ...surface, dispose: () => (stopListening(), surface.dispose()) };
 		},
 	});
 	const removeFromDirectory = directory.add(block.path, block.index, {
@@ -50,6 +57,7 @@ export function createBarForBlock(
 		element: bar.element,
 		focusOutput: () => bar.focusOutput(),
 		dispose() {
+			release();
 			removeFromDirectory();
 			bar.dispose();
 		},

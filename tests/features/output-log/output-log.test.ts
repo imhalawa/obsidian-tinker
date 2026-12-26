@@ -1,6 +1,121 @@
 import { describe, expect, it } from 'vitest';
 import { OutputLog } from '../../../src/features/output-log';
 
+describe('OutputLog colors', () => {
+	const esc = String.fromCharCode(27);
+	const texts = (log: OutputLog) => log.lines().map((line) => line.text);
+
+	it('gives a kept line the colors of lines that were dropped', () => {
+		const log = new OutputLog(2);
+		log.write('stdout', `${esc}[31mred\none\ntwo\n`);
+		expect(texts(log)).toEqual([`${esc}[31mone`, `${esc}[31mtwo`]);
+	});
+
+	it('does not add a code to a line that starts plain', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', `${esc}[31mred${esc}[0m\nplain\n`);
+		expect(texts(log)).toEqual(['plain']);
+	});
+
+	it('follows colors set in a part of a long line that was cut', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${'a'.repeat(30)}${esc}[32m\nnext\n`);
+		expect(texts(log)[1]).toBe(`${esc}[32mnext`);
+	});
+
+	it('keeps the color of a line that was dropped before its end', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', `${esc}[31mpartial`);
+		log.write('stderr', 'error\n');
+		log.write('stdout', '\nnext\n');
+		expect(texts(log)).toEqual([`${esc}[31mnext`]);
+	});
+
+	it('gives a line that is still open the colors it began with', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `${esc}[34mone\ntwo`);
+		expect(texts(log)).toEqual([`${esc}[34mone`, `${esc}[34mtwo`]);
+	});
+});
+
+describe('OutputLog colors in odd input', () => {
+	const esc = String.fromCharCode(27);
+	const texts = (log: OutputLog) => log.lines().map((line) => line.text);
+
+	it('follows a color code that arrives in two chunks', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', `${esc}[3`);
+		log.write('stdout', '1mred\nnext\n');
+		expect(texts(log)).toEqual([`${esc}[31mnext`]);
+	});
+
+	it('does not show a half-written color code as text', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `a${esc}[3`);
+		expect(texts(log)).toEqual(['a']);
+	});
+
+	it('keeps a color code with colons in front of the text, outside the limit', () => {
+		const log = new OutputLog(5, 5);
+		log.write('stdout', `${esc}[38:2::255:0:0mhello\n`);
+		expect(texts(log)).toEqual([`${esc}[38:2::255:0:0mhello`]);
+	});
+
+	it('never leaves half a color code in front of the clipping mark', () => {
+		const log = new OutputLog(5, 5);
+		log.write('stdout', `abc${esc}[31mred\n`);
+		expect(texts(log)).toEqual([`abc…`]);
+	});
+
+	it('tells which color code a stream has not finished yet', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `a${esc}[3`);
+		expect(log.unfinishedEscapeOf('stdout')).toBe(`${esc}[3`);
+		expect(log.unfinishedEscapeOf('stderr')).toBe('');
+	});
+
+	it('closes a long colored line that was cut, so a later plain line stays plain', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${esc}[1m${'a'.repeat(30)}${esc}[0m\nplain\n`);
+		const [first, second] = texts(log);
+		expect(first?.endsWith(`${esc}[0m`)).toBe(true);
+		expect(second).toBe('plain');
+	});
+});
+
+describe('OutputLog colors kept with a line', () => {
+	const esc = String.fromCharCode(27);
+
+	it('does not count the saved color prefix against the line limit', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${esc}[31m${'a'.repeat(10)}\n`);
+		expect(log.lines()[0]?.text).toBe(`${esc}[31m${'a'.repeat(10)}`);
+	});
+
+	it('closes a cut line that only inherited its color', () => {
+		const log = new OutputLog(5, 5);
+		log.write('stdout', `${esc}[31mx\n`);
+		log.write('stdout', `aaaaaa${esc}[0m\nplain\n`);
+		const texts = log.lines().map((line) => line.text);
+		expect(texts[1]?.endsWith(`${esc}[0m`)).toBe(true);
+		expect(texts[2]).toBe('plain');
+	});
+
+	it('keeps a very long run of color codes within a small bound', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${`${esc}[31m`.repeat(20_000)}abc\n`);
+		expect(log.lines()[0]?.text.length).toBeLessThan(200);
+		expect(log.lines()[0]?.text.endsWith('abc')).toBe(true);
+	});
+
+	it('tells the colors the stream ends in, also after a cut line', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${esc}[31m${'a'.repeat(30)}\n`);
+		expect(log.endingStyleCodes('stdout')).toBe(`${esc}[31m`);
+		expect(log.endingStyleCodes('stderr')).toBe('');
+	});
+});
+
 describe('OutputLog', () => {
 	it('starts empty', () => {
 		const log = new OutputLog(10);

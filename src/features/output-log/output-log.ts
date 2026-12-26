@@ -1,4 +1,10 @@
-import { normalizeNewlines } from '../../text';
+import {
+	endStyle,
+	normalizeNewlines,
+	splitUnfinishedEscape,
+	styleCodes,
+	type AnsiStyle,
+} from '../../text';
 
 export type LogStream = 'stdout' | 'stderr' | 'input';
 
@@ -19,22 +25,73 @@ interface PendingLine {
 	order: number;
 	/** The line was dropped before its newline came. The rest of it is ignored. */
 	dropped: boolean;
+	/** The colors in force where the line began. They are saved with its text. */
+	start: AnsiStyle;
+	/** How many characters at the start of `text` are color codes. They do not count toward the limit. */
+	lead: number;
 }
 
 const ellipsis = '…';
+const escapeCharacter = String.fromCharCode(27);
+const resetCode = `${escapeCharacter}[0m`;
+/** A color or cursor code is short. A longer unfinished one is noise and is left in the text. */
+const longestUnfinishedEscape = 64;
+/** The most characters of color codes a saved line keeps in front of its text. */
+const longestLead = 64;
 
 /** A huge chunk is split in steps of this many lines, so old lines are dropped as it goes. */
 const evictEvery = 2_000;
+
+/** How many characters at the start of the text are color codes such as `ESC[31m`. */
+function leadingCodes(text: string): number {
+	let end = 0;
+	while (text[end] === escapeCharacter && text[end + 1] === '[') {
+		let index = end + 2;
+		while (
+			index < text.length &&
+			((text[index] ?? '') === ';' || (text[index] ?? '') === ':' || isDigit(text, index))
+		)
+			index++;
+		if (text[index] !== 'm') break;
+		end = index + 1;
+	}
+	return end;
+}
+
+function isDigit(text: string, index: number): boolean {
+	const code = text.charCodeAt(index);
+	return code >= 48 && code <= 57;
+}
 
 function isLowSurrogate(text: string, index: number): boolean {
 	const code = text.charCodeAt(index);
 	return code >= 0xdc00 && code <= 0xdfff;
 }
 
-/** The first `length` characters, shortened by one when that would split a surrogate pair. */
+/** Where an escape code that the text ends inside begins, or -1 when the text ends outside one. */
+function unfinishedEscapeStart(text: string): number {
+	const start = text.lastIndexOf(escapeCharacter);
+	if (start < 0) return -1;
+	if (start === text.length - 1) return start;
+	if (text[start + 1] !== '[') return -1;
+	for (let index = start + 2; index < text.length; index++) {
+		const code = text.charCodeAt(index);
+		// A code ends at its final character. Anything before it is a parameter.
+		if (code >= 0x40 && code <= 0x7e) return -1;
+		if (code < 0x20 || code > 0x3f) return -1;
+	}
+	return start;
+}
+
+/**
+ * The first `length` characters, shortened by one when that would split a surrogate pair, and
+ * never ending inside a color code.
+ */
 function firstCharactersOf(text: string, length: number): string {
 	const end = length > 0 && isLowSurrogate(text, length) ? length - 1 : length;
-	return text.slice(0, end);
+	const cut = text.slice(0, end);
+	const half = end < text.length ? unfinishedEscapeStart(cut) : -1;
+	return half < 0 ? cut : cut.slice(0, half);
 }
 
 function lastBytesOf(text: string, maxBytes: number): string {
@@ -59,6 +116,8 @@ const emptyPending = (): PendingLine => ({
 	returnWaiting: false,
 	order: 0,
 	dropped: false,
+	start: {},
+	lead: 0,
 });
 
 /**
@@ -82,6 +141,10 @@ export class OutputLog {
 		stdout: emptyPending(),
 		stderr: emptyPending(),
 	};
+	/** The colors at the end of everything each stream wrote so far, clipped or not. */
+	private readonly running: Record<ProgramStream, AnsiStyle> = { stdout: {}, stderr: {} };
+	/** The start of a color code that a chunk ended in the middle of. The next chunk finishes it. */
+	private readonly unfinishedEscape: Record<ProgramStream, string> = { stdout: '', stderr: '' };
 	private readonly maxLines: number;
 	private readonly maxLineLength: number;
 
@@ -93,31 +156,65 @@ export class OutputLog {
 
 	write(stream: ProgramStream, chunk: string): void {
 		const waiting = this.pending[stream];
-		let normalized = normalizeNewlines(chunk);
+		let normalized = normalizeNewlines(this.unfinishedEscape[stream] + chunk);
+		this.unfinishedEscape[stream] = '';
+		const split = splitUnfinishedEscape(normalized);
+		if (split.unfinished.length > 0 && split.unfinished.length <= longestUnfinishedEscape) {
+			this.unfinishedEscape[stream] = split.unfinished;
+			normalized = split.complete;
+		}
 		if (normalized === '') return;
+		let style = this.running[stream];
 		if (waiting.returnWaiting) {
 			waiting.returnWaiting = false;
-			if (!normalized.startsWith('\n')) this.join(waiting, '\r');
+			if (!normalized.startsWith('\n')) this.join(waiting, '\r', style);
 		}
 		const endsWithReturn = normalized.endsWith('\r');
 		if (endsWithReturn) normalized = normalized.slice(0, -1);
 		const pieces = normalized.split('\n');
 		const last = pieces.pop() ?? '';
+		// Every line keeps the colors it began with, so it shows right even when older lines are gone.
+		const started: AnsiStyle[] = [];
+		for (const piece of [...pieces, last]) {
+			started.push(style);
+			style = endStyle(piece, style);
+		}
+		this.running[stream] = style;
 		if (pieces.length === 0) {
-			this.join(waiting, last);
+			this.join(waiting, last, started[0] ?? {});
 		} else {
-			this.join(waiting, pieces[0] ?? '');
-			if (!waiting.dropped) this.append({ stream, text: waiting.text }, waiting.order);
+			this.join(waiting, pieces[0] ?? '', started[0] ?? {});
+			if (!waiting.dropped)
+				this.append(
+					{ stream, text: this.withStart(waiting.start, waiting.text) },
+					waiting.order,
+				);
 			this.pending[stream] = emptyPending();
 			for (let index = 1; index < pieces.length; index++) {
-				this.append({ stream, text: this.clip(pieces[index] ?? '') });
+				this.append({
+					stream,
+					text: this.withStart(
+						started[index] ?? {},
+						this.clip(pieces[index] ?? '', started[index] ?? {}),
+					),
+				});
 				if (index % evictEvery === 0) this.evict();
 			}
 			// The tail is the newest line, so it starts after the finished ones above.
-			this.join(this.pending[stream], last);
+			this.join(this.pending[stream], last, started[pieces.length] ?? {});
 		}
 		this.pending[stream].returnWaiting = endsWithReturn;
 		this.evict();
+	}
+
+	/** The start of a color code that the stream has not finished writing, or ''. */
+	unfinishedEscapeOf(stream: ProgramStream): string {
+		return this.unfinishedEscape[stream];
+	}
+
+	/** The code that sets the colors a stream ends in, or '' when it ends plain. */
+	endingStyleCodes(stream: ProgramStream): string {
+		return styleCodes(this.running[stream]);
 	}
 
 	/** Returns the text as the log keeps it, which may be clipped. */
@@ -133,7 +230,8 @@ export class OutputLog {
 		const partial: LogLine[] = [];
 		for (const stream of ['stdout', 'stderr'] as const) {
 			const text = this.pending[stream].text;
-			if (text !== '') partial.push({ stream, text });
+			if (text !== '')
+				partial.push({ stream, text: this.withStart(this.pending[stream].start, text) });
 		}
 		// Finished lines keep the order they were finished in. A pending line keeps the age it
 		// had when it started, so eviction goes by age and display by finishing order.
@@ -163,23 +261,51 @@ export class OutputLog {
 		return kept.join('\n');
 	}
 
-	private clip(text: string): string {
-		return text.length > this.maxLineLength
-			? `${firstCharactersOf(text, this.maxLineLength)}${ellipsis}`
-			: text;
+	private clip(text: string, start: AnsiStyle = {}): string {
+		// The color codes a saved line starts with are not part of what the limit counts.
+		const { lead, rest } = this.splitLead(text, start);
+		return rest.length > this.maxLineLength
+			? this.closed(`${lead}${firstCharactersOf(rest, this.maxLineLength)}${ellipsis}`, start)
+			: `${lead}${rest}`;
+	}
+
+	/**
+	 * Splits off the color codes a line starts with. A program can send any number of them, so a long
+	 * run is replaced by the one code that gives the same colors, and the prefix stays short.
+	 */
+	private splitLead(text: string, start: AnsiStyle): { lead: string; rest: string } {
+		const end = leadingCodes(text);
+		const lead = text.slice(0, end);
+		return {
+			lead:
+				lead.length > longestLead
+					? `${resetCode}${styleCodes(endStyle(lead, start))}`
+					: lead,
+			rest: text.slice(end),
+		};
 	}
 
 	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
-	private join(line: PendingLine, text: string): void {
+	private join(line: PendingLine, text: string, style: AnsiStyle): void {
 		if (line.cut || line.dropped || text === '') return;
-		const room = this.maxLineLength - line.text.length;
+		if (line.text === '') {
+			const { lead, rest } = this.splitLead(text, style);
+			line.lead = lead.length;
+			line.text = lead;
+			text = rest;
+		}
+		const room = this.maxLineLength - (line.text.length - line.lead);
 		if (text.length <= room) {
 			line.text += text;
 		} else {
 			line.text += `${firstCharactersOf(text, room)}${ellipsis}`;
 			line.cut = true;
 		}
-		if (line.order === 0) line.order = ++this.lineCount;
+		if (line.order === 0) {
+			line.order = ++this.lineCount;
+			line.start = style;
+		}
+		if (line.cut) line.text = this.closed(line.text, line.start);
 	}
 
 	private flushPending(): void {
@@ -187,7 +313,8 @@ export class OutputLog {
 			const line = this.pending[stream];
 			if (line.dropped) continue;
 			this.pending[stream] = emptyPending();
-			if (line.text !== '') this.append({ stream, text: line.text }, line.order);
+			if (line.text !== '')
+				this.append({ stream, text: this.withStart(line.start, line.text) }, line.order);
 		}
 	}
 
@@ -226,6 +353,18 @@ export class OutputLog {
 			this.head = Math.max(0, this.head - this.start);
 			this.start = 0;
 		}
+	}
+
+	/** Ends a clipped line with a reset when its colors would run on into the next line. */
+	private closed(text: string, start: AnsiStyle): string {
+		if (!text.includes(escapeCharacter) && styleCodes(start) === '') return text;
+		return styleCodes(endStyle(text, start)) === '' ? text : `${text}${resetCode}`;
+	}
+
+	/** A line starts with the code that gives it its colors, so it never depends on older lines. */
+	private withStart(start: AnsiStyle, text: string): string {
+		const codes = styleCodes(start);
+		return codes === '' ? text : `${codes}${text}`;
 	}
 
 	private skipEvicted(): void {

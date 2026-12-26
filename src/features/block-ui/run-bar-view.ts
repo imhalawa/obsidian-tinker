@@ -8,6 +8,8 @@ export interface RunBarContext {
 	/** The document that will hold the bar. Popout windows have their own. */
 	document: Document;
 	session: BlockSession;
+	/** The language word shown quietly in the bar, such as `java`. */
+	language: string;
 	/** Says what the block is, for screen readers: "block 2, java". */
 	blockLabel: string;
 	isOlderCode(): boolean;
@@ -86,6 +88,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const runButton = run.button;
 	const stopButton = iconButton('stop', 'Stop', 'tinker-stop').button;
 	const clearButton = iconButton('clear', 'Clear output', 'tinker-clear').button;
+	create(controls, 'span', 'tinker-language', context.language);
 	const result = create(controls, 'span', 'tinker-result');
 	const statusMark = create(result, 'span', 'tinker-mark');
 	statusMark.setAttribute('aria-hidden', 'true');
@@ -276,9 +279,12 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const closed = running && !session.inputOpen ? ' · input closed' : '';
 		const shownState =
 			state.kind === 'running' && !waiting ? { ...state, waitingForInput: false } : state;
-		const text = describeState(shownState, context.isOlderCode()) + closed;
+		// A running program is of the code in the note. Checking means reading the whole note,
+		// which must not happen for every chunk it prints.
+		const older = state.kind === 'running' ? false : context.isOlderCode();
+		const text = describeState(shownState, older) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
-		const worked = state.kind === 'finished' && !context.isOlderCode();
+		const worked = state.kind === 'finished' && !older;
 		const key = `${worked}|${text}`;
 		if (key !== shownStatus) {
 			shownStatus = key;
@@ -323,7 +329,12 @@ export function createRunBar(context: RunBarContext): RunBar {
 			return;
 		} else if (event.kind === 'cleared') {
 			hasOutput = false;
-			surface?.clear();
+			// Removing a focused element sends no focusout in Chromium, so let go of the keys here.
+			terminalRegion.querySelector<HTMLElement>(':focus')?.blur();
+			letGoOfKeys();
+			// A new surface picks up the current limits from the settings.
+			surface?.dispose();
+			surface = null;
 			field.value = '';
 			terminalRegion.hidden = true;
 		} else if (event.kind === 'state' && event.state.kind === 'running') {
@@ -340,6 +351,15 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const open = position === replayed.length - 1 && session.log.endsWithPartialLine();
 		ensureSurface().write(line.stream, open ? line.text : `${line.text}\n`);
 	});
+	// A line may have been shortened or saved without its end, so the terminal is told the colors
+	// each stream really ends in, and what comes next is drawn in them.
+	for (const stream of ['stdout', 'stderr'] as const) {
+		const codes = session.log.endingStyleCodes(stream);
+		if (codes !== '') ensureSurface().write(stream, `\u001b[0m${codes}`);
+		// A code that was cut in two is finished by what the program writes next.
+		const unfinished = session.log.unfinishedEscapeOf(stream);
+		if (unfinished !== '') ensureSurface().write(stream, unfinished);
+	}
 	render();
 
 	return {
