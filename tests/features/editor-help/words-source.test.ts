@@ -132,6 +132,12 @@ describe('wordsSource', () => {
 	});
 });
 
+describe('decomposed accents', () => {
+	it('keeps a combining mark inside the name', async () => {
+		expect(await labels('java', 'cafe\u0301Count = 1;\ncaf', 19)).toEqual(['cafe\u0301Count']);
+	});
+});
+
 describe('wordStartBefore', () => {
 	it.each([
 		['print(tot', 9, 6],
