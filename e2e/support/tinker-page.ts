@@ -98,12 +98,12 @@ export class TinkerPage {
 				`(() => {
 					const leaf = app.workspace.getMostRecentLeaf();
 					const view = leaf.view;
-					const preview = view.containerEl.querySelector(".markdown-preview-view");
+					const shown = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor") ?? view.containerEl;
 					return JSON.stringify({
 						mode: view.getMode?.(),
 						file: view.file?.path,
 						bars: ${BARS}.length,
-						preview: preview ? preview.innerHTML.slice(0, 800) : null,
+						html: shown.innerHTML.slice(0, 800),
 					});
 				})()`,
 			)
