@@ -37,7 +37,7 @@ Suggested keys (set them in Obsidian's hotkeys): `Mod+Enter` run block, `Mod+.` 
 Tinker talks to your program through pipes, not a real terminal. So:
 
 - Full-screen programs such as `vim` or `top` do not work.
-- A program may hold back its output when it is not on a terminal. Python is started unbuffered, and Java and Go show a prompt at once. Other languages differ: C and C++ usually buffer a pipe until it is full or the program ends, so flush after a prompt (`fflush(stdout)`). Rust, Ruby and Perl have their own flush calls. Flush after a prompt in your program.
+- A program may hold back its output when it is not on a terminal. Python is started unbuffered, and Java and Go show a prompt at once. Other languages differ: C and C++ usually buffer a pipe until it is full or the program ends, so flush after a prompt: `fflush(stdout)` in C, `std::cout << std::flush` in C++. Rust, Ruby and Perl have their own flush calls. Flush after a prompt in your program.
 
 ## Develop
 
