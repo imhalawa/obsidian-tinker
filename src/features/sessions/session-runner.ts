@@ -63,6 +63,19 @@ function programOf(command: string): string {
 /** The error kind the Java driver sends when a block ends because of an interrupt. */
 const interruptedKind = 'Interrupted';
 
+const traceStart = '    at (block ';
+
+/**
+ * What the driver sends for an interrupt: the word, then a place with no method name in front of it.
+ * An exception class of the user named `Interrupted` has a method name in its trace.
+ */
+const isDriverInterrupt = (kind: string, text: string): boolean => {
+	const [first, second] = text.split('\n');
+	return (
+		kind === interruptedKind && first === interruptedKind && !!second?.startsWith(traceStart)
+	);
+};
+
 /** The driver's text is two lines (the word and the place), then an optional note. */
 const noteAfterTrace = (text: string): string => text.split('\n').slice(2).join('\n');
 
@@ -162,7 +175,7 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 				if (typeof text === 'string') print('stdout', text, true);
 			} else if (event.type === 'error') {
 				sawError = true;
-				if (event.kind === interruptedKind) {
+				if (isDriverInterrupt(event.kind, event.text)) {
 					// An interrupt is not a failure. Only a note after the trace is worth showing.
 					interrupted = true;
 					print('stderr', noteAfterTrace(event.text), true);
@@ -199,7 +212,11 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 			switch (outcome.kind) {
 				case 'done':
 					if (interrupted && !outcome.ok)
-						return { kind: 'interrupted', durationMs: outcome.ms ?? elapsed() };
+						return {
+							kind: 'interrupted',
+							durationMs: outcome.ms ?? elapsed(),
+							...(outcome.n === undefined ? {} : { runNumber: outcome.n }),
+						};
 					return {
 						kind: 'exited',
 						// A block in a session has no exit code. Null with no signal means it failed.

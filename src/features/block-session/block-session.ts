@@ -240,8 +240,13 @@ function stateAfter(result: RunResult): BlockState {
 			...(result.variablesLost ? { variablesLost: true } : {}),
 		};
 	}
-	if (result.kind === 'interrupted')
-		return { kind: 'interrupted', durationMs: result.durationMs };
+	if (result.kind === 'interrupted') {
+		return {
+			kind: 'interrupted',
+			durationMs: result.durationMs,
+			...(result.runNumber === undefined ? {} : { runNumber: result.runNumber }),
+		};
+	}
 	if (result.kind === 'failed-to-start') {
 		return {
 			kind: 'failed-to-start',

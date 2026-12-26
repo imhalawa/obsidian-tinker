@@ -327,7 +327,9 @@ export function createRunBar(context: RunBarContext): RunBar {
 		}
 		// Only a run of a session has a number. A block that runs on its own shows no count.
 		const count =
-			state.kind === 'finished' || state.kind === 'failed' ? state.runNumber : undefined;
+			state.kind === 'finished' || state.kind === 'failed' || state.kind === 'interrupted'
+				? state.runNumber
+				: undefined;
 		runCount.hidden = count === undefined;
 		runCount.textContent = count === undefined ? '' : `run ${count}`;
 		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';

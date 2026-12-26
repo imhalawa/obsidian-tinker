@@ -53,6 +53,8 @@ Finished ok                          Failed
                                        ┌ output ─(red text from stderr)┐
 Stopped                               │ Hi.java:3: error: ';' expected │
  [▶] [⌫]  Stopped · 5.0 s   └───────────────────────────────┘
+Interrupted (Ctrl+C in a session)
+ [▶] [⌫]  Interrupted · 3.2 s   (neutral like Stopped; variables kept; no error text)
 Missing command                      Too much output
  [▶]  "java" was not found.        … 12,000 earlier lines dropped · showing last 5,000
  Check the command in Settings → Tinker [Save all]
@@ -65,7 +67,7 @@ Missing command                      Too much output
 - **Clear:** the clear-output icon, or command "Tinker: clear output of this block". Rerun also replaces the old output.
 - **Kept after closing the note?** Yes. Output is saved in the plugin's data (not the note), keyed by note path and block number, with a hash of the code. If the code changed since, the output shows dimmed with "Output is from older code". Renaming or deleting a note moves or removes its saved output. Per block cap 64 KB; whole store cap 5 MB, oldest dropped first.
 - **Waiting for input:** pipes give no real signal, so the state is a heuristic: process alive, no output for 400 ms, and the last output does not end with a newline (a prompt). Typing is always possible while running; the hint only outlines the output box in the accent colour.
-- **Typed input:** you click the output and type at the end of the prompt line, like in a terminal. Tinker shows the typed text and its caret. Enter sends the line and echoes it. `Ctrl+D` closes stdin (EOF) for the rest of the run. `Ctrl+C` stops the program, or copies when text is selected. `Esc` leaves the output. The caret is always at the end of the line (no arrow keys inside the line). Pasted lines are sent one by one.
+- **Typed input:** you click the output and type at the end of the prompt line, like in a terminal. Tinker shows the typed text and its caret. Enter sends the line and echoes it. `Ctrl+D` closes stdin (EOF) for the rest of the run. `Ctrl+C` copies when text is selected. Otherwise, in a session block it interrupts the block, keeps the variables and shows "Interrupted" with no exit code. A plain run is stopped. `Esc` leaves the output. The caret is always at the end of the line (no arrow keys inside the line). Pasted lines are sent one by one.
 - **Compile error:** shown as the program's stderr in red; state "Failed · compile error" when exit code is not 0 and no output came from the program's own stdout (guess; label may read just "exit 1").
 - **Crash:** exit code and last stderr lines; if killed by a signal, "Crashed (signal SEGV)".
 - **Missing JDK:** spawn error `ENOENT` becomes the message in the mockup, with the exact command and the words "Settings, Tinker".

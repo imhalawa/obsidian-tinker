@@ -245,8 +245,8 @@ describe('BlockSession', () => {
 	it('shows an interrupted run as interrupted, not as stopped or failed', async () => {
 		const { session, request, end } = setup();
 		session.run(request);
-		await end({ kind: 'interrupted', durationMs: 4 });
-		expect(session.state).toEqual({ kind: 'interrupted', durationMs: 4 });
+		await end({ kind: 'interrupted', durationMs: 4, runNumber: 3 });
+		expect(session.state).toEqual({ kind: 'interrupted', durationMs: 4, runNumber: 3 });
 	});
 
 	it('does nothing when stop is pressed while idle', async () => {

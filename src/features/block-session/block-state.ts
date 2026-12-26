@@ -33,7 +33,7 @@ export type BlockState =
 			variablesLost?: boolean;
 	  }
 	/** A block in a session was stopped with an interrupt. Nothing failed and the variables are kept. */
-	| { kind: 'interrupted'; durationMs: number }
+	| { kind: 'interrupted'; durationMs: number; runNumber?: number }
 	| {
 			kind: 'failed-to-start';
 			/** `requirements`: the message says what to install. It is shown as it is. */

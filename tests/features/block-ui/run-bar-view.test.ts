@@ -222,8 +222,9 @@ describe('run bar', () => {
 	it('shows an interrupted run in the neutral style, not as an error', async () => {
 		const { button, bar, status, end } = setup();
 		button('Run')?.click();
-		await end({ kind: 'interrupted', durationMs: 3200 });
+		await end({ kind: 'interrupted', durationMs: 3200, runNumber: 4 });
 		expect(status()).toBe('Interrupted · 3.2 s');
+		expect(bar.element.querySelector('.tinker-run-count')?.textContent).toBe('run 4');
 		expect(bar.element.querySelector('.tinker-status')?.classList).not.toContain(
 			'tinker-error',
 		);

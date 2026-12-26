@@ -274,8 +274,27 @@ describe('session runner: how the block ends', () => {
 			text: 'Interrupted\n    at (block 1, line 3)',
 		});
 		finish({ kind: 'done', ok: false, n: 1, ms: 1200 });
-		expect(await finishedResult(handle)).toEqual({ kind: 'interrupted', durationMs: 1200 });
+		expect(await finishedResult(handle)).toEqual({
+			kind: 'interrupted',
+			durationMs: 1200,
+			runNumber: 1,
+		});
 		expect(output).toEqual(['stdout:started\n']);
+	});
+
+	it('treats an exception of the user named Interrupted as a failure, with its text', async () => {
+		const { begin, reached, event, finish, output } = setup();
+		const handle = begin();
+		await reached();
+		const text = 'Interrupted: boom\n    at $JShell$3.do_it$(block 1, line 1)';
+		event({ type: 'error', kind: 'Interrupted', line: 1, text });
+		finish({ kind: 'done', ok: false, n: 1, ms: 5 });
+		expect(await finishedResult(handle)).toMatchObject({
+			kind: 'exited',
+			exitCode: null,
+			signal: null,
+		});
+		expect(output).toEqual([`stderr:${text}\n`]);
 	});
 
 	it('keeps the note that follows an interrupt, without the trace', async () => {
