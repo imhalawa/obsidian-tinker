@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ObsidianApp } from './support/obsidian-app';
 import { TinkerPage } from './support/tinker-page';
 
@@ -13,6 +13,10 @@ beforeAll(async () => {
 	app = await ObsidianApp.start();
 	page = new TinkerPage(app);
 	await page.acceptNotice();
+});
+afterEach(async () => {
+	// A failed test must not leave its program running for the next one.
+	await page?.press('Stop').catch(() => undefined);
 });
 afterAll(async () => {
 	await app?.stop();
@@ -57,7 +61,7 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 	it('sends an answer typed in the output box', async () => {
 		const note = await startEcho('answer.md');
 		await page.focusOutput();
-		await page.pressKeys('M', 'o', 'Enter');
+		await page.pressKeys('Shift+M', 'o', 'Enter');
 		await page.waitForOutput('got Mo');
 		await page.shoot('java-typing', 'light');
 		await page.shoot('java-typing', 'dark');
@@ -71,8 +75,6 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		const note = await startEcho('keys.md');
 		await page.focusOutput();
 		await page.pressKeys(
-			'a',
-			'Backspace',
 			'ArrowLeft',
 			'ArrowRight',
 			'ArrowUp',
@@ -106,6 +108,9 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 			'Ctrl+Z',
 			'Ctrl+Y',
 			'Ctrl+Shift+Z',
+			// Typing moves the focus into the input field, so these come last.
+			'a',
+			'Backspace',
 			'Enter',
 		);
 		expect(await page.noteText()).toBe(note);
@@ -113,6 +118,15 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		expect(app.consoleErrors()).toEqual([]);
 		await page.pressKeys('Ctrl+D');
 		await page.waitForSuccess();
+	});
+
+	it('does change the note on Ctrl+D when the editor has the focus', async () => {
+		// The control for the tests around it: the same key reaches Obsidian and edits the note.
+		const note = await startEcho('control.md');
+		await page.focusEditor(2);
+		await page.pressKeys('Ctrl+D');
+		expect(await page.noteText()).not.toBe(note);
+		await page.press('Stop');
 	});
 
 	it('does not delete a paragraph on Ctrl+D, which Obsidian binds to that', async () => {
@@ -130,8 +144,9 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		await page.paste('one\ntwo\nthree\n');
 		await page.waitForOutput('got three');
 		const output = await page.output();
-		expect(output).toContain('got one');
-		expect(output).toContain('got two');
+		expect(output.indexOf('got one')).toBeGreaterThan(-1);
+		expect(output.indexOf('got two')).toBeGreaterThan(output.indexOf('got one'));
+		expect(output.indexOf('got three')).toBeGreaterThan(output.indexOf('got two'));
 		await page.pressKeys('Ctrl+D');
 		await page.waitForSuccess();
 	});

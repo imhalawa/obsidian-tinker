@@ -188,12 +188,23 @@ export class TinkerPage {
 		})()`);
 	}
 
-	/** Puts the keyboard focus in the output box of the nth bar. */
+	/** Puts the keyboard focus in the output box of the nth bar, and fails when it did not stay there. */
 	async focusOutput(bar = 0): Promise<void> {
-		await this.app.evaluate(`(() => {
+		const focused = await this.app.evaluate<boolean>(`(() => {
 			const output = ${BARS}[${bar}].querySelector(".tinker-output");
 			output.focus();
 			return activeDocument.activeElement === output;
+		})()`);
+		if (!focused) throw new Error('The output box did not take the keyboard focus.');
+	}
+
+	/** Puts the cursor in the editor, at the start of this line (counted from 0), with the focus there. */
+	async focusEditor(line: number): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const editor = app.workspace.getMostRecentLeaf().view.editor;
+			editor.focus();
+			editor.setCursor({ line: ${line}, ch: 0 });
+			return true;
 		})()`);
 	}
 

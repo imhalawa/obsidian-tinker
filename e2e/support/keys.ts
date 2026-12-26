@@ -59,8 +59,6 @@ export function parseKey(spec: string): KeyPress {
 	}
 	if (name.length === 1 && /[a-z]/i.test(name)) {
 		const lower = name.toLowerCase();
-		// A capital letter is typed with Shift held, as on a keyboard.
-		if (name !== lower) modifiers |= MODIFIER_BITS.shift;
 		const shown = modifiers & MODIFIER_BITS.shift ? lower.toUpperCase() : lower;
 		return {
 			key: shown,
