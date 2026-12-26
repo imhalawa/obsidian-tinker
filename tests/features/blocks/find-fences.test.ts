@@ -468,4 +468,41 @@ describe('findFences', () => {
 		const note = '- item\n> quoted\n\n    ~~~python\n    x\n    ~~~';
 		expect(findFences(note)).toEqual([]);
 	});
+
+	it('keeps an ordered marker that is not one in a paragraph', () => {
+		expect(findFences('paragraph\n2. ```python\n   print(1)\n   ```')).toEqual([]);
+	});
+
+	it('accepts an ordered marker that is not one after a blank line', () => {
+		const note = 'paragraph\n\n2. ```python\n   print(1)\n   ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['print(1)']);
+	});
+
+	it('accepts an ordered marker one in a paragraph', () => {
+		const note = 'paragraph\n1. ```python\n   print(1)\n   ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['print(1)']);
+	});
+
+	it('keeps an ordered marker that is not one in a quoted paragraph', () => {
+		expect(findFences('> paragraph\n> 2. ```python\n>    print(1)\n>    ```')).toEqual([]);
+	});
+
+	it('keeps an ordered marker that is not one in a list item paragraph', () => {
+		expect(findFences('- a\n  2. ```python\n     x\n     ```')).toEqual([]);
+	});
+
+	it('accepts an ordered marker that is not one when it starts a new list beside an item', () => {
+		const note = '- a\n2. ```python\n   x\n   ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
+
+	it('does not let an empty list item interrupt a paragraph', () => {
+		const note = 'paragraph\n*\n  ```python\n  x\n  ```\n\n    ```js\n    y\n    ```';
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['python']);
+	});
+
+	it('accepts an ordered marker that is not one after an indented code line', () => {
+		const note = '    code\n2. ```python\n   x\n   ```';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
 });

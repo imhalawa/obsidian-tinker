@@ -6,6 +6,7 @@ import {
 	languageSettingKey,
 	listMarkerLine,
 	openingFenceLine,
+	orderedListMarker,
 	terminalEscapeCode,
 	thematicBreakLine,
 	unfinishedEscapeCode,
@@ -84,6 +85,12 @@ export function parseListMarkerLine(line: string): ListMarker | null {
 	if (!match) return null;
 	const [, indent = '', marker = '', spaces = ''] = match;
 	return { indent, marker, spaces };
+}
+
+/** The start number of an ordered list marker such as `2.`, or null for a bullet. */
+export function orderedListNumber(marker: string): number | null {
+	const digits = orderedListMarker.exec(marker)?.[1];
+	return digits === undefined ? null : Number(digits);
 }
 
 /** True for a heading or a thematic break, which end a list unless the item holds them. */

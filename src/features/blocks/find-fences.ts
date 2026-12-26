@@ -2,6 +2,7 @@ import {
 	type ListMarker,
 	firstWord,
 	isHeadingOrBreak,
+	orderedListNumber,
 	parseListMarkerLine,
 	parseOpeningFenceLine,
 	withoutTrailingCarriageReturn,
@@ -38,13 +39,19 @@ interface OpenFence {
 	item: ListItem | null;
 }
 
-/** The list item the scan is inside. */
+/** What the scan knows after a line: the open list items and the open paragraph. */
+interface Scan {
+	/** The innermost open list item. Its parents are the ones around it. */
+	list: ListItem | null;
+	/** The quote depth of the open paragraph, or null when none is open. A less indented line may continue it. */
+	paragraph: number | null;
+}
+
+/** A list item the scan is inside. */
 interface ListItem {
 	quoteDepth: number;
 	/** Columns between the quote markers and the item content. */
 	contentIndent: number;
-	/** True when the item has an open paragraph, so a less indented line may continue it. */
-	lazy: boolean;
 	/** The item this one is nested in. It may sit in a shallower quote. */
 	parent: ListItem | null;
 }
@@ -177,10 +184,25 @@ interface OpenedItems {
 }
 
 /**
- * Starts one list item for every list marker in a row on a line, such as `- - item`. Null when
- * the line starts no item, or its first marker is indented four columns past its container.
+ * True when a list marker may start a list at a place where it would interrupt a paragraph. An
+ * empty item may not, and an ordered list must start at 1.
  */
-function openItems(rest: Remainder, depth: number, holder: ListItem | null): OpenedItems | null {
+function mayInterrupt(marker: ListMarker, content: string): boolean {
+	const number = orderedListNumber(marker.marker);
+	return content !== '' && (number === null || number === 1);
+}
+
+/**
+ * Starts one list item for every list marker in a row on a line, such as `- - item`. Null when
+ * the line starts no item: its first marker is indented four columns past its container, or it
+ * would interrupt a paragraph and may not.
+ */
+function openItems(
+	rest: Remainder,
+	depth: number,
+	holder: ListItem | null,
+	interrupting: boolean,
+): OpenedItems | null {
 	let current = rest;
 	let parent = holder;
 	let opened: OpenedItems | null = null;
@@ -194,12 +216,12 @@ function openItems(rest: Remainder, depth: number, holder: ListItem | null): Ope
 		const afterBullet = markerColumn + marker.marker.length;
 		const spaces = columnsOf(marker.spaces, afterBullet);
 		const content = current.text.slice(marker.indent.length + marker.marker.length).trim();
+		if (opened === null && interrupting && !mayInterrupt(marker, content)) return null;
 		// An item that starts with a blank line gets one column of padding, whatever follows the marker.
 		const gap = content !== '' && spaces >= 1 && spaces <= maxListGap ? spaces : 1;
 		const item: ListItem = {
 			quoteDepth: depth,
 			contentIndent: afterBullet + gap - rest.column,
-			lazy: false,
 			parent,
 		};
 		const plain = content !== '' && gap === spaces && !isHeadingOrBreak(content);
@@ -210,30 +232,30 @@ function openItems(rest: Remainder, depth: number, holder: ListItem | null): Ope
 	}
 }
 
-/** The list item that is open after a line that is not part of a fence. */
-function listAfter(list: ListItem | null, line: string): ListItem | null {
-	const { depth, rest, holder } = withoutAllQuotes(line, list);
+/** True when a line sits four columns past its container, so it is code and starts no paragraph. */
+function isIndentedCode(rest: Remainder, container: ListItem | null): boolean {
+	return leadingColumns(rest) - (container?.contentIndent ?? 0) > maxFenceIndent;
+}
+
+/** What is open after a line that is not part of a fence. */
+function scanLine(scan: Scan, line: string): Scan {
+	const { depth, rest, holder } = withoutAllQuotes(line, scan.list);
 	if (rest.text.trim() === '') {
 		// A blank line without the quote marker leaves the quote, and the items in it.
-		const open = withinDepth(list, depth);
-		return open && { ...open, lazy: false };
+		return { list: withinDepth(scan.list, depth), paragraph: null };
 	}
 	const container = holder?.quoteDepth === depth ? holder : null;
-	if (startsHeadingOrBreak(rest, container)) return holder && { ...holder, lazy: false };
-	const opened = openItems(rest, depth, holder);
-	if (opened) return { ...opened.item, lazy: opened.paragraph };
-	// A less indented line right after item text continues its paragraph.
-	if (list?.lazy && depth <= list.quoteDepth) return { ...list, lazy: true };
-	if (container) return { ...container, lazy: !isIndentedCode(container, leadingColumns(rest)) };
-	return holder && { ...holder, lazy: true };
+	if (startsHeadingOrBreak(rest, container)) return { list: holder, paragraph: null };
+	// A marker interrupts a paragraph only when every container around the paragraph matches.
+	const interrupting = scan.paragraph === depth && holder === scan.list;
+	const opened = openItems(rest, depth, holder, interrupting);
+	if (opened) return { list: opened.item, paragraph: opened.paragraph ? depth : null };
+	// A less indented line right after paragraph text continues the paragraph.
+	if (scan.paragraph !== null && depth <= scan.paragraph) return scan;
+	return { list: holder, paragraph: isIndentedCode(rest, container) ? null : depth };
 }
 
 const maxListGap = 4;
-
-/** True when a line is indented four columns past the item content, so it is code not text. */
-function isIndentedCode(item: ListItem, indent: number): boolean {
-	return indent - item.contentIndent > maxFenceIndent;
-}
 
 /** True when a list marker has five or more columns of white space after it, which makes code. */
 function hasWidePadding(from: Remainder, marker: ListMarker): boolean {
@@ -268,13 +290,13 @@ interface Walked {
  * Reads the quote and list markers of an opening prefix. Null when a quote marker, a list marker
  * or the fence is indented four columns past its container, so the line is code.
  */
-function walkPrefix(prefix: string, list: ListItem | null): Walked | null {
+function walkPrefix(prefix: string, scan: Scan): Walked | null {
 	const offsets: number[] = [];
 	let quoteEnd = 0;
 	let rest: Remainder = { text: prefix, column: 0 };
 	// A marker fixes the container start for what follows it. Null means the items from earlier lines.
 	let fixed: number | null = null;
-	let chain = list;
+	let chain = scan.list;
 	let item: ListItem | null = null;
 	for (;;) {
 		const depth = offsets.length;
@@ -294,25 +316,23 @@ function walkPrefix(prefix: string, list: ListItem | null): Walked | null {
 		const marker = parseListMarkerLine(rest.text);
 		if (!marker) return { offsets, item };
 		if (hasWidePadding(rest, marker)) return null;
+		// The first marker after the start or a quote interrupts a paragraph that is open in that place.
+		const interrupting = fixed === null && scan.paragraph === depth && item === scan.list;
+		if (interrupting && !mayInterrupt(marker, 'fence')) return null;
 		rest = afterMarker(rest, marker);
 		fixed = rest.column;
-		item = {
-			quoteDepth: depth,
-			contentIndent: rest.column - quoteEnd,
-			lazy: false,
-			parent: item,
-		};
+		item = { quoteDepth: depth, contentIndent: rest.column - quoteEnd, parent: item };
 		chain = item;
 	}
 }
 
-function parseOpening(line: string, list: ListItem | null): OpenFence | null {
+function parseOpening(line: string, scan: Scan): OpenFence | null {
 	const opening = parseOpeningFenceLine(line);
 	if (!opening) return null;
 	const { prefix, marker, rest } = opening;
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
-	const walked = walkPrefix(prefix, list);
+	const walked = walkPrefix(prefix, scan);
 	if (!walked) return null;
 	const { offsets, item } = walked;
 	const quoteDepth = offsets.length;
@@ -365,26 +385,26 @@ function findClose(
 	return { closeIndex: null, next: lines.length };
 }
 
-/** The list item that is open after a fence. */
-function listAfterFence(opening: OpenFence): ListItem | null {
-	return opening.item && { ...opening.item, lazy: false };
+/** What is open after a fence: the items around it, and no paragraph. */
+function scanAfterFence(opening: OpenFence): Scan {
+	return { list: opening.item, paragraph: null };
 }
 
 /** Finds every closed fenced block in a note. Pure: reads text only. */
 export function findFences(note: string): Fence[] {
 	const lines = note.split('\n').map((line) => withoutTrailingCarriageReturn(line));
 	const fences: Fence[] = [];
-	let list: ListItem | null = null;
+	let scan: Scan = { list: null, paragraph: null };
 	let index = 0;
 	while (index < lines.length) {
 		const line = lines[index] ?? '';
-		const opening = parseOpening(line, list);
+		const opening = parseOpening(line, scan);
 		if (!opening) {
-			list = listAfter(list, line);
+			scan = scanLine(scan, line);
 			index++;
 			continue;
 		}
-		list = listAfterFence(opening);
+		scan = scanAfterFence(opening);
 		const { closeIndex, next } = findClose(lines, index + 1, opening);
 		if (closeIndex === null) {
 			index = next;

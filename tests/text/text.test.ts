@@ -5,6 +5,7 @@ import {
 	isFileExtension,
 	isWhitespace,
 	normalizeNewlines,
+	orderedListNumber,
 	parseLanguageSettingKey,
 	parseOpeningFenceLine,
 	skipEscapeRest,
@@ -70,5 +71,11 @@ describe('text helpers', () => {
 		['a half code at the end', 'a\u001b[3', 'a', '\u001b[3'],
 	])('splits the unfinished escape of %s', (_name, text, complete, unfinished) => {
 		expect(splitUnfinishedEscape(text)).toEqual({ complete, unfinished });
+	});
+	it('reads the start number of an ordered list marker', () => {
+		expect(orderedListNumber('2.')).toBe(2);
+		expect(orderedListNumber('10)')).toBe(10);
+		expect(orderedListNumber('-')).toBeNull();
+		expect(orderedListNumber('1234567890.')).toBeNull();
 	});
 });

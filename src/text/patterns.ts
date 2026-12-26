@@ -24,6 +24,9 @@ export const openingFenceLine = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}
 /** A line that starts a list item: indent, the bullet or number, the white space after it. */
 export const listMarkerLine = /^([ \t]*)([-+*]|\d{1,9}[.)])([ \t]+|$)/;
 
+/** The marker of an ordered list item: the start number and the dot or bracket after it. */
+export const orderedListMarker = /^(\d{1,9})[.)]$/;
+
 /** A heading line: up to three spaces, one to six hash marks, then white space or the end. */
 export const headingLine = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 
