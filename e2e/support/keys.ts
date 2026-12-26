@@ -30,6 +30,23 @@ const NAMED: Record<string, { code: string; keyCode: number; text: string | null
 	' ': { code: 'Space', keyCode: 32, text: ' ' },
 };
 
+/** What Shift types on a US keyboard for the keys that have two characters. */
+const SHIFTED: Record<string, string> = {
+	'1': '!',
+	'2': '@',
+	'3': '#',
+	'4': '$',
+	'5': '%',
+	'6': '^',
+	'7': '&',
+	'8': '*',
+	'9': '(',
+	'0': ')',
+	'[': '{',
+	']': '}',
+	'/': '?',
+};
+
 /**
  * Turns a key such as `Ctrl+Shift+K`, `ArrowUp` or `a` into the values the browser's input
  * protocol needs. The key after the last `+` is the key itself; the ones before it are modifiers.
@@ -49,11 +66,12 @@ export function parseKey(spec: string): KeyPress {
 		(modifiers & (MODIFIER_BITS.alt | MODIFIER_BITS.ctrl | MODIFIER_BITS.meta)) !== 0;
 	const named = NAMED[name];
 	if (named) {
+		const shifted = modifiers & MODIFIER_BITS.shift ? SHIFTED[name] : undefined;
 		return {
-			key: name,
+			key: shifted ?? name,
 			code: named.code,
 			keyCode: named.keyCode,
-			text: shortcut ? null : named.text,
+			text: shortcut ? null : (shifted ?? named.text),
 			modifiers,
 		};
 	}
@@ -69,11 +87,12 @@ export function parseKey(spec: string): KeyPress {
 		};
 	}
 	if (name.length === 1 && /[0-9]/.test(name)) {
+		const shown = modifiers & MODIFIER_BITS.shift ? (SHIFTED[name] ?? name) : name;
 		return {
-			key: name,
+			key: shown,
 			code: `Digit${name}`,
 			keyCode: name.charCodeAt(0),
-			text: shortcut ? null : name,
+			text: shortcut ? null : shown,
 			modifiers,
 		};
 	}

@@ -3,8 +3,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ObsidianApp } from './support/obsidian-app';
 import { TinkerPage } from './support/tinker-page';
 
-// These flows run Java, as the plugin's own users do. Without a JDK on the machine they are skipped.
-const hasJava = spawnSync('java', ['-version']).status === 0;
+// These flows run Java source files, as the plugin's own users do, which needs a JDK of version 11
+// or newer. Without one on the machine they are skipped. In CI they always run, so a missing or
+// broken JDK fails the build.
+const javaMajor = () => {
+	const probe = spawnSync('java', ['-version'], { encoding: 'utf8' });
+	if (probe.status !== 0) return 0;
+	const version = /version "(?:1\.)?(\d+)/.exec(probe.stderr);
+	return version ? Number(version[1]) : 0;
+};
+const hasJava = process.env['CI'] !== undefined || javaMajor() >= 11;
 
 let app: ObsidianApp;
 let page: TinkerPage;
