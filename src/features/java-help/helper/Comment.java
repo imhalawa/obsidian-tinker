@@ -44,11 +44,11 @@ final class Comment {
 		String returned = "";
 		for (DocTree tag : comment.getBlockTags()) {
 			if (tag instanceof ParamTree parameter && !parameter.isTypeParameter()) {
-				parameters.add("- " + parameter.getName().getName() + ": " + written.inline(parameter.getDescription()));
+				written.entry(parameters, parameter.getName().getName().toString(), parameter.getDescription());
 			} else if (tag instanceof ReturnTree result) {
 				returned = written.inline(result.getDescription());
 			} else if (tag instanceof ThrowsTree failure) {
-				thrown.add("- " + failure.getExceptionName().getSignature() + ": " + written.inline(failure.getDescription()));
+				written.entry(thrown, failure.getExceptionName().getSignature(), failure.getDescription());
 			}
 		}
 		var parts = new ArrayList<String>();
@@ -70,6 +70,12 @@ final class Comment {
 			if (tag instanceof ReturnTree result) return "Returns " + written.inline(result.getDescription());
 		}
 		return "";
+	}
+
+	/** Lists a tag with its description. One that only says to inherit has nothing to show. */
+	private void entry(List<String> list, String name, List<? extends DocTree> description) {
+		String said = inline(description);
+		if (!said.isEmpty()) list.add("- " + name + ": " + said);
 	}
 
 	private String inline(List<? extends DocTree> parts) {

@@ -78,6 +78,16 @@ public class HoverTests {
 				"/** Twice &pi;, and 2 &gt; 1 &copy; &#65;. */\nvoid sh|ow() {}");
 		doc("writes a power with a caret", "Up to 2^31 and 2^n.",
 				"/** Up to 2<sup>31</sup> and {@code 2^n}. */\nvoid sh|ow() {}");
+		doc("leaves out entries that only say to inherit", "Halves.",
+				"/**\n * Halves.\n *\n * @param n {@inheritDoc}\n * @throws IllegalStateException {@inheritDoc}\n */\n"
+						+ "void sh|ow(int n) {}");
+		doc("takes all of an overridden comment when its own only says to inherit",
+				"Says who this is.\n\nThrows:\n- IllegalStateException: never",
+				"class A {\n  /**\n   * Says who this is.\n   * @throws IllegalStateException never\n   */\n"
+						+ "  String who() { return \"a\"; }\n}",
+				"class B extends A {\n  /**\n   * {@inheritDoc}\n   * @throws IllegalStateException {@inheritDoc}\n   */\n"
+						+ "  @Override String who() { return \"b\"; }\n}",
+				"new B().wh|o();");
 		doc("takes the description of the method it overrides", "Says who this is.",
 				"class A {\n  /** Says who this is. */\n  String who() { return \"a\"; }\n}",
 				"class B extends A {\n  @Override String who() { return \"b\"; }\n}", "new B().wh|o();");
