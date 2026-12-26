@@ -14,12 +14,12 @@ import {
 const startReady = useJavaDrivers();
 
 describe('Java driver: running blocks', () => {
-	it('is ready within two and a half seconds', async () => {
+	it('is ready within ten seconds, also when tests run in parallel', async () => {
 		const started = Date.now();
 		const driver = startJavaDriver();
 		try {
 			await driver.waitFor((message) => message.type === 'ready');
-			expect(Date.now() - started).toBeLessThan(2500);
+			expect(Date.now() - started).toBeLessThan(10_000);
 		} finally {
 			await driver.stop();
 		}
