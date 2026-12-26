@@ -5,3 +5,5 @@ export type { LspClient, LspClientOptions, ConfigurationItem } from './lsp-clien
 export { isResponse } from './json-rpc';
 export { parsePublishedDiagnostics } from './parse-diagnostics';
 export type { Diagnostic, PublishedDiagnostics } from './parse-diagnostics';
+export { parseCompletions } from './parse-completions';
+export type { Completion, TextEdit } from './parse-completions';
