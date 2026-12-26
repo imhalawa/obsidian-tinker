@@ -334,6 +334,38 @@ describe('run bar', () => {
 		expect(written.at(-1)).toBe('stdout:\u001b[0m\u001b[31m');
 	});
 
+	it('hands over a color code the stream has not finished', () => {
+		const written: string[] = [];
+		const session = new BlockSession({
+			start: () => {
+				throw new Error('not used');
+			},
+			scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.log.write('stdout', 'a\u001b[3');
+		createRunBar({
+			document,
+			session,
+			language: 'x',
+			blockLabel: 'b',
+			isOlderCode: () => false,
+			setTooltip: () => undefined,
+			onRun: () => undefined,
+			onClear: () => undefined,
+			holdKeys: () => () => undefined,
+			createSurface: () => ({
+				setDraft: () => undefined,
+				write: (stream, text) => written.push(`${stream}:${text}`),
+				clear: () => undefined,
+				focus: () => undefined,
+				dispose: () => undefined,
+			}),
+		});
+		expect(written.at(-1)).toBe('stdout:\u001b[3');
+	});
+
 	it('offers Clear when there is output and not while running', async () => {
 		const { button, print, end, calls, cleared } = setup();
 		expect(button('Clear output')).toBeNull();

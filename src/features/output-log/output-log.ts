@@ -47,7 +47,10 @@ function leadingCodes(text: string): number {
 	let end = 0;
 	while (text[end] === escapeCharacter && text[end + 1] === '[') {
 		let index = end + 2;
-		while (index < text.length && ((text[index] ?? '') === ';' || isDigit(text, index)))
+		while (
+			index < text.length &&
+			((text[index] ?? '') === ';' || (text[index] ?? '') === ':' || isDigit(text, index))
+		)
 			index++;
 		if (text[index] !== 'm') break;
 		end = index + 1;
@@ -65,10 +68,30 @@ function isLowSurrogate(text: string, index: number): boolean {
 	return code >= 0xdc00 && code <= 0xdfff;
 }
 
-/** The first `length` characters, shortened by one when that would split a surrogate pair. */
+/** Where an escape code that the text ends inside begins, or -1 when the text ends outside one. */
+function unfinishedEscapeStart(text: string): number {
+	const start = text.lastIndexOf(escapeCharacter);
+	if (start < 0) return -1;
+	if (start === text.length - 1) return start;
+	if (text[start + 1] !== '[') return -1;
+	for (let index = start + 2; index < text.length; index++) {
+		const code = text.charCodeAt(index);
+		// A code ends at its final character. Anything before it is a parameter.
+		if (code >= 0x40 && code <= 0x7e) return -1;
+		if (code < 0x20 || code > 0x3f) return -1;
+	}
+	return start;
+}
+
+/**
+ * The first `length` characters, shortened by one when that would split a surrogate pair, and
+ * never ending inside a color code.
+ */
 function firstCharactersOf(text: string, length: number): string {
 	const end = length > 0 && isLowSurrogate(text, length) ? length - 1 : length;
-	return text.slice(0, end);
+	const cut = text.slice(0, end);
+	const half = end < text.length ? unfinishedEscapeStart(cut) : -1;
+	return half < 0 ? cut : cut.slice(0, half);
 }
 
 function lastBytesOf(text: string, maxBytes: number): string {
@@ -182,6 +205,11 @@ export class OutputLog {
 		}
 		this.pending[stream].returnWaiting = endsWithReturn;
 		this.evict();
+	}
+
+	/** The start of a color code that the stream has not finished writing, or ''. */
+	unfinishedEscapeOf(stream: ProgramStream): string {
+		return this.unfinishedEscape[stream];
 	}
 
 	/** The code that sets the colors a stream ends in, or '' when it ends plain. */

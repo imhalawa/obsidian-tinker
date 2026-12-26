@@ -348,6 +348,9 @@ export function createRunBar(context: RunBarContext): RunBar {
 	for (const stream of ['stdout', 'stderr'] as const) {
 		const codes = session.log.endingStyleCodes(stream);
 		if (codes !== '') ensureSurface().write(stream, `\u001b[0m${codes}`);
+		// A code that was cut in two is finished by what the program writes next.
+		const unfinished = session.log.unfinishedEscapeOf(stream);
+		if (unfinished !== '') ensureSurface().write(stream, unfinished);
 	}
 	render();
 

@@ -55,6 +55,25 @@ describe('OutputLog colors in odd input', () => {
 		expect(texts(log)).toEqual(['a']);
 	});
 
+	it('keeps a color code with colons in front of the text, outside the limit', () => {
+		const log = new OutputLog(5, 5);
+		log.write('stdout', `${esc}[38:2::255:0:0mhello\n`);
+		expect(texts(log)).toEqual([`${esc}[38:2::255:0:0mhello`]);
+	});
+
+	it('never leaves half a color code in front of the clipping mark', () => {
+		const log = new OutputLog(5, 5);
+		log.write('stdout', `abc${esc}[31mred\n`);
+		expect(texts(log)).toEqual([`abc…`]);
+	});
+
+	it('tells which color code a stream has not finished yet', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `a${esc}[3`);
+		expect(log.unfinishedEscapeOf('stdout')).toBe(`${esc}[3`);
+		expect(log.unfinishedEscapeOf('stderr')).toBe('');
+	});
+
 	it('closes a long colored line that was cut, so a later plain line stays plain', () => {
 		const log = new OutputLog(5, 10);
 		log.write('stdout', `${esc}[1m${'a'.repeat(30)}${esc}[0m\nplain\n`);
