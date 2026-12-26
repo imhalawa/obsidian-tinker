@@ -64,6 +64,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	const context: RunBarContext = {
 		document,
 		session,
+		language: 'java',
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
 		setTooltip: (element, text) => {
@@ -165,6 +166,16 @@ describe('run bar', () => {
 		print('a\n');
 		print('b\n');
 		expect(tooltipCalls()).toBe(before);
+	});
+
+	it('shows the color of cut lines when the output is shown again', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		first.session.log.write('stdout', `${String.fromCharCode(27)}[32mgreen\n`);
+		first.session.log.write('stdout', 'x\n'.repeat(150));
+		const before = first.written.length;
+		createRunBar({ ...first.context, session: first.session });
+		expect(first.written.slice(before)[0]).toBe('stdout:\u001b[32mx\n');
 	});
 
 	it('shows the terminal for a session that is already running', () => {
@@ -269,6 +280,7 @@ describe('run bar', () => {
 		createRunBar({
 			document,
 			session,
+			language: 'x',
 			blockLabel: 'b',
 			isOlderCode: () => false,
 			setTooltip: () => undefined,
@@ -284,6 +296,74 @@ describe('run bar', () => {
 			}),
 		});
 		expect(written).toEqual(['stdout:one\n', 'stderr:two\n']);
+	});
+
+	it('hands the colors of the stream to the terminal after showing saved output', () => {
+		const written: string[] = [];
+		const session = new BlockSession({
+			start: () => {
+				throw new Error('not used');
+			},
+			scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.restore({
+			lines: [{ stream: 'stdout', text: '\u001b[31mone' }],
+			exitCode: 0,
+			durationMs: 1,
+		});
+		createRunBar({
+			document,
+			session,
+			language: 'x',
+			blockLabel: 'b',
+			isOlderCode: () => false,
+			setTooltip: () => undefined,
+			onRun: () => undefined,
+			onClear: () => undefined,
+			holdKeys: () => () => undefined,
+			createSurface: () => ({
+				setDraft: () => undefined,
+				write: (stream, text) => written.push(`${stream}:${text}`),
+				clear: () => undefined,
+				focus: () => undefined,
+				dispose: () => undefined,
+			}),
+		});
+		expect(written.at(-1)).toBe('stdout:\u001b[0m\u001b[31m');
+	});
+
+	it('hands over a color code the stream has not finished', () => {
+		const written: string[] = [];
+		const session = new BlockSession({
+			start: () => {
+				throw new Error('not used');
+			},
+			scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
+			waitingAfterMilliseconds: 400,
+			maxLines: 10,
+		});
+		session.log.write('stdout', 'a\u001b[3');
+		createRunBar({
+			document,
+			session,
+			language: 'x',
+			blockLabel: 'b',
+			isOlderCode: () => false,
+			setTooltip: () => undefined,
+			onRun: () => undefined,
+			onClear: () => undefined,
+			holdKeys: () => () => undefined,
+			createSurface: () => ({
+				setDraft: () => undefined,
+				write: (stream, text) => written.push(`${stream}:${text}`),
+				clear: () => undefined,
+				focus: () => undefined,
+				dispose: () => undefined,
+			}),
+		});
+		expect(written.at(-1)).toBe('stdout:\u001b[3');
 	});
 
 	it('offers Clear when there is output and not while running', async () => {

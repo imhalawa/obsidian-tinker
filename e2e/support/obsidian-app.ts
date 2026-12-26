@@ -153,6 +153,17 @@ export class ObsidianApp {
 		return this.connection.evaluate<T>(expression);
 	}
 
+	/** Presses and releases a real key, so Obsidian's own key handling sees it as the user's. */
+	key(
+		key: string,
+		code: string,
+		keyCode: number,
+		text: string | null,
+		modifiers: number,
+	): Promise<void> {
+		return this.connection.key(key, code, keyCode, text, modifiers);
+	}
+
 	/** Switches between the light and dark theme. */
 	async setTheme(theme: 'light' | 'dark'): Promise<void> {
 		await this.evaluate(

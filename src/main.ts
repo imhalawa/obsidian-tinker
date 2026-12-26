@@ -35,6 +35,7 @@ export default class TinkerPlugin extends Plugin {
 	/** True when saved data could not be read. It is then never overwritten on its own. */
 	private dataUnreadable = false;
 	private languageSignature = '';
+	private readonly settingListeners = new Set<() => void>();
 	private readonly askOnce = createAskOnce(
 		() => this.settings.noticeAccepted,
 		() => askFirstRun(this.app),
@@ -80,6 +81,10 @@ export default class TinkerPlugin extends Plugin {
 			directory: this.directory,
 			getSettings: () => this.settings,
 			setTooltip: setHoverTooltip,
+			onSettingsChange: (listener) => {
+				this.settingListeners.add(listener);
+				return () => void this.settingListeners.delete(listener);
+			},
 			holdKeys: () => holdAppKeys(this.app),
 			requestRun: (path, index, language, code) =>
 				void this.requestRun(registry, path, index, language, code),
@@ -149,11 +154,12 @@ export default class TinkerPlugin extends Plugin {
 		return open;
 	}
 
-	/** Saves the settings. Redraws the bars only when the set of languages changed. */
+	/** Saves the settings. Redraws the bars only when the languages changed. The line numbers follow the other settings by themselves. */
 	async saveSettings(): Promise<void> {
 		// A change made by the user on purpose replaces data that could not be read.
 		this.dataUnreadable = false;
 		await this.saveAll();
+		this.settingListeners.forEach((listener) => listener());
 		const { bars } = this;
 		const signature = this.signature();
 		if (!bars || signature === this.languageSignature) return;

@@ -5,6 +5,7 @@ import { findFences } from '../blocks';
 import { barPositions } from './bar-positions';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
+import { createLineNumberExtension, createLineNumberRefresh } from './line-number-extension';
 import type { RunBar } from './run-bar-view';
 
 /** Bars by their element. CodeMirror may keep the element but swap in an equal widget. */
@@ -78,6 +79,17 @@ function buildField(state: EditorState, dependencies: BarDependencies): BarField
 
 /** One run bar under each runnable block while editing, in source mode and live preview. */
 export function createEditorExtension(dependencies: BarDependencies): Extension {
+	return [
+		createBarExtension(dependencies),
+		createLineNumberExtension(
+			() => dependencies.getSettings(),
+			(state) => pathOf(state) !== undefined,
+		),
+		createLineNumberRefresh((listener) => dependencies.onSettingsChange(listener)),
+	];
+}
+
+function createBarExtension(dependencies: BarDependencies): Extension {
 	return StateField.define<BarField>({
 		create: (state) => buildField(state, dependencies),
 		update: (value, transaction) =>

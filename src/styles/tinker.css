@@ -1,7 +1,11 @@
 /* Tinker run bar and terminal. One box under the code block, sized in the same steps as the editor. */
+.tinker-bar,
+.cm-line.tinker-code-line {
+	--tinker-gutter: calc(var(--size-4-9) + var(--size-4-1));
+	--tinker-pad: var(--size-4-3);
+}
+
 .tinker-bar {
-	--tinker-gutter: 40px;
-	--tinker-pad: 12px;
 	margin: 0 0 var(--size-4-3);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
@@ -17,7 +21,7 @@
 	gap: 2px;
 	box-sizing: border-box;
 	min-height: 30px;
-	padding: 3px var(--tinker-pad) 3px 8px;
+	padding: var(--size-4-1) var(--tinker-pad) var(--size-4-1) var(--size-4-2);
 }
 
 .tinker-bar .tinker-button {
@@ -65,6 +69,13 @@
 	stroke-width: 2;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+
+.tinker-language {
+	margin-left: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	user-select: none;
 }
 
 .tinker-result {
@@ -147,6 +158,11 @@
 .tinker-bar .tinker-button:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: -2px;
+}
+
+.tinker-output.tinker-nowrap {
+	white-space: pre;
+	word-break: normal;
 }
 
 .tinker-line {
@@ -241,4 +257,214 @@
 .tinker-problems {
 	color: var(--text-error);
 	font-size: var(--font-ui-smaller);
+}
+
+/*
+ * Line numbers of runnable blocks while editing. Drawn by CSS, so they never reach the clipboard.
+ * The class is repeated to outweigh the theme's rules for code lines without using !important.
+ */
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line[data-tinker-line] {
+	position: relative;
+	padding-left: calc(var(--tinker-gutter) + var(--tinker-pad));
+}
+
+.cm-line.tinker-code-line[data-tinker-line]::before {
+	content: attr(data-tinker-line);
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	width: var(--tinker-gutter);
+	height: 100%;
+	padding-right: var(--size-4-2);
+	text-align: right;
+	color: var(--text-muted);
+	border-right: var(--border-width) solid var(--background-modifier-border);
+	user-select: none;
+	pointer-events: none;
+}
+
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line.tinker-code-nowrap {
+	white-space: pre;
+}
+
+/* Colors a program asks for. The 16 standard colors follow the theme; others come from a property. */
+.tinker-fg-0 {
+	color: var(--text-muted);
+}
+
+.tinker-fg-1 {
+	color: var(--color-red);
+}
+
+.tinker-fg-2 {
+	color: var(--color-green);
+}
+
+.tinker-fg-3 {
+	color: var(--color-yellow);
+}
+
+.tinker-fg-4 {
+	color: var(--color-blue);
+}
+
+.tinker-fg-5 {
+	color: var(--color-purple);
+}
+
+.tinker-fg-6 {
+	color: var(--color-cyan);
+}
+
+.tinker-fg-7 {
+	color: var(--text-normal);
+}
+
+.tinker-fg-8 {
+	color: var(--text-muted);
+}
+
+.tinker-fg-9 {
+	color: var(--color-red);
+}
+
+.tinker-fg-10 {
+	color: var(--color-green);
+}
+
+.tinker-fg-11 {
+	color: var(--color-yellow);
+}
+
+.tinker-fg-12 {
+	color: var(--color-blue);
+}
+
+.tinker-fg-13 {
+	color: var(--color-purple);
+}
+
+.tinker-fg-14 {
+	color: var(--color-cyan);
+}
+
+.tinker-fg-15 {
+	color: var(--text-normal);
+}
+
+.tinker-bg-0 {
+	--tinker-tone: var(--text-faint);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-1 {
+	--tinker-tone: var(--color-red);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-2 {
+	--tinker-tone: var(--color-green);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-3 {
+	--tinker-tone: var(--color-yellow);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-4 {
+	--tinker-tone: var(--color-blue);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-5 {
+	--tinker-tone: var(--color-purple);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-6 {
+	--tinker-tone: var(--color-cyan);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-7 {
+	--tinker-tone: var(--text-muted);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-8 {
+	--tinker-tone: var(--text-faint);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-9 {
+	--tinker-tone: var(--color-red);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-10 {
+	--tinker-tone: var(--color-green);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-11 {
+	--tinker-tone: var(--color-yellow);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-12 {
+	--tinker-tone: var(--color-blue);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-13 {
+	--tinker-tone: var(--color-purple);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-14 {
+	--tinker-tone: var(--color-cyan);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-bg-15 {
+	--tinker-tone: var(--text-normal);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
+}
+
+.tinker-fg-rgb {
+	color: var(--tinker-fg);
+}
+
+.tinker-bg-rgb {
+	background-color: var(--tinker-bg);
+}
+
+.tinker-bold {
+	font-weight: var(--bold-weight);
+}
+
+.tinker-dim {
+	opacity: 0.6;
+}
+
+.tinker-italic {
+	font-style: italic;
+}
+
+.tinker-underline {
+	text-decoration: underline;
+}
+
+.tinker-bg-solid.tinker-bg-solid {
+	background-color: var(--tinker-tone);
+}
+
+.tinker-fg-inverse {
+	color: var(--background-primary);
+}
+
+.tinker-bg-inverse {
+	background-color: var(--text-normal);
 }
