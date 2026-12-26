@@ -445,6 +445,25 @@ describe('run bar', () => {
 		expect(press.defaultPrevented).toBe(true);
 	});
 
+	it('forwards a character typed with AltGr from the output', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		output.tabIndex = 0;
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		// On some layouts AltGr reports both Ctrl and Alt.
+		const press = new KeyboardEvent('keydown', {
+			key: '@',
+			ctrlKey: true,
+			altKey: true,
+			modifierAltGraph: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		output.dispatchEvent(press);
+		expect(input()?.value).toBe('@');
+	});
+
 	it('stops the program on Ctrl+C in the output when nothing is selected', () => {
 		const { button, bar, calls } = setup();
 		button('Run')?.click();
