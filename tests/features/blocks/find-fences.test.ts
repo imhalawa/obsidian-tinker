@@ -284,4 +284,16 @@ describe('findFences', () => {
 		const note = ['- > - ```python', '  >   print(1)', '  >   ```'].join('\n');
 		expect(findFences(note)).toMatchObject([{ body: 'print(1)', openLine: 0, closeLine: 2 }]);
 	});
+
+	it('returns to the parent item after a nested item', () => {
+		const note = [
+			'-   outer',
+			'    - inner',
+			'',
+			'    ```python',
+			'    print(1)',
+			'    ```',
+		].join('\n');
+		expect(findFences(note)).toMatchObject([{ body: 'print(1)', openLine: 3, closeLine: 5 }]);
+	});
 });

@@ -31,6 +31,8 @@ interface OpenFence {
 	indent: number;
 	/** Columns the list item content starts at, or 0 outside a list. The closing fence is measured from here. */
 	containerIndent: number;
+	/** The list item the fence is in, or null outside a list. */
+	item: ListItem | null;
 }
 
 /** The list item the scan is inside. */
@@ -40,6 +42,8 @@ interface ListItem {
 	contentIndent: number;
 	/** True when the last line was text of the item, so a less indented line may continue it. */
 	lazy: boolean;
+	/** The item this one is nested in, at the same quote depth. */
+	parent: ListItem | null;
 }
 
 const tabWidth = 4;
@@ -119,28 +123,36 @@ function withoutAllQuotes(line: string): { depth: number; rest: Remainder } {
 	return { depth, rest };
 }
 
+/** The innermost item in the chain whose content starts at or before the column. */
+function enclosing(list: ListItem | null, column: number): ListItem | null {
+	for (let item = list; item; item = item.parent) {
+		if (item.contentIndent <= column) return item;
+	}
+	return null;
+}
+
 /** The list item that is open after a line that is not part of a fence. */
 function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const { depth, rest } = withoutAllQuotes(line);
-	const inItem = list !== null && list.quoteDepth === depth;
 	if (rest.text.trim() === '') {
 		// A blank line without the quote marker leaves the quote, and the list in it.
 		return list === null || depth < list.quoteDepth ? null : { ...list, lazy: false };
 	}
-	const insideContent = inItem && leadingColumns(rest) >= list.contentIndent;
-	if (isHeadingOrBreak(rest.text)) return insideContent ? { ...list, lazy: false } : null;
+	const indent = leadingColumns(rest);
+	const inItem = list !== null && list.quoteDepth === depth;
+	const container = inItem ? enclosing(list, indent) : null;
+	if (isHeadingOrBreak(rest.text)) return container && { ...container, lazy: false };
 	const marker = parseListMarkerLine(rest.text);
 	if (marker) {
-		const markerColumn = rest.column + leadingColumns(rest);
-		const spaces = columnsOf(marker.spaces, markerColumn + marker.marker.length);
+		const spaces = columnsOf(marker.spaces, rest.column + indent + marker.marker.length);
 		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
-		const contentIndent = leadingColumns(rest) + marker.marker.length + gap;
-		return { quoteDepth: depth, contentIndent, lazy: marker.spaces !== '' };
+		const contentIndent = indent + marker.marker.length + gap;
+		return { quoteDepth: depth, contentIndent, lazy: marker.spaces !== '', parent: container };
 	}
 	if (!inItem) return null;
 	// A less indented line right after item text continues its paragraph.
-	if (insideContent || list.lazy) return { ...list, lazy: true };
-	return null;
+	if (container) return { ...container, lazy: true };
+	return list.lazy ? { ...list, lazy: true } : null;
 }
 
 const maxListGap = 4;
@@ -171,10 +183,14 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
 	const hasListMarker = afterQuotes.text.trim() !== '';
 	if (hasListMarker && spacesAfterMarker(afterQuotes) > maxListGap) return null;
-	const inList = list !== null && list.quoteDepth === quoteDepth && indent >= list.contentIndent;
-	const containerIndent = hasListMarker ? indent : inList ? list.contentIndent : 0;
+	const inList = list !== null && list.quoteDepth === quoteDepth;
+	const container = inList ? enclosing(list, indent) : null;
+	const item = hasListMarker
+		? { quoteDepth, contentIndent: indent, lazy: false, parent: container }
+		: container;
+	const containerIndent = item?.contentIndent ?? 0;
 	if (!hasListMarker && indent - containerIndent > maxFenceIndent) return null;
-	return { marker, prefix, infoString, quoteDepth, indent, containerIndent };
+	return { marker, prefix, infoString, quoteDepth, indent, containerIndent, item };
 }
 
 function closes(open: OpenFence, rest: Remainder): boolean {
@@ -226,14 +242,7 @@ export function findFences(note: string): Fence[] {
 			index++;
 			continue;
 		}
-		list =
-			opening.containerIndent > 0
-				? {
-						quoteDepth: opening.quoteDepth,
-						contentIndent: opening.containerIndent,
-						lazy: false,
-					}
-				: null;
+		list = opening.item && { ...opening.item, lazy: false };
 		const { closeIndex, next } = findClose(lines, index + 1, opening);
 		if (closeIndex === null) {
 			index = next;
