@@ -381,6 +381,51 @@ export class TinkerPage {
 		);
 	}
 
+	/** Writes a whole line of the note, as the editor. Lines start at 0. */
+	async setLine(line: number, text: string): Promise<void> {
+		await this.app.evaluate(
+			`(app.workspace.getMostRecentLeaf().view.editor.setLine(${line}, ${JSON.stringify(text)}), true)`,
+		);
+	}
+
+	/** What the first element with this class says, or null when there is none. */
+	textOf(className: string): Promise<string | null> {
+		return this.app.evaluate(
+			`activeDocument.querySelector(${JSON.stringify(`.${className}`)})?.textContent ?? null`,
+		);
+	}
+
+	/** Waits until the first element with this class says this, and gives all it says. */
+	waitForText(className: string, part: string): Promise<string> {
+		return waitFor(`"${part}" in .${className}`, async () => {
+			const text = await this.textOf(className);
+			return text?.includes(part) ? text : null;
+		});
+	}
+
+	/** Rests the pointer on a word of the first line on screen that holds this text. */
+	async hoverWord(lineText: string, word: string): Promise<void> {
+		const point = await this.inView<{ x: number; y: number }>(
+			`(() => {
+				const line = [...area.querySelectorAll(".cm-line")].find((one) => one.textContent.includes(${JSON.stringify(lineText)}));
+				const walker = activeDocument.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					const at = node.data.indexOf(${JSON.stringify(word)});
+					if (at < 0) continue;
+					const range = activeDocument.createRange();
+					range.setStart(node, at);
+					range.setEnd(node, at + ${word.length});
+					const box = range.getBoundingClientRect();
+					return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				}
+				throw new Error("No word " + ${JSON.stringify(word)});
+			})()`,
+		);
+		// Away first: the tooltip comes when the pointer moves onto the text.
+		await this.app.hover(0, 0);
+		await this.app.hover(point.x, point.y);
+	}
+
 	/** The temporary folders of the Java helpers that run now. */
 	javaHelperFolders(): Promise<string[]> {
 		return this.app.evaluate(`(() => {
