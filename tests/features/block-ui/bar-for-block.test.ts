@@ -117,4 +117,17 @@ describe('createBarForBlock', () => {
 		clear?.click();
 		expect(store.find('a.md', 1, hashCode('x'))).toBeNull();
 	});
+
+	it('does not run anything when the block is gone from its section', () => {
+		const { dependencies, requested } = setup();
+		let code: string | undefined = 'x';
+		const bar = createBarForBlock(
+			dependencies,
+			{ path: 'a.md', index: 1, language: 'java', getCode: () => code },
+			document,
+		);
+		code = undefined;
+		bar.element.querySelector<HTMLButtonElement>('button')?.click();
+		expect(requested).toEqual([]);
+	});
 });
