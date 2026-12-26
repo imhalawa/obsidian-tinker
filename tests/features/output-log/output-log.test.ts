@@ -3,18 +3,38 @@ import { OutputLog } from '../../../src/features/output-log';
 
 describe('OutputLog colors', () => {
 	const esc = String.fromCharCode(27);
+	const texts = (log: OutputLog) => log.lines().map((line) => line.text);
 
-	it('remembers the color of lines it dropped', () => {
+	it('gives a kept line the colors of lines that were dropped', () => {
 		const log = new OutputLog(2);
 		log.write('stdout', `${esc}[31mred\none\ntwo\n`);
-		expect(log.leadingStyle('stdout')).toBe(`${esc}[31m`);
-		expect(log.leadingStyle('stderr')).toBe('');
+		expect(texts(log)).toEqual([`${esc}[31mone`, `${esc}[31mtwo`]);
 	});
 
-	it('forgets a color that a dropped line reset', () => {
+	it('does not add a code to a line that starts plain', () => {
 		const log = new OutputLog(1);
 		log.write('stdout', `${esc}[31mred${esc}[0m\nplain\n`);
-		expect(log.leadingStyle('stdout')).toBe('');
+		expect(texts(log)).toEqual(['plain']);
+	});
+
+	it('follows colors set in a part of a long line that was cut', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${'a'.repeat(30)}${esc}[32m\nnext\n`);
+		expect(texts(log)[1]).toBe(`${esc}[32mnext`);
+	});
+
+	it('keeps the color of a line that was dropped before its end', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', `${esc}[31mpartial`);
+		log.write('stderr', 'error\n');
+		log.write('stdout', '\nnext\n');
+		expect(texts(log)).toEqual([`${esc}[31mnext`]);
+	});
+
+	it('gives a line that is still open the colors it began with', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `${esc}[34mone\ntwo`);
+		expect(texts(log)).toEqual([`${esc}[34mone`, `${esc}[34mtwo`]);
 	});
 });
 

@@ -36,21 +36,20 @@ const defaultMaxLineLength = 20_000;
 
 const escapeCharacter = String.fromCharCode(27);
 
-/** True when `text` ends inside an escape code, which has no letter yet. */
-function endsInsideEscape(text: string): boolean {
-	const start = text.lastIndexOf(escapeCharacter);
-	if (start < 0) return false;
-	for (let index = start + 1; index < text.length; index++) {
+/** The end of the escape code that starts at `start`, or the end of the text when it is cut short. */
+function escapeEnd(text: string, start: number): number {
+	if (text[start + 1] !== '[') return Math.min(start + 2, text.length);
+	for (let index = start + 2; index < text.length; index++) {
 		const code = text.charCodeAt(index);
-		const letter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-		if (letter) return false;
+		if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return index + 1;
 	}
-	return true;
+	return text.length;
 }
 
 /**
- * Cuts each line of `text` to about `limit` characters, never inside an escape code.
- * A cut line ends with the codes that give the colors it would have ended with.
+ * Keeps about `limit` visible characters of each line, never cutting an escape code. A carriage
+ * return starts the count again, since what follows draws over the line. Past the limit only the
+ * colors are followed, and a cut line ends with the codes that give the colors it would have ended with.
  */
 function capLines(text: string, limit: number, start: AnsiStyle): string {
 	if (text.length <= limit) return text;
@@ -58,12 +57,38 @@ function capLines(text: string, limit: number, start: AnsiStyle): string {
 	return text
 		.split('\n')
 		.map((line) => {
-			const ended = endStyle(line, style);
-			style = ended;
-			if (line.length <= limit) return line;
-			let kept = line.slice(0, limit);
-			if (endsInsideEscape(kept)) kept = kept.slice(0, kept.lastIndexOf(escapeCharacter));
-			return `${kept}${escapeCharacter}[0m${styleCodes(ended)}`;
+			if (line.length <= limit) {
+				style = endStyle(line, style);
+				return line;
+			}
+			let kept = '';
+			let visible = 0;
+			let cut = false;
+			let droppedCode = false;
+			let index = 0;
+			while (index < line.length) {
+				if (line[index] === escapeCharacter) {
+					const end = escapeEnd(line, index);
+					const code = line.slice(index, end);
+					style = endStyle(code, style);
+					if (cut) droppedCode = true;
+					else kept += code;
+					index = end;
+				} else if (line[index] === '\r') {
+					kept += '\r';
+					visible = 0;
+					cut = false;
+					index++;
+				} else {
+					if (!cut && visible >= limit) cut = true;
+					if (!cut) {
+						kept += line[index];
+						visible++;
+					}
+					index++;
+				}
+			}
+			return droppedCode ? `${kept}${escapeCharacter}[0m${styleCodes(style)}` : kept;
 		})
 		.join('\n');
 }

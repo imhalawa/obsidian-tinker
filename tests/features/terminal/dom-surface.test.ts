@@ -523,3 +523,25 @@ describe('long colored lines', () => {
 		expect(lines[1]?.querySelector('.tinker-fg-2')?.textContent).toBe('next');
 	});
 });
+
+describe('capping lines', () => {
+	const esc = String.fromCharCode(27);
+	const make = (maxLineLength: number) => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		return { container, surface: createDomSurface(container, { maxLines: 10, maxLineLength }) };
+	};
+
+	it('counts visible characters, not color codes', () => {
+		const { container, surface } = make(50);
+		surface.write('stdout', `${`${esc}[31mx${esc}[0m`.repeat(40)}\n`);
+		const line = container.querySelector('.tinker-line');
+		expect(line?.textContent).toBe('x'.repeat(40));
+	});
+
+	it('keeps a carriage return update after a long stretch of text', () => {
+		const { container, surface } = make(5);
+		surface.write('stdout', `${'a'.repeat(5000)}\r100%\n`);
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('100%');
+	});
+});

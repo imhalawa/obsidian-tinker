@@ -19,6 +19,8 @@ interface PendingLine {
 	order: number;
 	/** The line was dropped before its newline came. The rest of it is ignored. */
 	dropped: boolean;
+	/** The colors in force where the line began. They are saved with its text. */
+	start: AnsiStyle;
 }
 
 const ellipsis = '…';
@@ -59,6 +61,7 @@ const emptyPending = (): PendingLine => ({
 	returnWaiting: false,
 	order: 0,
 	dropped: false,
+	start: {},
 });
 
 /**
@@ -82,8 +85,8 @@ export class OutputLog {
 		stdout: emptyPending(),
 		stderr: emptyPending(),
 	};
-	/** The colors where the oldest kept line of each stream starts, after evicted lines ended. */
-	private readonly evictedStyle: Record<ProgramStream, AnsiStyle> = { stdout: {}, stderr: {} };
+	/** The colors at the end of everything each stream wrote so far, clipped or not. */
+	private readonly running: Record<ProgramStream, AnsiStyle> = { stdout: {}, stderr: {} };
 	private readonly maxLines: number;
 	private readonly maxLineLength: number;
 
@@ -97,26 +100,41 @@ export class OutputLog {
 		const waiting = this.pending[stream];
 		let normalized = normalizeNewlines(chunk);
 		if (normalized === '') return;
+		let style = this.running[stream];
 		if (waiting.returnWaiting) {
 			waiting.returnWaiting = false;
-			if (!normalized.startsWith('\n')) this.join(waiting, '\r');
+			if (!normalized.startsWith('\n')) this.join(waiting, '\r', style);
 		}
 		const endsWithReturn = normalized.endsWith('\r');
 		if (endsWithReturn) normalized = normalized.slice(0, -1);
 		const pieces = normalized.split('\n');
 		const last = pieces.pop() ?? '';
+		// Every line keeps the colors it began with, so it shows right even when older lines are gone.
+		const started: AnsiStyle[] = [];
+		for (const piece of [...pieces, last]) {
+			started.push(style);
+			style = endStyle(piece, style);
+		}
+		this.running[stream] = style;
 		if (pieces.length === 0) {
-			this.join(waiting, last);
+			this.join(waiting, last, started[0] ?? {});
 		} else {
-			this.join(waiting, pieces[0] ?? '');
-			if (!waiting.dropped) this.append({ stream, text: waiting.text }, waiting.order);
+			this.join(waiting, pieces[0] ?? '', started[0] ?? {});
+			if (!waiting.dropped)
+				this.append(
+					{ stream, text: this.withStart(waiting.start, waiting.text) },
+					waiting.order,
+				);
 			this.pending[stream] = emptyPending();
 			for (let index = 1; index < pieces.length; index++) {
-				this.append({ stream, text: this.clip(pieces[index] ?? '') });
+				this.append({
+					stream,
+					text: this.withStart(started[index] ?? {}, this.clip(pieces[index] ?? '')),
+				});
 				if (index % evictEvery === 0) this.evict();
 			}
 			// The tail is the newest line, so it starts after the finished ones above.
-			this.join(this.pending[stream], last);
+			this.join(this.pending[stream], last, started[pieces.length] ?? {});
 		}
 		this.pending[stream].returnWaiting = endsWithReturn;
 		this.evict();
@@ -135,17 +153,13 @@ export class OutputLog {
 		const partial: LogLine[] = [];
 		for (const stream of ['stdout', 'stderr'] as const) {
 			const text = this.pending[stream].text;
-			if (text !== '') partial.push({ stream, text });
+			if (text !== '')
+				partial.push({ stream, text: this.withStart(this.pending[stream].start, text) });
 		}
 		// Finished lines keep the order they were finished in. A pending line keeps the age it
 		// had when it started, so eviction goes by age and display by finishing order.
 		const finished = this.completed.slice(this.start).filter((entry) => !entry.evicted);
 		return [...finished.map((entry) => entry.line), ...partial];
-	}
-
-	/** The escape code that restores the colors a stream had when its oldest kept line began. */
-	leadingStyle(stream: ProgramStream): string {
-		return styleCodes(this.evictedStyle[stream]);
 	}
 
 	endsWithPartialLine(): boolean {
@@ -177,7 +191,7 @@ export class OutputLog {
 	}
 
 	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
-	private join(line: PendingLine, text: string): void {
+	private join(line: PendingLine, text: string, style: AnsiStyle): void {
 		if (line.cut || line.dropped || text === '') return;
 		const room = this.maxLineLength - line.text.length;
 		if (text.length <= room) {
@@ -186,7 +200,10 @@ export class OutputLog {
 			line.text += `${firstCharactersOf(text, room)}${ellipsis}`;
 			line.cut = true;
 		}
-		if (line.order === 0) line.order = ++this.lineCount;
+		if (line.order === 0) {
+			line.order = ++this.lineCount;
+			line.start = style;
+		}
 	}
 
 	private flushPending(): void {
@@ -194,7 +211,8 @@ export class OutputLog {
 			const line = this.pending[stream];
 			if (line.dropped) continue;
 			this.pending[stream] = emptyPending();
-			if (line.text !== '') this.append({ stream, text: line.text }, line.order);
+			if (line.text !== '')
+				this.append({ stream, text: this.withStart(line.start, line.text) }, line.order);
 		}
 	}
 
@@ -218,7 +236,6 @@ export class OutputLog {
 				(oldest === undefined || finished.order < this.pending[oldest].order)
 			) {
 				finished.evicted = true;
-				this.rememberStyle(finished.line);
 				this.live--;
 				this.skipEvicted();
 			} else if (oldest !== undefined) {
@@ -236,9 +253,10 @@ export class OutputLog {
 		}
 	}
 
-	private rememberStyle(line: LogLine): void {
-		if (line.stream === 'input') return;
-		this.evictedStyle[line.stream] = endStyle(line.text, this.evictedStyle[line.stream]);
+	/** A line starts with the code that gives it its colors, so it never depends on older lines. */
+	private withStart(start: AnsiStyle, text: string): string {
+		const codes = styleCodes(start);
+		return codes === '' ? text : `${codes}${text}`;
 	}
 
 	private skipEvicted(): void {
