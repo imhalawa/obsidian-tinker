@@ -246,4 +246,33 @@ describe('createEngineHost', () => {
 		expect(workers[0]?.terminated).toBe(1);
 		expect(workers[1]?.terminated).toBe(1);
 	});
+
+	it('starts one extra engine when several callers wait on an engine that closes', async () => {
+		const workers: FakeWorker[] = [];
+		const host = createEngineHost({
+			start: () => {
+				const worker = new FakeWorker();
+				workers.push(worker);
+				if (workers.length === 1) crashSoon(worker);
+				return Promise.resolve(worker);
+			},
+			idleMs: 1000,
+			timers: fakeTimers().timers,
+		});
+		const [first, second] = await Promise.all([host.use(), host.use()]);
+		expect(first).toBe(second);
+		expect(workers).toHaveLength(2);
+		expect(workers.map((worker) => worker.terminated)).toEqual([1, 0]);
+	});
+
+	it('calls the close handler of one engine only once', async () => {
+		const { host, workers } = setup();
+		const transport = await host.use();
+		let closes = 0;
+		const handler = () => (closes += 1);
+		transport.onClose(handler);
+		workers[0]?.emit('error', {});
+		transport.onClose(handler);
+		expect(closes).toBe(1);
+	});
 });

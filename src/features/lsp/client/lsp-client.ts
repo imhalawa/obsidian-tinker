@@ -218,8 +218,20 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 		write({ method, params });
 	}
 
+	/** Sends a notification. Returns false when it was not written: shutting down, closed or failed. */
+	function trySend(method: string, params: unknown): boolean {
+		if (shuttingDown || closed) return false;
+		try {
+			send(method, params);
+			return true;
+		} catch {
+			// The server can no longer be reached. Document sync is best effort.
+			return false;
+		}
+	}
+
 	function notify(method: string, params: unknown) {
-		if (!shuttingDown) send(method, params);
+		trySend(method, params);
 	}
 
 	function didClose(uri: string) {
@@ -230,11 +242,12 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 	function didChange(uri: string, text: string) {
 		const current = documents.get(uri);
 		if (!current) return;
-		current.version += 1;
-		notify('textDocument/didChange', {
-			textDocument: { uri, version: current.version },
+		const version = current.version + 1;
+		const written = trySend('textDocument/didChange', {
+			textDocument: { uri, version },
 			contentChanges: [{ text }],
 		});
+		if (written) current.version = version;
 	}
 
 	function didOpen(uri: string, languageId: string, text: string) {

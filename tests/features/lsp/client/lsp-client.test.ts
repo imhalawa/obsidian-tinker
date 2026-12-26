@@ -56,6 +56,7 @@ function manualTransport() {
 		sayRaw: (message: string) => deliver(message),
 		serverCloses: () => signalClose(),
 		breakSend: () => (sendFails = true),
+		fixSend: () => (sendFails = false),
 		closeCalls: () => closeCalls,
 	};
 }
@@ -345,6 +346,30 @@ describe('LspClient with a manual transport', () => {
 		const { transport, sayRaw } = manualTransport();
 		createLspClient(transport);
 		expect(() => sayRaw(raw)).not.toThrow();
+	});
+
+	it('does not throw on didChange, notify or didClose after the transport closed', () => {
+		const { transport, sent, serverCloses } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		serverCloses();
+		sent.length = 0;
+		expect(() => client.didChange('file:///a', 'two')).not.toThrow();
+		expect(() => client.notify('x', null)).not.toThrow();
+		expect(() => client.didClose('file:///a')).not.toThrow();
+		expect(() => client.didOpen('file:///b', 'python', 'x')).not.toThrow();
+		expect(sent).toEqual([]);
+	});
+
+	it('keeps the document version when a didChange write fails', () => {
+		const { transport, sent, breakSend, fixSend } = manualTransport();
+		const client = createLspClient(transport);
+		client.didOpen('file:///a', 'python', 'one');
+		breakSend();
+		expect(() => client.didChange('file:///a', 'two')).not.toThrow();
+		fixSend();
+		client.didChange('file:///a', 'three');
+		expect(sent.at(-1)).toMatchObject({ params: { textDocument: { version: 2 } } });
 	});
 });
 

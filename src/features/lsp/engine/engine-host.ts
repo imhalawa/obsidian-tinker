@@ -56,7 +56,13 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 		const inner = createWorkerTransport(worker);
 		let callerCloseHandler: (() => void) | undefined;
+		let notifiedHandler: (() => void) | undefined;
 		let engineClosed = false;
+		const notify = () => {
+			if (!callerCloseHandler || callerCloseHandler === notifiedHandler) return;
+			notifiedHandler = callerCloseHandler;
+			callerCloseHandler();
+		};
 		const forget = () => {
 			clearIdle();
 			if (activeEngine === inner) {
@@ -69,7 +75,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		inner.onClose(() => {
 			engineClosed = true;
 			forget();
-			callerCloseHandler?.();
+			notify();
 		});
 		activeEngine = inner;
 		stopRunning = () => inner.close();
@@ -78,36 +84,40 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			onMessage: (handler) => inner.onMessage(handler),
 			onClose(handler) {
 				callerCloseHandler = handler;
-				if (engineClosed) handler();
+				if (engineClosed) notify();
 			},
 			close: () => inner.close(),
 		};
 	}
 
+	function begin(): Promise<Transport> {
+		const attempt = launch();
+		running = attempt;
+		attempt.catch(() => {
+			if (running === attempt) running = undefined;
+		});
+		return attempt;
+	}
+
 	return {
 		async use() {
-			if (disposed) throw new Error('The engine host is disposed.');
-			if (!running) {
-				const attempt = launch();
-				running = attempt;
-				attempt.catch(() => {
-					if (running === attempt) running = undefined;
-				});
-			}
-			let transport = await running;
-			if (disposed) throw new Error('The engine host is disposed.');
-			if (activeEngine === undefined || running === undefined) {
-				// The engine closed while this call waited. Start again once.
-				const attempt = launch();
-				running = attempt;
-				attempt.catch(() => {
-					if (running === attempt) running = undefined;
-				});
-				transport = await attempt;
+			let retried = false;
+			for (;;) {
 				if (disposed) throw new Error('The engine host is disposed.');
+				const current = running ?? begin();
+				const transport = await current;
+				if (disposed) throw new Error('The engine host is disposed.');
+				if (running === current && activeEngine !== undefined) {
+					armIdle();
+					return transport;
+				}
+				if (running === undefined) {
+					// The engine closed while this call waited. Start again once.
+					if (retried) return transport;
+					retried = true;
+				}
+				// Otherwise another caller already started a newer engine. Wait for that one.
 			}
-			if (activeEngine !== undefined) armIdle();
-			return transport;
 		},
 		touch() {
 			if (running && stopRunning) armIdle();
