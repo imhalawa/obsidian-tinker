@@ -3,6 +3,7 @@ import {
 	normalizeNewlines,
 	endStyle,
 	parseAnsi,
+	styleCodes,
 	skipEscapeRest,
 	splitUnfinishedEscape,
 	stripAnsi,
@@ -32,6 +33,40 @@ interface OpenLine {
 }
 
 const defaultMaxLineLength = 20_000;
+
+const escapeCharacter = String.fromCharCode(27);
+
+/** True when `text` ends inside an escape code, which has no letter yet. */
+function endsInsideEscape(text: string): boolean {
+	const start = text.lastIndexOf(escapeCharacter);
+	if (start < 0) return false;
+	for (let index = start + 1; index < text.length; index++) {
+		const code = text.charCodeAt(index);
+		const letter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+		if (letter) return false;
+	}
+	return true;
+}
+
+/**
+ * Cuts each line of `text` to about `limit` characters, never inside an escape code.
+ * A cut line ends with the codes that give the colors it would have ended with.
+ */
+function capLines(text: string, limit: number, start: AnsiStyle): string {
+	if (text.length <= limit) return text;
+	let style = start;
+	return text
+		.split('\n')
+		.map((line) => {
+			const ended = endStyle(line, style);
+			style = ended;
+			if (line.length <= limit) return line;
+			let kept = line.slice(0, limit);
+			if (endsInsideEscape(kept)) kept = kept.slice(0, kept.lastIndexOf(escapeCharacter));
+			return `${kept}${escapeCharacter}[0m${styleCodes(ended)}`;
+		})
+		.join('\n');
+}
 const compactAfter = 1000;
 /** A color or cursor code is short. A longer unfinished one is noise, not worth keeping. */
 const longestUnfinishedEscape = 64;
@@ -276,7 +311,12 @@ export function createDomSurface(
 			const { head, tail } = cutOldLines(stream, text);
 			// The cut lines are never shown, but their colors still apply to what follows.
 			if (head !== '') styles[stream] = endStyle(head, styles[stream]);
-			const { segments, ended } = parseAnsi(tail, styles[stream]);
+			// Text past the line limit is never shown, so it is not parsed into runs. Its colors still count.
+			const ended = endStyle(tail, styles[stream]);
+			const { segments } = parseAnsi(
+				capLines(tail, maxLineLength * 2, styles[stream]),
+				styles[stream],
+			);
 			styles[stream] = stream === 'input' ? {} : ended;
 			for (const segment of segments) writeText(stream, segment.text, segment.style);
 			trim();

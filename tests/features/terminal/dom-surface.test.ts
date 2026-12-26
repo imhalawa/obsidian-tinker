@@ -500,3 +500,16 @@ describe('DOM output surface', () => {
 		});
 	});
 });
+
+describe('long colored lines', () => {
+	it('shows only the start of a huge line and keeps the color for the next line', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 50 });
+		const esc = String.fromCharCode(27);
+		surface.write('stdout', `${'a'.repeat(1000)}${esc}[32m${'b'.repeat(1000)}\nnext\n`);
+		const lines = [...container.querySelectorAll('.tinker-line')];
+		expect(lines[0]?.textContent?.length).toBeLessThan(60);
+		expect(lines[1]?.querySelector('.tinker-fg-2')?.textContent).toBe('next');
+	});
+});
