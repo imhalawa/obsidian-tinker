@@ -227,4 +227,34 @@ describe('findFences', () => {
 			{ language: 'go', body: 'y', openLine: 5, closeLine: 7 },
 		]);
 	});
+
+	it('ends a list after a closed fence and a plain line', () => {
+		const note = [
+			'- item',
+			'  ```js',
+			'  x',
+			'  ```',
+			'text',
+			'    ```js',
+			'    y',
+			'    ```',
+		].join('\n');
+		expect(findFences(note).map((fence) => fence.openLine)).toEqual([1]);
+	});
+
+	it.each([
+		['a heading', '# Head'],
+		['a thematic break of dashes', '---'],
+		['a thematic break of spaced stars', '* * *'],
+		['a fence at column zero', '```text\nz\n```'],
+	])('ends a list at %s', (_name, ending) => {
+		const note = `- item\n${ending}\n    \`\`\`js\n    x\n    \`\`\``;
+		expect(findFences(note).map((fence) => fence.language)).toEqual(
+			ending.startsWith('```') ? ['text'] : [],
+		);
+	});
+
+	it('keeps a list open at a heading that sits inside the item', () => {
+		expect(findFences('- item\n  # Head\n    ```js\n    x\n    ```')).toHaveLength(1);
+	});
 });

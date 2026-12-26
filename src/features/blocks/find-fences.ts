@@ -1,5 +1,6 @@
 import {
 	firstWord,
+	isHeadingOrBreak,
 	parseListMarkerLine,
 	parseOpeningFenceLine,
 	withoutTrailingCarriageReturn,
@@ -37,6 +38,8 @@ interface ListItem {
 	quoteDepth: number;
 	/** Columns between the quote markers and the item content. */
 	contentIndent: number;
+	/** True when the last line was text of the item, so a less indented line may continue it. */
+	lazy: boolean;
 }
 
 const tabWidth = 4;
@@ -117,24 +120,23 @@ function withoutAllQuotes(line: string): { depth: number; rest: Remainder } {
 }
 
 /** The list item that is open after a line that is not part of a fence. */
-function listAfter(
-	list: ListItem | null,
-	line: string,
-	previousWasBlank: boolean,
-): ListItem | null {
+function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const { depth, rest } = withoutAllQuotes(line);
-	if (rest.text.trim() === '') return list;
+	const inItem = list !== null && list.quoteDepth === depth;
+	if (rest.text.trim() === '') return list && { ...list, lazy: false };
+	const insideContent = inItem && leadingColumns(rest) >= list.contentIndent;
+	if (isHeadingOrBreak(rest.text)) return insideContent ? { ...list, lazy: false } : null;
 	const marker = parseListMarkerLine(rest.text);
 	if (marker) {
 		const markerColumn = rest.column + leadingColumns(rest);
 		const spaces = columnsOf(marker.spaces, markerColumn + marker.marker.length);
 		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
-		const contentIndent = markerColumn - rest.column + marker.marker.length + gap;
-		return { quoteDepth: depth, contentIndent };
+		const contentIndent = leadingColumns(rest) + marker.marker.length + gap;
+		return { quoteDepth: depth, contentIndent, lazy: marker.spaces !== '' };
 	}
-	if (!list || list.quoteDepth !== depth) return null;
-	// A less indented line right after text continues the paragraph of the item.
-	if (leadingColumns(rest) >= list.contentIndent || !previousWasBlank) return list;
+	if (!inItem) return null;
+	// A less indented line right after item text continues its paragraph.
+	if (insideContent || list.lazy) return { ...list, lazy: true };
 	return null;
 }
 
@@ -209,13 +211,18 @@ export function findFences(note: string): Fence[] {
 		const line = lines[index] ?? '';
 		const opening = parseOpening(line, list);
 		if (!opening) {
-			list = listAfter(list, line, index === 0 || (lines[index - 1] ?? '').trim() === '');
+			list = listAfter(list, line);
 			index++;
 			continue;
 		}
-		if (opening.containerIndent > 0) {
-			list = { quoteDepth: opening.quoteDepth, contentIndent: opening.containerIndent };
-		}
+		list =
+			opening.containerIndent > 0
+				? {
+						quoteDepth: opening.quoteDepth,
+						contentIndent: opening.containerIndent,
+						lazy: false,
+					}
+				: null;
 		const { closeIndex, next } = findClose(lines, index + 1, opening);
 		if (closeIndex === null) {
 			index = next;

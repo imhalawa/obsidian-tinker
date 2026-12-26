@@ -1,10 +1,12 @@
 import {
 	fileExtension,
 	fenceBreakingCharacter,
+	headingLine,
 	languageSettingKey,
 	listMarkerLine,
 	openingFenceLine,
 	terminalEscapeCode,
+	thematicBreakLine,
 	unfinishedEscapeCode,
 	whitespaceCharacter,
 	whitespaceRun,
@@ -70,6 +72,11 @@ export function parseListMarkerLine(line: string): ListMarker | null {
 	if (!match) return null;
 	const [, indent = '', marker = '', spaces = ''] = match;
 	return { indent, marker, spaces };
+}
+
+/** True for a heading or a thematic break, which end a list unless the item holds them. */
+export function isHeadingOrBreak(line: string): boolean {
+	return headingLine.test(line) || thematicBreakLine.test(line);
 }
 
 /** True when a language name has white space or a fence character in it. */

@@ -22,6 +22,12 @@ export const openingFenceLine =
 /** A line that starts a list item: indent, the bullet or number, the white space after it. */
 export const listMarkerLine = /^([ \t]*)([-+*]|\d{1,9}[.)])([ \t]+|$)/;
 
+/** A heading line: up to three spaces, one to six hash marks, then white space or the end. */
+export const headingLine = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+
+/** A thematic break: three or more of one of `-`, `*` or `_`, with white space allowed between. */
+export const thematicBreakLine = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
 /** One run of white space characters. */
 export const whitespaceRun = /\s+/;
 
