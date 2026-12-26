@@ -12,7 +12,8 @@ import { isAlive } from '../../support/is-alive';
 /** Finds a JDK 25 for the real helper. There is no skip: without one the tests fail on purpose. */
 async function findJava25(): Promise<string> {
 	const javaHome = process.env['JAVA_HOME'];
-	const candidates = [...(javaHome ? [join(javaHome, 'bin', 'java')] : []), 'java'];
+	// Quoted, because the check splits a command at spaces.
+	const candidates = [...(javaHome ? [`"${join(javaHome, 'bin', 'java')}"`] : []), 'java'];
 	const problems: string[] = [];
 	for (const command of candidates) {
 		const result = await checkJava({
