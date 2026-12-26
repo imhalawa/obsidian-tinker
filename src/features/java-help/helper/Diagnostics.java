@@ -1,4 +1,5 @@
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.util.TreePath;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import javax.lang.model.element.Element;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 
@@ -73,16 +75,28 @@ final class Diagnostics {
 			Set<Splitter.Piece> explained) {
 		var names = new HashSet<String>();
 		for (int at : joined.unresolvedVars()) names.add(name(joined.pieceAt(at)));
+		var untyped = new HashSet<Element>();
+		for (var field : Joiner.fields(reading)) {
+			if (!names.contains(field.getName().toString())) continue;
+			untyped.add(reading.trees().getElement(TreePath.getPath(reading.unit(), field)));
+		}
 		var found = new ArrayList<Found>();
 		for (int at : joined.unresolvedVars()) {
 			var piece = joined.pieceAt(at);
 			if (at < joined.currentStart() || explained.contains(piece)) continue;
 			String name = name(piece);
-			// One that takes its value from another such `var` follows from that one.
+			// One that takes its value from another such `var` follows from that one. A method or a
+			// parameter with the same name is no such `var`.
 			boolean follows = Joiner.fields(reading).stream()
 					.filter(field -> field.getName().contentEquals(name) && field.getInitializer() != null)
-					.anyMatch(field -> Joiner.holds(field.getInitializer(), tree -> tree instanceof IdentifierTree used
-							&& names.contains(used.getName().toString())));
+					.anyMatch(field -> {
+						var own = reading.trees().getElement(TreePath.getPath(reading.unit(), field));
+						return Joiner.holds(field.getInitializer(), tree -> {
+							if (!(tree instanceof IdentifierTree)) return false;
+							var used = reading.trees().getElement(TreePath.getPath(reading.unit(), tree));
+							return used != own && untyped.contains(used);
+						});
+					});
 			if (!follows) {
 				found.add(new Found(at, at + "var".length(), CANNOT_INFER, "cannot infer type for variable " + name));
 			}

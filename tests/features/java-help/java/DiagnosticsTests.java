@@ -101,6 +101,11 @@ public class DiagnosticsTests {
 		reports("still reports a member an anonymous class does not add",
 				"1:0-1:6 cannot find symbol / symbol: method walk() / location: variable r of type java.lang.Runnable",
 				"var r = new Runnable() { public void run() {} };\nr.walk();");
+		reports("says so for a var named like the method it calls", "1:0-1:3 cannot infer type for variable x",
+				"void x() {}\nvar x = x();");
+		reports("says so for a var named like its lambda's parameter", "0:0-0:3 cannot infer type for variable x",
+				"var x = x -> x;");
+
 		reports("says only the cause when there is one", "0:8-0:15 cannot find symbol / symbol: variable missing",
 				"var q = missing;\nvar r = q;\nq.anything();");
 		reports("says it once for vars that hang on each other", "0:0-0:3 cannot infer type for variable a",
