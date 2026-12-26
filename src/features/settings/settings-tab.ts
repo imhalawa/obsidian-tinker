@@ -97,7 +97,7 @@ export class TinkerSettingTab extends PluginSettingTab {
 					},
 					{
 						name: 'Wrap long lines',
-						desc: 'In the code of blocks you can run while editing, and in their output. Off scrolls sideways.',
+						desc: 'In the code of blocks you can run while editing, and in their output. Off scrolls sideways. Output already on screen changes when the note is reopened.',
 						control: { type: 'toggle', key: 'wrapLines', defaultValue: true },
 					},
 				],

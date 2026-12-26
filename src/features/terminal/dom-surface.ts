@@ -228,7 +228,11 @@ export function createDomSurface(
 			draftText = text;
 			placeDraft();
 			// Typing must always be seen, even when the output was scrolled up.
-			if (text !== null) root.scrollTop = root.scrollHeight;
+			if (text !== null) {
+				root.scrollTop = root.scrollHeight;
+				// Without wrapping, a long draft can run past the right edge.
+				caret.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+			}
 		},
 		clear() {
 			draftText = null;
