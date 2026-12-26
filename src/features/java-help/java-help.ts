@@ -22,8 +22,11 @@ export const minimumJava = 25;
 /** The popup does not wait for a helper that is starting, and only briefly for its answer. */
 const defaultStartWaitMs = 100;
 const defaultAnswerWaitMs = 1000;
-/** Nothing stands in for hover and signature help, so they wait longer for a starting helper. */
-const defaultHelpStartWaitMs = 5000;
+/**
+ * Nothing stands in for hover and signature help, so they wait longer, both for a starting helper
+ * and for its answer. The first Javadoc of a class takes a moment.
+ */
+const defaultHelpWaitMs = 5000;
 const stoppedText =
 	'Java help stopped. Tinker tries again when you edit a Java block after a minute.';
 const notStartedText = 'Java help could not start. Tinker tries again when you edit a Java block.';
@@ -77,7 +80,8 @@ export interface JavaHelpOptions {
 	check: (command: string) => Promise<JavaCheckResult>;
 	createHost: (java: string) => EngineHost;
 	startWaitMs?: number;
-	helpStartWaitMs?: number;
+	/** How long hover and signature help wait for the helper to start, and then to answer. */
+	helpWaitMs?: number;
 	answerWaitMs?: number;
 }
 
@@ -240,11 +244,11 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 	async function ask(
 		method: string,
 		{ text, startLines, position }: JavaPositionRequest,
-		startWaitMs: number,
+		wait: { start: number; answer: number },
 	): Promise<{ major: number; result: unknown } | null> {
 		const command = options.command();
 		if (command === undefined || disposed) return null;
-		const connected = await within(startWaitMs, clientFor(command));
+		const connected = await within(wait.start, clientFor(command));
 		if (!connected || disposed) return null;
 		const { client, major } = connected;
 		// A text of its own, so the errors of an editor are not disturbed.
@@ -255,29 +259,32 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 		// The helper reads in order, so it has the text until it has answered. Closed before its
 		// errors are due, so none are worked out.
 		client.didClose(uri);
-		const result = await within(options.answerWaitMs ?? defaultAnswerWaitMs, answer);
+		const result = await within(wait.answer, answer);
 		return result === null || disposed ? null : { major, result };
 	}
 
-	const helpStartWaitMs = options.helpStartWaitMs ?? defaultHelpStartWaitMs;
+	const completionWait = {
+		start: options.startWaitMs ?? defaultStartWaitMs,
+		answer: options.answerWaitMs ?? defaultAnswerWaitMs,
+	};
+	const helpWait = {
+		start: options.helpWaitMs ?? defaultHelpWaitMs,
+		answer: options.helpWaitMs ?? defaultHelpWaitMs,
+	};
 
 	return {
 		open,
 		async complete(request) {
-			const answer = await ask(
-				'textDocument/completion',
-				request,
-				options.startWaitMs ?? defaultStartWaitMs,
-			);
+			const answer = await ask('textDocument/completion', request, completionWait);
 			return answer && { major: answer.major, items: parseCompletions(answer.result) };
 		},
 		async hover(request, { start }) {
 			if (!start && !connection) return null;
-			const answer = await ask('textDocument/hover', request, helpStartWaitMs);
+			const answer = await ask('textDocument/hover', request, helpWait);
 			return answer && parseHover(answer.result);
 		},
 		async signatureHelp(request) {
-			const answer = await ask('textDocument/signatureHelp', request, helpStartWaitMs);
+			const answer = await ask('textDocument/signatureHelp', request, helpWait);
 			return answer && parseSignatureHelp(answer.result);
 		},
 		status: () => (problem && problem.command === options.command() ? problem.text : null),

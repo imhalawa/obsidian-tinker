@@ -10,6 +10,7 @@ interface Message {
 
 interface HelperOptions {
 	refuses?: boolean;
+	answersAfterMs?: number;
 	/** What a request at a position gets. Without it there is no answer. */
 	completion?: { result: unknown } | { error: unknown };
 }
@@ -40,9 +41,10 @@ function fakeHelper(options: HelperOptions = {}) {
 				(name) => message.method === `textDocument/${name}`,
 			);
 			if (asks && completion) {
-				queueMicrotask(() =>
-					receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...completion })),
-				);
+				const reply = () =>
+					receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...completion }));
+				if (options.answersAfterMs) setTimeout(reply, options.answersAfterMs);
+				else queueMicrotask(reply);
 			}
 		},
 		onMessage: (handler) => (receive = handler),
@@ -76,8 +78,8 @@ function setup(
 		unavailable?: boolean;
 		/** Holds the start of the helper back until it resolves. */
 		starting?: Promise<void>;
-		/** How long hover and signature help wait for a helper that is starting. */
-		helpStartWaitMs?: number;
+		/** How long hover and signature help wait. */
+		helpWaitMs?: number;
 	} = {},
 ) {
 	const settings = { command: 'java {file}' as string | undefined, result: options.result ?? ok };
@@ -87,7 +89,7 @@ function setup(
 	let current = 0;
 	const errors = createJavaHelp({
 		startWaitMs: 20,
-		helpStartWaitMs: options.helpStartWaitMs ?? 20,
+		helpWaitMs: options.helpWaitMs ?? 20,
 		answerWaitMs: 20,
 		command: () => settings.command,
 		check: (command) => {
@@ -495,12 +497,23 @@ describe('Java hover and signature help', () => {
 	it('waits for a starting helper, as no other source stands in', async () => {
 		let started = () => undefined as void;
 		const starting = new Promise<void>((resolve) => (started = resolve));
-		const { errors } = setup({ completion: signatures, starting, helpStartWaitMs: 60_000 });
+		const { errors } = setup({ completion: signatures, starting, helpWaitMs: 60_000 });
 
 		const answer = errors.signatureHelp(request);
 		setTimeout(() => started(), 50);
 
 		await expect(answer).resolves.not.toBeNull();
+	});
+
+	it('waits longer for their answers than completion does', async () => {
+		const { errors } = setup({
+			completion: signatures,
+			answersAfterMs: 60,
+			helpWaitMs: 60_000,
+		});
+
+		await expect(errors.signatureHelp(request)).resolves.not.toBeNull();
+		await expect(errors.complete(request)).resolves.toBeNull();
 	});
 
 	it('gives nothing when the helper answers with an error', async () => {
