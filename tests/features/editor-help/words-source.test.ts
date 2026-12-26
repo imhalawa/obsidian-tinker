@@ -35,6 +35,19 @@ describe('wordsSource', () => {
 		expect(await labels(language, text, text.length)).toEqual(expected);
 	});
 
+	it.each([
+		['java', 'cons', 'const'],
+		['java', 'got', 'goto'],
+		['java', 'nat', 'native'],
+		['java', 'stri', 'strictfp'],
+		['java', 'tran', 'transient'],
+		['java', 'yie', 'yield'],
+		['python', 'cas', 'case'],
+		['python', 'typ', 'type'],
+	])('offers the reserved word of %s that starts with %s', async (language, text, expected) => {
+		expect(await labels(language, text, text.length)).toEqual([expected]);
+	});
+
 	it('offers identifiers from this block', async () => {
 		expect(await labels('python', 'total_count = 1\ntot', 19)).toEqual(['total_count']);
 	});
