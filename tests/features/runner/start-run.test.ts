@@ -161,15 +161,20 @@ describe('startRun', () => {
 	});
 
 	it('keeps the real exit code when Stop comes just after the program exited', async () => {
+		// The inherited child prints only after its parent is gone, so Stop comes after the exit.
+		const child = `
+			const parent = Number(process.argv[1]);
+			const timer = setInterval(() => {
+				try { process.kill(parent, 0); } catch { console.log('parent gone'); clearInterval(timer); }
+			}, 10);
+			setTimeout(() => process.exit(0), 1500);
+		`;
 		const { run, text } = begin(`
 			const { spawn } = require('node:child_process');
-			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'inherit' });
-			console.log('leaving');
+			spawn(process.execPath, ['-e', ${JSON.stringify(child)}, String(process.pid)], { stdio: 'inherit' });
 			process.exit(5);
 		`);
-		// Wait for the last line the program prints, so a slow machine cannot stop it before it ends.
-		await vi.waitFor(() => expect(text('stdout')).toContain('leaving'), { timeout: 10000 });
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await vi.waitFor(() => expect(text('stdout')).toContain('parent gone'), { timeout: 10000 });
 		await run.stop();
 		expect(exited(await run.result).exitCode).toBe(5);
 	});
