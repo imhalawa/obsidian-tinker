@@ -1156,6 +1156,94 @@ public final class TinkerShell {
         }
     }
 
+    /**
+     * Finds the modifiers in front of a declaration. Jshell treats a declaration outside a class
+     * differently from one inside: it refuses `synchronized` on a method and does not enforce `final`
+     * or `volatile` on a variable. The session says so, because a learner would draw wrong conclusions.
+     */
+    static final class Modifiers {
+        private static final List<String> KNOWN = List.of("public", "protected", "private", "static", "final",
+                "synchronized", "volatile", "transient", "abstract", "native", "strictfp", "default", "sealed");
+
+        static final String SYNCHRONIZED_ADVICE = "Note: \"synchronized\" is not allowed on a method outside a class "
+                + "in this session. Put the code inside a class (class Counter { synchronized void inc() { ... } }) "
+                + "and it works like normal Java.";
+
+        private Modifiers() {
+        }
+
+        /**
+         * The modifiers at the start of a declaration, in source order. Comments, strings and annotations
+         * in front of them are skipped. The scan stops at the first word that is not a modifier (a type,
+         * a `class`, a name), so a name like `finalCount` or a word inside the body is never read.
+         */
+        static List<String> leading(String source) {
+            String masked = Programs.mask(source);
+            List<String> found = new ArrayList<>();
+            int n = masked.length();
+            int i = 0;
+            while (true) {
+                i = skipSpaces(masked, i);
+                if (i >= n) {
+                    return found;
+                }
+                if (masked.charAt(i) == '@') {
+                    int nameStart = skipSpaces(masked, i + 1);
+                    int nameEnd = nameStart;
+                    while (nameEnd < n && (Character.isJavaIdentifierPart(masked.charAt(nameEnd))
+                            || masked.charAt(nameEnd) == '.')) {
+                        nameEnd++;
+                    }
+                    if (masked.substring(nameStart, nameEnd).equals("interface") || nameEnd == nameStart) {
+                        return found;
+                    }
+                    i = skipSpaces(masked, nameEnd);
+                    if (i < n && masked.charAt(i) == '(') {
+                        i = afterParentheses(masked, i);
+                    }
+                    continue;
+                }
+                int end = i;
+                while (end < n && Character.isJavaIdentifierPart(masked.charAt(end))) {
+                    end++;
+                }
+                String word = masked.substring(i, end);
+                if (!KNOWN.contains(word)) {
+                    return found;
+                }
+                int next = skipSpaces(masked, end);
+                if (word.equals("synchronized") && next < n && masked.charAt(next) == '(') {
+                    // `synchronized (lock) { ... }` is a statement, not a modifier.
+                    return found;
+                }
+                found.add(word);
+                i = end;
+            }
+        }
+
+        private static int skipSpaces(String text, int from) {
+            int i = from;
+            while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
+                i++;
+            }
+            return i;
+        }
+
+        /** The index after the `)` that closes the `(` at `open`, or the end of the text. */
+        private static int afterParentheses(String text, int open) {
+            int depth = 0;
+            for (int i = open; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '(') {
+                    depth++;
+                } else if (c == ')' && --depth == 0) {
+                    return i + 1;
+                }
+            }
+            return text.length();
+        }
+    }
+
     /** One jshell with its remote process. Every block runs in it, so definitions stay. */
     static final class Session {
         private final Output output;
@@ -1497,6 +1585,7 @@ public final class TinkerShell {
                 reportInterrupted(number, piece, wasKilled() ? "" : threadsLeft());
                 return false;
             }
+            warnAboutModifiers(piece);
             List<SnippetEvent> events = null;
             try {
                 events = shell.eval(piece.source);
@@ -1552,6 +1641,54 @@ public final class TinkerShell {
             return true;
         }
 
+        // ------------------------------------------------------ modifiers
+
+        /**
+         * Before a variable that has `final` or `volatile` outside a class: jshell accepts the modifier
+         * but does not enforce it. Says so on stderr, one line for each modifier.
+         */
+        private void warnAboutModifiers(Piece piece) {
+            List<String> modifiers = Modifiers.leading(piece.source);
+            boolean isFinal = modifiers.contains("final");
+            boolean isVolatile = modifiers.contains("volatile");
+            if (!isFinal && !isVolatile || !declaresVariable(piece)) {
+                return;
+            }
+            for (String modifier : modifiers) {
+                if (modifier.equals("final")) {
+                    output.write("stderr", "Note: \"final\" is ignored on a variable outside a class in this "
+                            + "session, so it can be changed. Put it inside a class (a field) and Java enforces it. "
+                            + "(line " + piece.startLine + ")\n");
+                } else if (modifier.equals("volatile")) {
+                    output.write("stderr", "Note: \"volatile\" is ignored on a variable outside a class in this "
+                            + "session, so threads may not behave as in a real class. Put it inside a class "
+                            + "(a field) and it works like normal Java. (line " + piece.startLine + ")\n");
+                }
+            }
+        }
+
+        /** True when the source declares a variable (not a statement, a method or a type). */
+        private boolean declaresVariable(Piece piece) {
+            try {
+                for (Snippet snippet : shell.sourceCodeAnalysis().sourceToSnippets(piece.source)) {
+                    if (snippet.kind() == Snippet.Kind.VAR) {
+                        return true;
+                    }
+                }
+            } catch (RuntimeException e) {
+                // The source cannot be read as a declaration. Jshell reports what is wrong.
+            }
+            return false;
+        }
+
+        /** The advice for a method that jshell refused because of `synchronized`, or an empty text. */
+        private static String adviceFor(Piece piece, Snippet snippet) {
+            // Jshell does not make a method of what it refuses, so the snippet is ERRONEOUS.
+            boolean declaration = snippet.kind() == Snippet.Kind.METHOD || snippet.kind() == Snippet.Kind.ERRONEOUS;
+            return declaration && Modifiers.leading(piece.source).contains("synchronized")
+                    ? "\n" + Modifiers.SYNCHRONIZED_ADVICE : "";
+        }
+
         // ------------------------------------------------------ compile errors
 
         /** Sends the errors of jshell for a snippet that was rejected: the message, the line and a caret. */
@@ -1560,7 +1697,7 @@ public final class TinkerShell {
                     .sorted(Comparator.comparingLong(Diag::getPosition)).collect(Collectors.toList());
             if (errors.isEmpty()) {
                 output.send(Json.object("type", "error", "kind", "CompileError", "line", piece.startLine,
-                        "text", "The code was not accepted."));
+                        "text", "The code was not accepted." + adviceFor(piece, snippet)));
                 return;
             }
             StringBuilder text = new StringBuilder();
@@ -1574,6 +1711,7 @@ public final class TinkerShell {
             if (errors.size() > MAX_ERRORS) {
                 text.append("\n\n... and ").append(errors.size() - MAX_ERRORS).append(" more errors");
             }
+            text.append(adviceFor(piece, snippet));
             output.send(Json.object("type", "error", "kind", "CompileError", "line", firstLine, "text", text.toString()));
         }
 
