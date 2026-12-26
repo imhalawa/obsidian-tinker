@@ -60,14 +60,10 @@ public class TinkerJava {
 		return false;
 	}
 
+	/** Only what has a handler is advertised. No handler yet beyond the lifecycle. */
 	static Map<String, Object> capabilities() {
-		var capabilities = new LinkedHashMap<String, Object>();
-		capabilities.put("textDocumentSync", 1);
-		capabilities.put("completionProvider", new LinkedHashMap<String, Object>());
-		capabilities.put("hoverProvider", true);
-		capabilities.put("signatureHelpProvider", new LinkedHashMap<String, Object>());
 		var result = new LinkedHashMap<String, Object>();
-		result.put("capabilities", capabilities);
+		result.put("capabilities", new LinkedHashMap<String, Object>());
 		return result;
 	}
 

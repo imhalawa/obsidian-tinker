@@ -82,14 +82,8 @@ describe('the real Java helper', () => {
 		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
 
 		const result = await client.initialize();
-		expect(result).toEqual({
-			capabilities: {
-				textDocumentSync: 1,
-				completionProvider: {},
-				hoverProvider: true,
-				signatureHelpProvider: {},
-			},
-		});
+		// Nothing but the lifecycle is handled yet, so nothing is advertised.
+		expect(result).toEqual({ capabilities: {} });
 		await client.shutdown();
 
 		await until(() => recorded.exited);
