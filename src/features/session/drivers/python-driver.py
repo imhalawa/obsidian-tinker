@@ -32,6 +32,9 @@ import warnings
 # Largest `text/plain` value sent in one message. Longer text is cut.
 VALUE_LIMIT = 500_000
 
+# Longest error text sent in one message. Longer text is cut.
+ERROR_LIMIT = 200_000
+
 # Block code is compiled with this name, so tracebacks name the block.
 BLOCK_PREFIX = "<block "
 
@@ -102,6 +105,12 @@ def clip(text):
     if len(text) <= VALUE_LIMIT:
         return text
     return text[:VALUE_LIMIT] + "\n... clipped, %d more characters" % (len(text) - VALUE_LIMIT)
+
+
+def clip_error(text):
+    if len(text) <= ERROR_LIMIT:
+        return text
+    return text[:ERROR_LIMIT] + "\n... (clipped)"
 
 
 def plain_text(value):
@@ -920,7 +929,7 @@ def describe_error(error, filename):
     if line is None and isinstance(error, SyntaxError) and error.filename == filename:
         line = error.lineno
     text = "".join(traceback.format_exception(error.with_traceback(tb))).rstrip("\n")
-    message = {"type": "error", "kind": type(error).__name__, "text": text}
+    message = {"type": "error", "kind": type(error).__name__, "text": clip_error(text)}
     if isinstance(line, int):
         message["line"] = line
     return message

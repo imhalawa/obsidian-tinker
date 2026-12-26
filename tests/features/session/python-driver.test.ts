@@ -147,6 +147,18 @@ describe('Python driver: errors', () => {
 		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: false });
 	});
 
+	it('clips error text that is far too long and says so', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("raise ValueError('x' * 1_000_000)");
+		const error = messages.find((message) => message.type === 'error');
+		const text = error?.type === 'error' ? error.text : '';
+		expect(text.length).toBeLessThan(200_100);
+		expect(text.startsWith('Traceback (most recent call last):')).toBe(true);
+		expect(text.endsWith('... (clipped)')).toBe(true);
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: false });
+		expect(driver.rejected).toEqual([]);
+	});
+
 	it('numbers lines only by \\n, \\r\\n and \\r, even after other line separators in a string', async () => {
 		const driver = await startReady();
 		const messages = await driver.run('s = "a\u2028b\fc\u0085d"\n\nraise ValueError("bad")');
