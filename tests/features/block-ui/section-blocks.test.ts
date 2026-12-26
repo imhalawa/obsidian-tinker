@@ -16,7 +16,9 @@ const section = (start: number, end: number) => ({
 describe('blocksInSection', () => {
 	it('numbers a block among all blocks of the note', () => {
 		const blocks = blocksInSection(note, section(2, 4), languages);
-		expect(blocks).toEqual([{ index: 0, position: 0, language: 'python', code: 'print(1)' }]);
+		expect(blocks).toEqual([
+			{ fenceCount: 1, index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
 	});
 
 	it('skips blocks of languages that are not in the map', () => {
@@ -111,7 +113,7 @@ describe('an unclosed fence in the note', () => {
 		const quoted = ['> ```js', '> a', '', '```python', 'print(1)', '```'].join('\n');
 		const section = part('```python\nprint(1)\n```', 3);
 		expect(blocksInSection(quoted, section, languages)).toEqual([
-			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+			{ fenceCount: 1, index: 0, position: 0, language: 'python', code: 'print(1)' },
 		]);
 		expect(codeInSection(section, 0, 'python')).toBe('print(1)');
 	});
@@ -119,7 +121,7 @@ describe('an unclosed fence in the note', () => {
 	it('keeps the block above an unclosed fence at the end of the note', () => {
 		const ending = ['```python', 'print(1)', '```', '', '```js', 'a'].join('\n');
 		expect(blocksInSection(ending, part('```python\nprint(1)\n```', 0), languages)).toEqual([
-			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+			{ fenceCount: 1, index: 0, position: 0, language: 'python', code: 'print(1)' },
 		]);
 		expect(blocksInSection(ending, part('```js\na', 4), languages)).toEqual([]);
 	});
@@ -160,7 +162,7 @@ describe('a note whose lines end in a lone carriage return', () => {
 	it('finds the block of its section', () => {
 		const whole = { text: cr, lineStart: 1, lineEnd: 3 };
 		expect(blocksInSection(cr, whole, languages)).toEqual([
-			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+			{ fenceCount: 1, index: 0, position: 0, language: 'python', code: 'print(1)' },
 		]);
 	});
 });

@@ -1,6 +1,7 @@
 import type { SessionRegistry } from '../sessions';
 import type { BarDirectory } from './bar-directory';
 import type { TinkerSettings } from '../settings';
+import type { Highlighter } from './highlighter';
 
 /** What both views of a block (editing and reading) need from the plugin. */
 export interface BarDependencies {
@@ -13,6 +14,8 @@ export interface BarDependencies {
 	setTooltip(element: HTMLElement, text: string): void;
 	/** Keeps the app's hotkeys from editing the note while the output has focus. Returns the call that gives them back. */
 	holdKeys(): () => void;
+	/** The code highlighter of the app. Nothing when it cannot be loaded. */
+	loadHighlighter(): Promise<Highlighter | null>;
 	/** Asks for the first-run notice when needed, then runs. */
 	requestRun(path: string, index: number, language: string, code: string): void;
 }
