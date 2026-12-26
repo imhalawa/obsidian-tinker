@@ -56,6 +56,7 @@ describe('parseMessage', () => {
 		['no type', '{"text":"x"}', 'bad-shape'],
 		['a type that is not a string', '{"type":3}', 'bad-shape'],
 		['an unknown type', '{"type":"explode"}', 'unknown-type'],
+		['a message that only Tinker sends', '{"type":"interrupt"}', 'unknown-type'],
 		['out with a number as text', '{"type":"out","stream":"stdout","text":5}', 'bad-text'],
 		['out with no text', '{"type":"out","stream":"stdout"}', 'bad-text'],
 		['out with an unknown stream', '{"type":"out","stream":"stdin","text":"x"}', 'bad-shape'],

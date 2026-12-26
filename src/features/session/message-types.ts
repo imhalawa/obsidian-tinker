@@ -8,7 +8,8 @@ export type Bundle = Readonly<Record<string, string>>;
 export type ToDriverMessage =
 	| { readonly type: 'run'; readonly id: string; readonly code: string }
 	| { readonly type: 'input'; readonly text: string }
-	| { readonly type: 'end-input' };
+	| { readonly type: 'end-input' }
+	| { readonly type: 'interrupt' };
 
 /** Messages from a driver to Tinker. */
 export type FromDriverMessage =
