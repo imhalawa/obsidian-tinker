@@ -376,7 +376,9 @@ describe('DOM output surface', () => {
 		it('swaps the colors for inverse instead of dropping them', () => {
 			const { surface, container } = setup();
 			surface.write('stdout', `${esc}[7;31mx\n`);
-			expect(spans(container)[0]?.className).toBe('tinker-fg-inverse tinker-bg-1');
+			expect(spans(container)[0]?.className).toBe(
+				'tinker-fg-inverse tinker-bg-1 tinker-bg-solid',
+			);
 		});
 
 		it('does not take colors from typed input, and forgets them on clear', () => {

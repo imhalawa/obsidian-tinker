@@ -93,5 +93,5 @@ export function isFileExtension(text: string): boolean {
 	return fileExtension.test(text);
 }
 
-export { applyColorCode, parseAnsi } from './ansi';
+export { applyColorCode, endStyle, parseAnsi } from './ansi';
 export type { AnsiColor, AnsiSegment, AnsiStyle } from './ansi';

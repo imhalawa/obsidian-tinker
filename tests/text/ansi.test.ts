@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyColorCode, parseAnsi } from '../../src/text/ansi';
+import { applyColorCode, endStyle, parseAnsi } from '../../src/text/ansi';
 
 const esc = String.fromCharCode(27);
 const run = (text: string) => parseAnsi(text, {});
@@ -101,5 +101,12 @@ describe('applyColorCode', () => {
 
 	it('ignores an unknown code and keeps the rest', () => {
 		expect(applyColorCode({}, '999;1')).toEqual({ bold: true });
+	});
+});
+
+describe('endStyle', () => {
+	it('gives the same ending style as parseAnsi', () => {
+		const text = `a${esc}[1;31mb${esc}[44mc`;
+		expect(endStyle(text, {})).toEqual(parseAnsi(text, {}).ended);
 	});
 });

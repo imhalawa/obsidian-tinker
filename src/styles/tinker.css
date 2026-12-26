@@ -337,67 +337,83 @@
 }
 
 .tinker-bg-0 {
-	background-color: color-mix(in srgb, var(--text-faint) 25%, transparent);
+	--tinker-tone: var(--text-faint);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-1 {
-	background-color: color-mix(in srgb, var(--color-red) 25%, transparent);
+	--tinker-tone: var(--color-red);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-2 {
-	background-color: color-mix(in srgb, var(--color-green) 25%, transparent);
+	--tinker-tone: var(--color-green);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-3 {
-	background-color: color-mix(in srgb, var(--color-yellow) 25%, transparent);
+	--tinker-tone: var(--color-yellow);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-4 {
-	background-color: color-mix(in srgb, var(--color-blue) 25%, transparent);
+	--tinker-tone: var(--color-blue);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-5 {
-	background-color: color-mix(in srgb, var(--color-purple) 25%, transparent);
+	--tinker-tone: var(--color-purple);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-6 {
-	background-color: color-mix(in srgb, var(--color-cyan) 25%, transparent);
+	--tinker-tone: var(--color-cyan);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-7 {
-	background-color: color-mix(in srgb, var(--text-muted) 25%, transparent);
+	--tinker-tone: var(--text-muted);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-8 {
-	background-color: color-mix(in srgb, var(--text-faint) 25%, transparent);
+	--tinker-tone: var(--text-faint);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-9 {
-	background-color: color-mix(in srgb, var(--color-red) 25%, transparent);
+	--tinker-tone: var(--color-red);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-10 {
-	background-color: color-mix(in srgb, var(--color-green) 25%, transparent);
+	--tinker-tone: var(--color-green);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-11 {
-	background-color: color-mix(in srgb, var(--color-yellow) 25%, transparent);
+	--tinker-tone: var(--color-yellow);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-12 {
-	background-color: color-mix(in srgb, var(--color-blue) 25%, transparent);
+	--tinker-tone: var(--color-blue);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-13 {
-	background-color: color-mix(in srgb, var(--color-purple) 25%, transparent);
+	--tinker-tone: var(--color-purple);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-14 {
-	background-color: color-mix(in srgb, var(--color-cyan) 25%, transparent);
+	--tinker-tone: var(--color-cyan);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-bg-15 {
-	background-color: color-mix(in srgb, var(--text-normal) 25%, transparent);
+	--tinker-tone: var(--text-normal);
+	background-color: color-mix(in srgb, var(--tinker-tone) 25%, transparent);
 }
 
 .tinker-fg-rgb {
@@ -422,6 +438,10 @@
 
 .tinker-underline {
 	text-decoration: underline;
+}
+
+.tinker-bg-solid.tinker-bg-solid {
+	background-color: var(--tinker-tone);
 }
 
 .tinker-fg-inverse {

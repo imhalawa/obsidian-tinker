@@ -136,3 +136,13 @@ export function parseAnsi(
 	add(text.length);
 	return { segments, ended: current };
 }
+
+/** The style after `text`, without building the runs. For text that is never shown. */
+export function endStyle(text: string, style: AnsiStyle): AnsiStyle {
+	let current = style;
+	for (const match of text.matchAll(terminalEscapeCode)) {
+		const numbers = colorCodeNumbers.exec(match[0])?.[1];
+		if (numbers !== undefined) current = applyColorCode(current, numbers);
+	}
+	return current;
+}

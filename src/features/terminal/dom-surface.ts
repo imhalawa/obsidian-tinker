@@ -1,6 +1,7 @@
 import type { OutputSurface } from './output-surface';
 import {
 	normalizeNewlines,
+	endStyle,
 	parseAnsi,
 	skipEscapeRest,
 	splitUnfinishedEscape,
@@ -105,6 +106,7 @@ export function createDomSurface(
 			style.underline ? 'tinker-underline' : '',
 			colorClass('fg', foreground, span) || (style.inverse ? 'tinker-fg-inverse' : ''),
 			colorClass('bg', background, span) || (style.inverse ? 'tinker-bg-inverse' : ''),
+			style.inverse && background?.kind === 'palette' ? 'tinker-bg-solid' : '',
 		]
 			.filter(Boolean)
 			.join(' ');
@@ -272,7 +274,7 @@ export function createDomSurface(
 			const text = stream === 'input' ? stripAnsi(complete) : complete;
 			const { head, tail } = cutOldLines(stream, text);
 			// The cut lines are never shown, but their colors still apply to what follows.
-			if (head !== '') styles[stream] = parseAnsi(head, styles[stream]).ended;
+			if (head !== '') styles[stream] = endStyle(head, styles[stream]);
 			const { segments, ended } = parseAnsi(tail, styles[stream]);
 			styles[stream] = stream === 'input' ? {} : ended;
 			for (const segment of segments) writeText(stream, segment.text, segment.style);
