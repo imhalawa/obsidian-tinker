@@ -9,7 +9,7 @@ export type RunOutcome =
 	| { readonly kind: 'session-ended'; readonly cause: 'died' | 'stopped' }
 	| {
 			readonly kind: 'rejected';
-			readonly reason: 'busy' | 'ended' | 'too-large' | 'stopping';
+			readonly reason: 'busy' | 'ended' | 'too-large' | 'stopping' | 'duplicate-id';
 	  }
 	/** The block waited in the queue and was taken out before it ran. */
 	| { readonly kind: 'cancelled' };

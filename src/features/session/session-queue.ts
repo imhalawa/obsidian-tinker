@@ -96,11 +96,15 @@ export function createSessionQueue(
 	}
 
 	function add(block: QueueBlock, batch: symbol | undefined): QueuedRun {
+		const idTaken =
+			running?.block.id === block.id || waiting.some((e) => e.block.id === block.id);
 		const refusal: RunOutcome | undefined = stopping
 			? { kind: 'rejected', reason: 'stopping' }
 			: session.state === 'ended'
 				? { kind: 'rejected', reason: 'ended' }
-				: undefined;
+				: idTaken
+					? { kind: 'rejected', reason: 'duplicate-id' }
+					: undefined;
 		if (refusal !== undefined)
 			return { id: block.id, state: () => 'cancelled', outcome: Promise.resolve(refusal) };
 		let settle: (outcome: RunOutcome) => void = () => undefined;

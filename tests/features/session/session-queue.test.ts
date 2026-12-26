@@ -191,3 +191,29 @@ async function waitUntil(condition: () => boolean): Promise<void> {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 }
+
+describe('session queue: block ids', () => {
+	it('refuses a block whose id is queued or running, and runs the others on', async () => {
+		const { session } = await startSession('python');
+		const queue = createSessionQueue(session);
+		const events: RunEvent[] = [];
+		const first = queue.enqueue(block('same', slowPrint('python', 'first'), events));
+		const waiting = queue.enqueue(block('other', slowPrint('python', 'other'), events));
+		const again = queue.enqueue(block('same', slowPrint('python', 'again'), events));
+		const againWaiting = queue.enqueue(block('other', slowPrint('python', 'again'), events));
+		expect(await again.outcome).toEqual({ kind: 'rejected', reason: 'duplicate-id' });
+		expect(await againWaiting.outcome).toEqual({ kind: 'rejected', reason: 'duplicate-id' });
+		expect((await Promise.all([first.outcome, waiting.outcome])).map((o) => o.kind)).toEqual([
+			'done',
+			'done',
+		]);
+		expect(printed(events)).toBe('first\nother\n');
+	});
+
+	it('accepts the id again once its block has finished', async () => {
+		const { session } = await startSession('python');
+		const queue = createSessionQueue(session);
+		await queue.enqueue(block('again', '1')).outcome;
+		expect((await queue.enqueue(block('again', '1')).outcome).kind).toBe('done');
+	});
+});
