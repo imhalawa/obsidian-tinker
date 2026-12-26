@@ -416,6 +416,8 @@ export function createDomSurface(
 		},
 		setWrap(wrap) {
 			root.classList.toggle('tinker-nowrap', !wrap);
+			// A long draft can now run past the right edge.
+			if (draftText !== null) keepCaretInView();
 		},
 		dispose() {
 			root.remove();
