@@ -162,9 +162,10 @@ function listAfter(list: ListItem | null, line: string): ListItem | null {
 	// A marker indented four columns past its container is indented code.
 	if (marker && indent - (container?.contentIndent ?? 0) <= maxFenceIndent) {
 		const spaces = columnsOf(marker.spaces, rest.column + indent + marker.marker.length);
-		const gap = spaces >= 1 && spaces <= 4 ? spaces : 1;
-		const contentIndent = indent + marker.marker.length + gap;
 		const content = rest.text.slice(marker.indent.length + marker.marker.length).trim();
+		// An item that starts with a blank line gets one column of padding, whatever follows the marker.
+		const gap = content !== '' && spaces >= 1 && spaces <= 4 ? spaces : 1;
+		const contentIndent = indent + marker.marker.length + gap;
 		const paragraph = content !== '' && gap === spaces && !isHeadingOrBreak(content);
 		return { quoteDepth: depth, contentIndent, lazy: paragraph, parent: container };
 	}

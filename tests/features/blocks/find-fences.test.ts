@@ -221,6 +221,16 @@ describe('findFences', () => {
 		expect(findFences('-    ```js\n     x\n     ```')).toHaveLength(1);
 	});
 
+	it('uses one column of padding for an empty bullet item with trailing spaces', () => {
+		const note = '-    \n    ```python\n    print(1)\n    ```';
+		expect(findFences(note)).toHaveLength(1);
+	});
+
+	it('uses one column of padding for an empty ordered item with trailing spaces', () => {
+		const note = '1.   \n    ```python\n    print(1)\n    ```';
+		expect(findFences(note)).toHaveLength(1);
+	});
+
 	it('ends a fence at the end of its list item and finds the next block', () => {
 		const note = '- ```js\n  x\n\n- item\n\n```go\ny\n```';
 		expect(findFences(note)).toMatchObject([
