@@ -242,4 +242,30 @@ describe('OutputLog', () => {
 		log.write('stdout', 'next\n');
 		expect(log.lines().map((line) => line.text)).toEqual(['done', 'hi', 'next']);
 	});
+
+	it('drops the older pending line first when stderr came before stdout', () => {
+		const log = new OutputLog(1);
+		log.write('stderr', 'old');
+		log.write('stdout', 'new');
+		expect(log.lines()).toEqual([{ stream: 'stdout', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('drops the older pending line first when stdout came before stderr', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'old');
+		log.write('stderr', 'new');
+		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
+
+	it('keeps an evicted pending line dropped until its newline and counts it once', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'old');
+		log.write('stderr', 'new');
+		log.write('stderr', '\n');
+		log.write('stdout', '\n');
+		expect(log.lines()).toEqual([{ stream: 'stderr', text: 'new' }]);
+		expect(log.droppedLines).toBe(1);
+	});
 });

@@ -15,6 +15,10 @@ interface PendingLine {
 	cut: boolean;
 	/** The chunk ended in `\r`. It is kept out of the text until the next chunk shows what it was. */
 	returnWaiting: boolean;
+	/** Counts up as lines start, so the oldest pending line is the one with the lowest number. */
+	order: number;
+	/** The line was dropped before its newline came. The rest of it is ignored. */
+	dropped: boolean;
 }
 
 const ellipsis = '…';
@@ -39,7 +43,13 @@ function lastBytesOf(text: string, maxBytes: number): string {
 	return tail !== '' && isLowSurrogate(tail, 0) ? tail.slice(1) : tail;
 }
 
-const emptyPending = (): PendingLine => ({ text: '', cut: false, returnWaiting: false });
+const emptyPending = (): PendingLine => ({
+	text: '',
+	cut: false,
+	returnWaiting: false,
+	order: 0,
+	dropped: false,
+});
 
 /**
  * Keeps what a program printed as whole lines, newest last, up to a limit.
@@ -50,6 +60,7 @@ export class OutputLog {
 	droppedLines = 0;
 	private readonly completed: LogLine[] = [];
 	private start = 0;
+	private lineCount = 0;
 	private readonly pending: Record<ProgramStream, PendingLine> = {
 		stdout: emptyPending(),
 		stderr: emptyPending(),
@@ -79,7 +90,7 @@ export class OutputLog {
 			this.join(waiting, last);
 		} else {
 			this.join(waiting, pieces[0] ?? '');
-			this.append({ stream, text: waiting.text });
+			if (!waiting.dropped) this.append({ stream, text: waiting.text });
 			this.pending[stream] = emptyPending();
 			this.join(this.pending[stream], last);
 			for (let index = 1; index < pieces.length; index++) {
@@ -88,6 +99,7 @@ export class OutputLog {
 			}
 		}
 		this.pending[stream].returnWaiting = endsWithReturn;
+		this.numberPending(this.pending[stream]);
 		this.evict();
 	}
 
@@ -139,7 +151,7 @@ export class OutputLog {
 
 	/** Adds text to an unfinished line. Past the length limit the rest of the line is ignored. */
 	private join(line: PendingLine, text: string): void {
-		if (line.cut || text === '') return;
+		if (line.cut || line.dropped || text === '') return;
 		const room = this.maxLineLength - line.text.length;
 		if (text.length <= room) {
 			line.text += text;
@@ -151,9 +163,10 @@ export class OutputLog {
 
 	private flushPending(): void {
 		for (const stream of ['stdout', 'stderr'] as const) {
-			const text = this.pending[stream].text;
+			const line = this.pending[stream];
+			if (line.dropped) continue;
 			this.pending[stream] = emptyPending();
-			if (text !== '') this.append({ stream, text });
+			if (line.text !== '') this.append({ stream, text: line.text });
 		}
 	}
 
@@ -175,11 +188,13 @@ export class OutputLog {
 			this.start += excess;
 			this.droppedLines += excess;
 		}
+		const oldestFirst = (['stdout', 'stderr'] as const)
+			.filter((stream) => this.pending[stream].text !== '')
+			.sort((a, b) => this.pending[a].order - this.pending[b].order);
 		let stillPending = pendingCount;
-		for (const stream of ['stdout', 'stderr'] as const) {
+		for (const stream of oldestFirst) {
 			if (stillPending <= this.maxLines) break;
-			if (this.pending[stream].text === '') continue;
-			this.pending[stream] = emptyPending();
+			this.pending[stream] = { ...emptyPending(), dropped: true };
 			this.droppedLines++;
 			stillPending--;
 		}
@@ -187,6 +202,10 @@ export class OutputLog {
 			this.completed.splice(0, this.start);
 			this.start = 0;
 		}
+	}
+
+	private numberPending(line: PendingLine): void {
+		if (line.text !== '' && line.order === 0) line.order = ++this.lineCount;
 	}
 
 	private append(line: LogLine): void {
