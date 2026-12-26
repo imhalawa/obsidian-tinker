@@ -41,7 +41,7 @@ export function startRun(
 	};
 	const programName = request.entry.command;
 	// Java 22 and newer refuse a file whose folder does not match its package line.
-	const folders = request.entry.extension === 'java' ? javaPackageFolders(request.code) : [];
+	let folders = request.entry.extension === 'java' ? javaPackageFolders(request.code) : [];
 	const filePath = (): string =>
 		join(workDirectory, ...folders, `block.${request.entry.extension}`);
 	if (!isFileExtension(request.entry.extension)) {
@@ -58,7 +58,12 @@ export function startRun(
 		const tempRoot = resolve(request.tempRoot);
 		mkdirSync(tempRoot, { recursive: true });
 		workDirectory = mkdtempSync(join(tempRoot, 'tinker-'));
-		mkdirSync(join(workDirectory, ...folders), { recursive: true });
+		try {
+			mkdirSync(join(workDirectory, ...folders), { recursive: true });
+		} catch {
+			// A name the system cannot use as a folder: run the file where it is, as before.
+			folders = [];
+		}
 		writeFileSync(filePath(), request.code);
 	} catch (error) {
 		removeWorkDirectory();

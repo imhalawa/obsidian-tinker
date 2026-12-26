@@ -334,6 +334,13 @@ describe('startRun', () => {
 			);
 		});
 
+		it('stays in the run folder when the package folders cannot be made', async () => {
+			const tooLong = 'a'.repeat(300);
+			expect(await pathOf(`package ${tooLong};\nclass A {}`)).toMatch(
+				/\/tinker-[^/]+\/block\.java$/,
+			);
+		});
+
 		it('stays in the run folder without a package line', async () => {
 			expect(await pathOf('class A {}')).toMatch(/\/tinker-[^/]+\/block\.java$/);
 		});
