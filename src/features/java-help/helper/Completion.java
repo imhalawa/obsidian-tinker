@@ -78,7 +78,7 @@ final class Completion {
 		String typed = note.substring(from, offset);
 
 		String after = note.substring(to);
-		String next = after.stripLeading();
+		String next = afterComments(after);
 		boolean separated = !next.isEmpty() && SEPARATORS.indexOf(next.charAt(0)) >= 0;
 		var search = Search.in(note.substring(0, from) + MARK + (separated ? "" : ";") + after, starts);
 		// Unfinished code may only be readable when what follows the cursor is left out.
@@ -88,31 +88,29 @@ final class Completion {
 		return search.path == null ? NOTHING : search.found(typed);
 	}
 
+	/** The code from its first character that is neither blank nor in a comment. */
+	private static String afterComments(String code) {
+		String rest = code.stripLeading();
+		while (rest.startsWith("//") || rest.startsWith("/*")) {
+			boolean line = rest.startsWith("//");
+			int end = line ? rest.indexOf('\n') : rest.indexOf("*/", 2);
+			if (end < 0) return "";
+			rest = rest.substring(end + (line ? 1 : 2)).stripLeading();
+		}
+		return rest;
+	}
+
 	/** The brackets that are open at the end of the code, closed, with the `;` a statement needs. */
 	private static String closers(String code) {
 		var open = new ArrayDeque<Character>();
-		for (int at = 0; at < code.length(); at++) {
-			char next = code.charAt(at);
-			if (code.startsWith("//", at)) {
-				at = code.indexOf('\n', at);
-			} else if (code.startsWith("/*", at)) {
-				at = code.indexOf("*/", at + 2) + 1;
-				if (at == 0) at = -1;
-			} else if (code.startsWith("\"\"\"", at)) {
-				at = code.indexOf("\"\"\"", at + 3) + 2;
-				if (at == 1) at = -1;
-			} else if (next == '"' || next == '\'') {
-				for (at++; at < code.length() && code.charAt(at) != next && code.charAt(at) != '\n'; at++) {
-					if (code.charAt(at) == '\\') at++;
-				}
-			} else if (next == '(' || next == '[' || next == '{') {
+		Code.walk(code, 0, (at, next) -> {
+			if (next == '(' || next == '[' || next == '{') {
 				open.push(next);
 			} else if ((next == ')' || next == ']' || next == '}') && !open.isEmpty()) {
 				open.pop();
 			}
-			// What is not closed runs to the end.
-			if (at < 0) break;
-		}
+			return true;
+		});
 		var closed = new StringBuilder();
 		boolean ended = false;
 		for (char bracket : open) {
@@ -214,9 +212,13 @@ final class Completion {
 		}
 
 		private boolean followsDot() {
-			int at = joined.note().indexOf(MARK, joined.currentStart()) - 1;
-			while (at >= 0 && Character.isWhitespace(joined.note().charAt(at))) at--;
-			return at >= 0 && joined.note().charAt(at) == '.';
+			int mark = joined.note().indexOf(MARK, joined.currentStart());
+			var last = new char[1];
+			Code.walk(joined.note().substring(0, mark), joined.currentStart(), (at, next) -> {
+				if (!Character.isWhitespace(next)) last[0] = next;
+				return true;
+			});
+			return last[0] == '.';
 		}
 
 		private boolean matches(CharSequence name) {

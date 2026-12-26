@@ -118,6 +118,19 @@ describe('the Java completion source', () => {
 		await expect(labels([found('intValue')], marked)).resolves.toEqual(['intValue']);
 	});
 
+	it.each([
+		['a line comment that ends in a dot', '// Count it.\nin|'],
+		['a block comment that ends in a dot', '/* Count it. */ in|'],
+	])('adds keywords after %s', async (_name, marked) => {
+		await expect(labels([found('Integer')], marked)).resolves.toContain('int');
+	});
+
+	it('adds no keywords after a dot with a comment behind it', async () => {
+		await expect(labels([found('intValue')], 'xs. // next\n  in|')).resolves.toEqual([
+			'intValue',
+		]);
+	});
+
 	it('leaves out the word that is already typed, unless it still adds a line', async () => {
 		await expect(labels([found('count'), found('counter')], 'count|')).resolves.toEqual([
 			'counter',
@@ -138,6 +151,7 @@ describe('the Java completion source', () => {
 	it.each([
 		['another language', request('cou|', { language: 'python' })],
 		['nothing typed', request('int x = 1;\n|')],
+		['nothing typed after a comment that ends in a dot', request('// Done.|')],
 	])('asks nothing for %s', async (_name, asking) => {
 		const { source, asked } = setup([found('counter')]);
 
