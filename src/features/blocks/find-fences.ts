@@ -147,6 +147,12 @@ function withoutAllQuotes(line: string, list: ListItem | null): { depth: number;
 	return { depth, rest };
 }
 
+/** True when a line is a heading or a thematic break, measured from the content of its item. */
+function startsHeadingOrBreak(rest: Remainder, container: ListItem | null): boolean {
+	const relative = leadingColumns(rest) - (container?.contentIndent ?? 0);
+	return relative <= maxFenceIndent && isHeadingOrBreak(rest.text.trimStart());
+}
+
 /** The list item that is open after a line that is not part of a fence. */
 function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const { depth, rest } = withoutAllQuotes(line, list);
@@ -157,7 +163,7 @@ function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const indent = leadingColumns(rest);
 	const inItem = list !== null && list.quoteDepth === depth;
 	const container = inItem ? enclosing(list, indent) : null;
-	if (isHeadingOrBreak(rest.text)) return container && { ...container, lazy: false };
+	if (startsHeadingOrBreak(rest, container)) return container && { ...container, lazy: false };
 	const marker = parseListMarkerLine(rest.text);
 	// A marker indented four columns past its container is indented code.
 	if (marker && indent - (container?.contentIndent ?? 0) <= maxFenceIndent) {

@@ -432,4 +432,9 @@ describe('findFences', () => {
 		const note = '-     > ~~~python\n      > print(1)\n      > ~~~';
 		expect(findFences(note)).toEqual([]);
 	});
+
+	it('sees a heading indented four columns inside a list item as a heading', () => {
+		const note = '-   item\n    # Head\ntext\n    ~~~js\n    x\n    ~~~';
+		expect(findFences(note)).toEqual([]);
+	});
 });
