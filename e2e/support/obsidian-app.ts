@@ -171,6 +171,22 @@ export class ObsidianApp {
 		);
 	}
 
+	/**
+	 * Prints the window to a PDF file with Electron's own print engine. The DevTools protocol of
+	 * the window has no print command, so this asks the window's web contents through Electron.
+	 */
+	async printToPdf(path: string): Promise<void> {
+		const data = await this.evaluate<string>(
+			`(async () => {
+				const electron = require("electron");
+				const contents = electron.remote.getCurrentWebContents();
+				const pdf = await contents.printToPDF({ printBackground: true });
+				return Buffer.from(pdf).toString("base64");
+			})()`,
+		);
+		writeFileSync(path, Buffer.from(data, 'base64'));
+	}
+
 	async screenshot(path: string): Promise<void> {
 		writeFileSync(path, Buffer.from(await this.connection.screenshot(), 'base64'));
 	}

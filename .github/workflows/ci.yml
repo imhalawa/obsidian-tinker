@@ -132,7 +132,7 @@ jobs:
               with:
                   path: .e2e-cache
                   key: obsidian-${{ steps.week.outputs.week }}
-            - run: sudo apt-get update && sudo apt-get install -y squashfs-tools xvfb xdotool
+            - run: sudo apt-get update && sudo apt-get install -y squashfs-tools xvfb xdotool poppler-utils
             - run: npm ci --ignore-scripts
             - run: npm run test:e2e
             - name: Keep the screenshots
