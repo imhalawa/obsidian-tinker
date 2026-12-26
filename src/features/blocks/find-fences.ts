@@ -16,7 +16,7 @@ export interface Fence {
 	openLine: number;
 	/** Zero-based line of the closing fence. */
 	closeLine: number;
-	/** Text before the fence marker on its line, such as a list indent or `> `. */
+	/** Text before the fence marker on its line, such as a list indent, a list marker like `- ` or `> `. */
 	prefix: string;
 }
 
