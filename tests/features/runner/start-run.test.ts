@@ -129,7 +129,9 @@ describe('startRun', () => {
 
 	it('reports a command that cannot be run, with the reason', async () => {
 		const { run } = begin('x', { key: 'x', command: `"${tempRoot}" {file}`, extension: 'x' });
-		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason: 'other' });
+		// Windows does not treat a folder as a program at all, so it is reported as not found.
+		const reason = process.platform === 'win32' ? 'command-not-found' : 'other';
+		expect(await run.result).toMatchObject({ kind: 'failed-to-start', reason });
 	});
 
 	it('reports a missing working directory as such, not as a missing command', async () => {
