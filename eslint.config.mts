@@ -10,6 +10,7 @@ export default defineConfig(
 		'node_modules',
 		'dist',
 		'esbuild.config.mjs',
+		'esbuild.loaders.mjs',
 		'commitlint.config.mjs',
 		'version-bump.mjs',
 		'versions.json',

@@ -1,6 +1,23 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
+/** Imports a driver file as its text, as the esbuild `text` loader does in the build. */
+function driverTextPlugin() {
+	return {
+		name: 'driver-text',
+		transform(_code: string, id: string) {
+			const path = id.split('?')[0] ?? id;
+			if (!path.endsWith('.py') && !path.endsWith('.java')) return null;
+			return {
+				code: `export default ${JSON.stringify(readFileSync(path, 'utf8'))};`,
+				map: null,
+			};
+		},
+	};
+}
+
 export default defineConfig({
+	plugins: [driverTextPlugin()],
 	resolve: {
 		alias: {
 			obsidian: `${import.meta.dirname}/tests/mocks/obsidian.ts`,
