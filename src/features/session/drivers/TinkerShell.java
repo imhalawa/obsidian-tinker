@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import jdk.jshell.DeclarationSnippet;
@@ -52,6 +53,9 @@ public final class TinkerShell {
     static final long OUTPUT_DELAY = 50;
     /** A read of System.in that has no line yet asks again after this long (milliseconds). */
     static final int INPUT_POLL = 20;
+    /** After this long (milliseconds) an interrupt that did not stop the block ends the Java process. */
+    static final long KILL_AFTER = 5000;
+    static final String LOST = "Variables were lost; the session was restarted.";
     /** While a block is being interrupted, jshell is told to stop this often (milliseconds). */
     static final long STOP_REPEAT = 100;
     /** At most this many errors of one snippet are written out. */
@@ -899,7 +903,12 @@ public final class TinkerShell {
         private final Object state = new Object();
         private boolean running;
         private boolean interrupted;
+        private boolean killed;
         private int generation;
+        /** Set when the Java process of the current jshell ended. A new jshell gets a new flag. */
+        private volatile AtomicBoolean ended = new AtomicBoolean();
+        /** True after the session was restarted and the driver did not yet count from 1 again. */
+        private boolean restarted;
 
         Session(Output output) {
             this.output = output;
@@ -908,6 +917,8 @@ public final class TinkerShell {
         }
 
         private void start() {
+            AtomicBoolean flag = new AtomicBoolean();
+            ended = flag;
             shell = JShell.builder()
                     .out(new PrintStream(new TextSink(output, "stdout"), false))
                     .err(new PrintStream(new TextSink(output, "stderr"), false))
@@ -918,10 +929,60 @@ public final class TinkerShell {
                 shell.eval("import " + name + ";");
             }
             shell.eval(INSTALL_INPUT);
+            shell.onShutdown(closed -> flag.set(true));
         }
 
+        /** Ends the Java process of the session. Does not wait longer than a second. */
         void close() {
-            shell.close();
+            JShell current = shell;
+            Thread closer = new Thread(current::close, "tinker-close");
+            closer.setDaemon(true);
+            closer.start();
+            try {
+                closer.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /** Starts a fresh jshell. Everything defined before is gone. */
+        private void restart() {
+            JShell old = shell;
+            origins.clear();
+            input.discard();
+            synchronized (state) {
+                killed = false;
+                restarted = true;
+            }
+            try {
+                old.close();
+            } catch (RuntimeException e) {
+                // It is closed already.
+            }
+            start();
+        }
+
+        /**
+         * Before a block: when the Java process ended since the last block (a thread called
+         * System.exit, or something killed it), start a new one and say so. Returns true then.
+         */
+        boolean restartIfEnded() {
+            if (!ended.get()) {
+                return false;
+            }
+            restart();
+            output.write("stderr", "warning: the Java process of the session ended after the last block. "
+                    + LOST + "\n");
+            return takeRestarted();
+        }
+
+        /** True once after a restart: the driver counts the runs from 1 again. */
+        boolean takeRestarted() {
+            synchronized (state) {
+                boolean was = restarted;
+                restarted = false;
+                return was;
+            }
         }
 
         /** Runs the snippets of a block in order. Returns false when the block stopped early. */
@@ -972,11 +1033,19 @@ public final class TinkerShell {
         }
 
         private void stopRepeatedly(int mine) {
+            long begin = System.nanoTime();
+            JShell target;
             for (;;) {
                 // Under the lock, so a stop never lands in the block that comes next.
                 synchronized (state) {
                     if (!running || generation != mine) {
                         return;
+                    }
+                    if ((System.nanoTime() - begin) / 1_000_000 >= KILL_AFTER) {
+                        // Code that catches the stop, or waits for a lock that a thread holds: end the process.
+                        killed = true;
+                        target = shell;
+                        break;
                     }
                     try {
                         shell.stop();
@@ -990,12 +1059,46 @@ public final class TinkerShell {
                     return;
                 }
             }
+            target.close();
         }
 
-        private void reportInterrupted(int number, Piece piece) {
+        private void reportInterrupted(int number, Piece piece, String note) {
             output.send(Json.object("type", "error", "kind", "Interrupted", "line", piece.startLine, "text",
-                    "Interrupted\n    at (block " + number + ", line " + piece.startLine + ")"));
+                    "Interrupted\n    at (block " + number + ", line " + piece.startLine + ")" + note));
         }
+
+        private boolean wasKilled() {
+            synchronized (state) {
+                return killed;
+            }
+        }
+
+        /** The block ended the Java process of the session. Say how, as well as the source tells. */
+        private void reportEnded(Piece piece) {
+            String text;
+            if (!piece.source.contains("exit(")) {
+                text = "The Java process of the session ended, for example by Runtime.halt, by no memory left or by a kill. "
+                        + LOST;
+            } else {
+                text = "The program called System.exit" + exitCode(piece.source) + ". " + LOST;
+            }
+            output.send(Json.object("type", "error", "kind", "SystemExit", "line", piece.startLine, "text", text));
+        }
+
+        /** `(3)` when the first call of exit has a number in it, else an empty text. */
+        private static String exitCode(String source) {
+            int open = source.indexOf("exit(") + 5;
+            int close = source.indexOf(')', open);
+            if (close < 0) {
+                return "";
+            }
+            String argument = source.substring(open, close).trim();
+            if (argument.isEmpty() || !argument.matches("-?[0-9]+")) {
+                return "";
+            }
+            return "(" + argument + ")";
+        }
+
 
         /** Cuts a block into snippets that are complete alone. What cannot be cut stays as the last piece. */
         private List<Piece> split(String code) {
@@ -1042,12 +1145,27 @@ public final class TinkerShell {
 
         private boolean evaluate(int number, Piece piece, boolean last) {
             if (isInterrupted()) {
-                reportInterrupted(number, piece);
+                reportInterrupted(number, piece, "");
                 return false;
             }
-            List<SnippetEvent> events = shell.eval(piece.source);
+            List<SnippetEvent> events = null;
+            try {
+                events = shell.eval(piece.source);
+            } catch (IllegalStateException closed) {
+                // The Java process is gone, or the stop below closed the shell.
+            }
+            if (wasKilled()) {
+                restart();
+                reportInterrupted(number, piece, "\nThe code did not stop. " + LOST);
+                return false;
+            }
+            if (events == null || ended.get()) {
+                restart();
+                reportEnded(piece);
+                return false;
+            }
             if (isInterrupted()) {
-                reportInterrupted(number, piece);
+                reportInterrupted(number, piece, "");
                 return false;
             }
             SnippetEvent own = null;
@@ -1345,7 +1463,8 @@ public final class TinkerShell {
             } catch (IOException e) {
                 note("could not read: " + e);
             }
-            // Tinker closed the pipe. Leave even if a block still runs.
+            // Tinker closed the pipe. Leave even if a block still runs, and end the Java process of the session.
+            session.close();
             output.flush();
             Runtime.getRuntime().halt(0);
         }
@@ -1378,10 +1497,16 @@ public final class TinkerShell {
 
         private void handleRun(String id, String code) {
             long started = System.nanoTime();
+            if (session.restartIfEnded()) {
+                runCount = 0;
+            }
             runCount++;
             boolean ok = session.run(runCount, code);
             int elapsed = (int) ((System.nanoTime() - started) / 1_000_000);
             output.send(Json.object("type", "done", "id", id, "ok", ok, "n", runCount, "ms", elapsed));
+            if (session.takeRestarted()) {
+                runCount = 0;
+            }
         }
 
         private void note(String text) {
