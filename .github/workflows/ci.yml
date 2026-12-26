@@ -166,13 +166,20 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - env:
-                  RESULTS: ${{ join(needs.*.result, ' ') }}
                   CODE: ${{ needs.changes.outputs.code }}
+                  EVENT: ${{ github.event_name }}
+                  CHANGES: ${{ needs.changes.result }}
+                  GATED: ${{ needs.clean.result }} ${{ needs.build.result }} ${{ needs.minimum-versions.result }} ${{ needs.e2e.result }}
+                  COMMITS: ${{ needs.commits.result }}
               run: |
-                  for result in $RESULTS; do
-                      case "$result" in
-                          success) ;;
-                          skipped) [ "$CODE" = false ] || { echo "A job was skipped but code changed."; exit 1; } ;;
-                          *) echo "A job ended as $result."; exit 1 ;;
-                      esac
+                  [ "$CHANGES" = success ] || { echo "The change check ended as $CHANGES."; exit 1; }
+                  # The code jobs must succeed when code changed, and must be skipped when it did not.
+                  want=skipped
+                  [ "$CODE" = true ] && want=success
+                  for result in $GATED; do
+                      [ "$result" = "$want" ] || { echo "A job ended as $result, expected $want."; exit 1; }
                   done
+                  # The commit check runs on pull requests only.
+                  want=skipped
+                  [ "$EVENT" = pull_request ] && want=success
+                  [ "$COMMITS" = "$want" ] || { echo "The commit check ended as $COMMITS, expected $want."; exit 1; }
