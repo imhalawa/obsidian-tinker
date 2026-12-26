@@ -73,7 +73,7 @@
 
 .tinker-language {
 	margin-left: var(--size-4-2);
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	user-select: none;
 }
@@ -278,7 +278,7 @@
 	height: 100%;
 	padding-right: var(--size-4-2);
 	text-align: right;
-	color: var(--text-faint);
+	color: var(--text-muted);
 	border-right: var(--border-width) solid var(--background-modifier-border);
 	user-select: none;
 	pointer-events: none;
