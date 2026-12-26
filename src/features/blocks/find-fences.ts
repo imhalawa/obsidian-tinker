@@ -138,6 +138,15 @@ function listAfter(
 	return null;
 }
 
+const maxListGap = 4;
+
+/** Columns of white space between the last list marker and the fence. */
+function spacesAfterMarker(prefix: Remainder): number {
+	const markers = prefix.text.trimEnd();
+	const gap = prefix.text.slice(markers.length);
+	return columnsOf(gap, prefix.column + columnsOf(markers, prefix.column));
+}
+
 function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const opening = parseOpeningFenceLine(line);
 	if (!opening) return null;
@@ -148,6 +157,7 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const afterQuotes = withoutQuotes(prefix, quoteDepth) ?? { text: '', column: 0 };
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
 	const hasListMarker = afterQuotes.text.trim() !== '';
+	if (hasListMarker && spacesAfterMarker(afterQuotes) > maxListGap) return null;
 	const inList = list !== null && list.quoteDepth === quoteDepth && indent >= list.contentIndent;
 	const containerIndent = hasListMarker ? indent : inList ? list.contentIndent : 0;
 	if (!hasListMarker && indent - containerIndent > maxFenceIndent) return null;

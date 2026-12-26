@@ -212,4 +212,12 @@ describe('findFences', () => {
 		const note = ['\t-\titem', '\t\t```js', '\t\tx', '\t\t   ```'].join('\n');
 		expect(findFences(note)).toHaveLength(1);
 	});
+
+	it('does not treat a fence five spaces after a list marker as a fence', () => {
+		expect(findFences('-     ```js\n      x\n      ```')).toEqual([]);
+	});
+
+	it('still opens a fence four spaces after a list marker', () => {
+		expect(findFences('-    ```js\n     x\n     ```')).toHaveLength(1);
+	});
 });
