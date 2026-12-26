@@ -128,6 +128,23 @@ export class TinkerPage {
 		);
 	}
 
+	/** Waits for a successful finish: the status is "Finished in 0.4 s" and nothing else. */
+	async waitForSuccess(bar = 0): Promise<void> {
+		await waitFor(
+			'a successful finish',
+			async () => {
+				const text = await this.status(bar);
+				const time = text.startsWith('Finished in ')
+					? text.slice('Finished in '.length)
+					: '';
+				return time.endsWith(' s') && !Number.isNaN(Number(time.slice(0, -2)))
+					? true
+					: null;
+			},
+			160,
+		);
+	}
+
 	async waitForStatus(expected: string, bar = 0): Promise<void> {
 		await waitFor(
 			`status "${expected}"`,
