@@ -94,3 +94,19 @@ describe('blocksInSection with a whole note as the section text', () => {
 		expect(blocksInSection(note, whole, languages)).toHaveLength(1);
 	});
 });
+
+describe('a whole note that ends in blank lines', () => {
+	const padded = `${note}\n\n  \n`;
+	it('still finds the block of the section', () => {
+		const whole = { text: padded, lineStart: 2, lineEnd: 4 };
+		expect(blocksInSection(padded, whole, languages)).toHaveLength(1);
+		expect(codeInSection(whole, 0, 'python')).toBe('print(1)');
+	});
+
+	it('finds the block of a section that is the whole note', () => {
+		const only = '```python\nprint(1)\n```\n\n';
+		const whole = { text: only, lineStart: 0, lineEnd: 2 };
+		expect(blocksInSection(only, whole, languages)).toHaveLength(1);
+		expect(codeInSection(whole, 0, 'python')).toBe('print(1)');
+	});
+});
