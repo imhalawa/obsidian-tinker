@@ -82,6 +82,16 @@ export class TinkerPage {
 		})()`);
 	}
 
+	/** Opens an existing note in the tab that is on screen, as following a link does. */
+	async openInSameTab(path: string): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const leaf = app.workspace.getMostRecentLeaf();
+			await leaf.openFile(app.vault.getAbstractFileByPath(${JSON.stringify(path)}));
+			app.workspace.setActiveLeaf(leaf, { focus: true });
+			return true;
+		})()`);
+	}
+
 	async setReadingView(reading: boolean): Promise<void> {
 		await this.app.evaluate(`(async () => {
 			const leaf = app.workspace.getMostRecentLeaf();
@@ -313,6 +323,50 @@ export class TinkerPage {
 		return this.app.evaluate<T>(
 			`(() => { const view = app.workspace.getMostRecentLeaf().view; const area = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor"); return ${expression}; })()`,
 		);
+	}
+
+	/** The underlined texts of the note on screen. */
+	errorTexts(): Promise<string[]> {
+		return this.inView('[...area.querySelectorAll(".tinker-error")].map((e) => e.textContent)');
+	}
+
+	/** Rests the pointer on the first underline and returns what the tooltip says. */
+	async hoverError(): Promise<string> {
+		const point = await this.inView<{ x: number; y: number }>(
+			'(() => { const box = area.querySelector(".tinker-error").getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()',
+		);
+		// Away first: the tooltip comes when the pointer moves onto the text.
+		await this.app.hover(0, 0);
+		await this.app.hover(point.x, point.y);
+		return waitFor('the error message', () =>
+			this.app.evaluate<string | null>(
+				'activeDocument.querySelector(".tinker-error-tooltip")?.textContent ?? null',
+			),
+		);
+	}
+
+	/** The temporary folders of the Java helpers that run now. */
+	javaHelperFolders(): Promise<string[]> {
+		return this.app.evaluate(`(() => {
+			const fs = require("fs");
+			const root = require("path").join(require("os").tmpdir(), "tinker");
+			if (!fs.existsSync(root)) return [];
+			return fs.readdirSync(root).filter((name) => name.startsWith("tinker-java-help-"));
+		})()`);
+	}
+
+	async setCommand(key: string, command: string): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.languages.find((entry) => entry.key === ${JSON.stringify(key)}).command = ${JSON.stringify(command)};
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/** Everything written on the open settings tab. */
+	settingsText(): Promise<string> {
+		return this.app.evaluate('app.setting.activeTab.containerEl.textContent');
 	}
 
 	/** Saves a screenshot under docs/screenshots in the current theme. */

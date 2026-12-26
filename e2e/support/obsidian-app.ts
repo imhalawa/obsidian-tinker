@@ -164,6 +164,16 @@ export class ObsidianApp {
 		return this.connection.key(key, code, keyCode, text, modifiers);
 	}
 
+	/** Types text into the focused element one character at a time, the way input methods do. */
+	insertText(text: string): Promise<void> {
+		return this.connection.insertText(text);
+	}
+
+	/** Moves the pointer to a point of the window. */
+	hover(x: number, y: number): Promise<void> {
+		return this.connection.pointer(x, y, 'move', 'left', 0);
+	}
+
 	/** Switches between the light and dark theme. */
 	async setTheme(theme: 'light' | 'dark'): Promise<void> {
 		await this.evaluate(
