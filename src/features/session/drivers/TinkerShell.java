@@ -865,6 +865,8 @@ public final class TinkerShell {
 
     /** Bytes written by the remote process, sent on as text. A character cut in two stays until the rest comes. */
     static final class TextSink extends OutputStream {
+        /** Windows println ends lines with CRLF. Learners see the same text on every system. */
+        private static final boolean WINDOWS_LINES = "\r\n".equals(System.lineSeparator());
         private final Output output;
         private final String stream;
         private byte[] carry = new byte[0];
@@ -899,7 +901,11 @@ public final class TinkerShell {
             }
             carry = java.util.Arrays.copyOfRange(all, whole, all.length);
             if (whole > 0) {
-                output.write(stream, Traces.clean(new String(all, 0, whole, StandardCharsets.UTF_8)));
+                String text = new String(all, 0, whole, StandardCharsets.UTF_8);
+                if (WINDOWS_LINES) {
+                    text = text.replace("\r\n", "\n");
+                }
+                output.write(stream, Traces.clean(text));
             }
         }
     }
