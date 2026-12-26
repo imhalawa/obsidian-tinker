@@ -119,6 +119,15 @@ describe('SavedOutputStore', () => {
 		expect('abcdefghijklmnopqrstuvwxyz0123456789'.endsWith(text)).toBe(true);
 	});
 
+	it('keeps an earlier line when the last line has no room for even one character', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 99, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, {
+			...entry('x'),
+			lines: ['a', 'b', '😀'].map((text) => ({ stream: 'stdout' as const, text })),
+		});
+		expect(store.find('a.md', 0, 'h1')?.entry.lines.map((line) => line.text)).toEqual(['b']);
+	});
+
 	it('drops the oldest saved blocks when the total limit is passed', () => {
 		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: 150 });
 		store.save('a.md', 0, entry('aaaaaa', 'h', 1));

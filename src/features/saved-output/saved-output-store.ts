@@ -202,10 +202,11 @@ export class SavedOutputStore {
 			if (!line) continue;
 			const size = lineSize(line);
 			if (bytes + size > budget) {
-				if (kept.length === 0) {
-					const cut = lastCharactersThatFit(line, budget);
-					if (cut.text !== '') kept.push(cut);
-				}
+				if (kept.length > 0) break;
+				const cut = lastCharactersThatFit(line, budget);
+				// Not even one character fits: leave the line out and try the one before it.
+				if (cut.text === '') continue;
+				kept.push(cut);
 				break;
 			}
 			bytes += size;
