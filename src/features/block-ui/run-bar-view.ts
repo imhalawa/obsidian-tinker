@@ -263,12 +263,14 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const render = () => {
 		const { state } = session;
 		const running = state.kind === 'running';
+		// A block that waits for its turn in a session can still be stopped, but is not run again.
+		const active = running || state.kind === 'waiting';
 		// With the input closed nothing can be typed, so the program is not waiting for the user.
 		const waiting = state.kind === 'running' && state.waitingForInput && session.inputOpen;
 		run.rename(state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again');
-		runButton.hidden = running;
-		stopButton.hidden = !running;
-		clearButton.hidden = running || !hasOutput;
+		runButton.hidden = active;
+		stopButton.hidden = !active;
+		clearButton.hidden = active || !hasOutput;
 		terminalRegion.classList.toggle('tinker-waiting', waiting);
 		const open = session.inputOpen;
 		if (field.disabled === open) {
@@ -284,7 +286,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const older = state.kind === 'running' ? false : context.isOlderCode();
 		const text = describeState(shownState, older) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
-		const worked = state.kind === 'finished' && !older;
+		// A run of a session already says "Finished" in its text.
+		const worked = state.kind === 'finished' && !older && state.runNumber === undefined;
 		const key = `${worked}|${text}`;
 		if (key !== shownStatus) {
 			shownStatus = key;

@@ -123,6 +123,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		cleared: () => cleared,
 		fireTimer: () => timer?.(),
 		print: (text: string) => listeners.onOutput('stdout', text),
+		waitForTurn: (waiting: boolean) => listeners.onWaitingForTurn?.(waiting),
 		end: async (result: RunResult) => {
 			finish(result);
 			await session.settled();
@@ -228,6 +229,24 @@ describe('run bar', () => {
 		expect(button('Stop')).not.toBeNull();
 		expect(button('Run')).toBeNull();
 		expect(input()).not.toBeNull();
+	});
+
+	it('offers Stop, not Run or Clear, while the block waits for its turn', () => {
+		const { button, status, waitForTurn, print } = setup();
+		button('Run')?.click();
+		print('old\n');
+		waitForTurn(true);
+		expect(status()).toBe('Waiting for the block before it');
+		expect(button('Stop')).not.toBeNull();
+		expect(button('Run')).toBeNull();
+		expect(button('Clear output')).toBeNull();
+	});
+
+	it('does not say Finished twice for a run of a session', async () => {
+		const { button, end, status } = setup();
+		button('Run')?.click();
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400, runNumber: 3 });
+		expect(status()).toBe('Finished [3] · 0.4 s');
 	});
 
 	it('stops the program when Stop is pressed', () => {
