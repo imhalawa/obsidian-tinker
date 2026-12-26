@@ -55,14 +55,42 @@ describe('the real Java helper', () => {
 		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
 
 		const result = await client.initialize();
-		// Nothing but the lifecycle is handled yet, so nothing is advertised.
-		expect(result).toEqual({ capabilities: {} });
+		// Only full text sync is handled beyond the lifecycle, so only that is advertised.
+		expect(result).toEqual({ capabilities: { textDocumentSync: 1 } });
 		await client.shutdown();
 
 		await until(() => recorded.exited);
 		expect(recorded.exitCode).toBe(0);
 		expect(recorded.pid !== undefined && isAlive(recorded.pid)).toBe(false);
 		await until(() => readdirSync(tempRoot).length === 0);
+	}, 90_000);
+
+	it('takes blocks and documents without publishing anything, and keeps serving', async () => {
+		const java = await findJava25();
+		const { spawnProgram } = recordingSpawn();
+		const transport = await startJavaHelper({
+			java,
+			sources: javaHelperSources,
+			tempRoot,
+			spawn: spawnProgram,
+		});
+		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
+		await client.initialize();
+		const published: unknown[] = [];
+		client.onNotification('textDocument/publishDiagnostics', (params) =>
+			published.push(params),
+		);
+		const uri = 'file:///note.java';
+
+		client.notify('tinker/blocks', { uri, startLines: [0, 1] });
+		client.didOpen(uri, 'java', 'int a = 1;\na.');
+		client.didChange(uri, 'int a = 1;\na++;');
+		client.didClose(uri);
+
+		await expect(client.request('tinker/unknown', {})).rejects.toThrow('Method not found');
+		expect(published).toEqual([]);
+		await client.shutdown();
+		transport.close();
 	}, 90_000);
 
 	it('ends when the transport closes, and the folder goes', async () => {

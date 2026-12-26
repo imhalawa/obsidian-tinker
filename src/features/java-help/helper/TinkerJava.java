@@ -23,6 +23,7 @@ public class TinkerJava {
 	static InputStream in;
 	static OutputStream out;
 	static boolean shutdownRequested;
+	static final Documents documents = new Documents();
 
 	public static void main(String[] args) throws IOException {
 		out = new BufferedOutputStream(new FileOutputStream(FileDescriptor.out));
@@ -47,7 +48,10 @@ public class TinkerJava {
 			System.exit(shutdownRequested ? 0 : 1);
 			return true;
 		}
-		if (!isRequest) return false;
+		if (!isRequest) {
+			documents.notice(method, message.get("params"));
+			return false;
+		}
 		Object id = message.get("id");
 		if ("initialize".equals(method)) {
 			reply(id, capabilities());
@@ -60,10 +64,12 @@ public class TinkerJava {
 		return false;
 	}
 
-	/** Only what has a handler is advertised. No handler yet beyond the lifecycle. */
+	/** Only what has a handler is advertised. Beyond the lifecycle that is full text sync. */
 	static Map<String, Object> capabilities() {
+		var capabilities = new LinkedHashMap<String, Object>();
+		capabilities.put("textDocumentSync", 1);
 		var result = new LinkedHashMap<String, Object>();
-		result.put("capabilities", new LinkedHashMap<String, Object>());
+		result.put("capabilities", capabilities);
 		return result;
 	}
 
