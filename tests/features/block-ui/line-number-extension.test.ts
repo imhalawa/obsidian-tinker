@@ -1,6 +1,10 @@
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
-import { numberedLineDecorations } from '../../../src/features/block-ui/line-number-extension';
+import {
+	createLineNumberExtension,
+	numberedLineDecorations,
+} from '../../../src/features/block-ui/line-number-extension';
+import { parseSettings } from '../../../src/features/settings';
 import { defaultLanguages } from '../../../src/features/language-map';
 
 const note = 'text\n```python\na = 1\nb = 2\n```\n';
@@ -51,5 +55,24 @@ describe('numberedLineDecorations', () => {
 		expect(marked).not.toContain(1);
 		expect(marked).not.toContain(2);
 		expect(marked).not.toContain(5);
+	});
+
+	describe('in an editor', () => {
+		const settings = () => parseSettings({}, 'linux');
+		const count = (isNote: boolean) => {
+			const field = createLineNumberExtension(settings, () => isNote);
+			const state = EditorState.create({ doc: note, extensions: [field] });
+			let found = 0;
+			state.field(field).between(0, state.doc.length, () => void found++);
+			return found;
+		};
+
+		it('numbers a note', () => {
+			expect(count(true)).toBe(2);
+		});
+
+		it('leaves an editor that has no note alone', () => {
+			expect(count(false)).toBe(0);
+		});
 	});
 });

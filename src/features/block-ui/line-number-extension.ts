@@ -29,13 +29,21 @@ export function numberedLineDecorations(
 	return builder.finish();
 }
 
-/** Line numbers and line wrapping for the code of runnable blocks while editing. */
-export function createLineNumberExtension(getSettings: () => TinkerSettings): Extension {
+/**
+ * Line numbers and line wrapping for the code of runnable blocks while editing.
+ * `isNote` says whether the editor shows a note. Canvas cards and popovers do not, and get none.
+ */
+export function createLineNumberExtension(
+	getSettings: () => TinkerSettings,
+	isNote: (state: EditorState) => boolean,
+): StateField<DecorationSet> {
+	const build = (state: EditorState) =>
+		isNote(state) ? numberedLineDecorations(state, getSettings()) : Decoration.none;
 	return StateField.define<DecorationSet>({
-		create: (state) => numberedLineDecorations(state, getSettings()),
+		create: build,
 		update: (value, transaction) =>
-			transaction.docChanged
-				? numberedLineDecorations(transaction.state, getSettings())
+			transaction.docChanged || isNote(transaction.startState) !== isNote(transaction.state)
+				? build(transaction.state)
 				: value,
 		provide: (field) => EditorView.decorations.from(field),
 	});

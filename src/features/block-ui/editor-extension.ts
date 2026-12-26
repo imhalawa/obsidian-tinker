@@ -81,7 +81,10 @@ function buildField(state: EditorState, dependencies: BarDependencies): BarField
 export function createEditorExtension(dependencies: BarDependencies): Extension {
 	return [
 		createBarExtension(dependencies),
-		createLineNumberExtension(() => dependencies.getSettings()),
+		createLineNumberExtension(
+			() => dependencies.getSettings(),
+			(state) => pathOf(state) !== undefined,
+		),
 	];
 }
 

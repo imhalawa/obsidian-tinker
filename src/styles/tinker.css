@@ -1,7 +1,11 @@
 /* Tinker run bar and terminal. One box under the code block, sized in the same steps as the editor. */
+.tinker-bar,
+.cm-line.tinker-code-line {
+	--tinker-gutter: var(--size-4-10);
+	--tinker-pad: var(--size-4-3);
+}
+
 .tinker-bar {
-	--tinker-gutter: 40px;
-	--tinker-pad: 12px;
 	margin: 0 0 var(--size-4-3);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
@@ -17,7 +21,7 @@
 	gap: 2px;
 	box-sizing: border-box;
 	min-height: 30px;
-	padding: 3px var(--tinker-pad) 3px 8px;
+	padding: var(--size-4-1) var(--tinker-pad) var(--size-4-1) var(--size-4-2);
 }
 
 .tinker-bar .tinker-button {
@@ -244,7 +248,7 @@
  */
 .cm-line.tinker-code-line.tinker-code-line.tinker-code-line[data-tinker-line] {
 	position: relative;
-	padding-left: calc(var(--tinker-gutter, 40px) + var(--tinker-pad, 12px));
+	padding-left: calc(var(--tinker-gutter) + var(--tinker-pad));
 }
 
 .cm-line.tinker-code-line[data-tinker-line]::before {
@@ -253,9 +257,9 @@
 	left: 0;
 	top: 0;
 	box-sizing: border-box;
-	width: var(--tinker-gutter, 40px);
+	width: var(--tinker-gutter);
 	height: 100%;
-	padding-right: 10px;
+	padding-right: var(--size-4-2);
 	text-align: right;
 	color: var(--text-faint);
 	border-right: var(--border-width) solid var(--background-modifier-border);
