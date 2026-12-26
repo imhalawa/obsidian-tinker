@@ -414,8 +414,12 @@ describe('run bar', () => {
 		const output = document.createElement('div');
 		output.tabIndex = 0;
 		bar.element.querySelector('.tinker-terminal')?.append(output);
-		output.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+		const press = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
+		output.dispatchEvent(press);
 		expect(document.activeElement).toBe(input());
+		// The first key is not lost.
+		expect(input()?.value).toBe('a');
+		expect(press.defaultPrevented).toBe(true);
 	});
 
 	it('stops the program on Ctrl+C in the output when nothing is selected', () => {
