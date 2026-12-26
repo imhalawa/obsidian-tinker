@@ -29,3 +29,6 @@ export const languageSettingKey = /^languages\.(\d+)\.(\w+)$/;
 
 /** A file extension without the dot, such as `java` or `c++`. */
 export const fileExtension = /^[A-Za-z0-9_+-]+$/;
+
+/** A word being typed in code: letters, digits, `_` and `$`. May be empty. */
+export const typedWord = /^[\p{L}\p{N}_$]*$/u;

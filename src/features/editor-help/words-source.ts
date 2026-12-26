@@ -49,10 +49,10 @@ interface Candidate {
 
 /** Keywords and names already used in the note. Needs no server and never runs the program. */
 export const wordsSource: CompletionSource = {
-	complete({ language, blockText, offsetInBlock, earlierBlocks }) {
+	complete({ language, blockText, offsetInBlock, earlierBlocks, explicit }) {
 		const wordStart = wordStartBefore(blockText, offsetInBlock);
 		const prefix = blockText.slice(wordStart, offsetInBlock);
-		if (prefix === '') return Promise.resolve(null);
+		if (prefix === '' && !explicit) return Promise.resolve(null);
 
 		const wordEnd = wordEndAfter(blockText, offsetInBlock);
 		const elsewhere = `${blockText.slice(0, wordStart)} ${blockText.slice(wordEnd)}`;
@@ -63,7 +63,10 @@ export const wordsSource: CompletionSource = {
 		};
 		for (const name of namesIn(elsewhere)) add(name, 0, 'variable');
 		for (const name of namesIn(earlierBlocks.join('\n'))) add(name, 1, 'variable');
-		for (const name of keywordsByLanguage[language] ?? []) add(name, 2, 'keyword');
+		const keywords = Object.hasOwn(keywordsByLanguage, language)
+			? (keywordsByLanguage[language] ?? [])
+			: [];
+		for (const name of keywords) add(name, 2, 'keyword');
 
 		const lowerPrefix = prefix.toLowerCase();
 		const matches = [...candidates.values()]
@@ -85,7 +88,10 @@ export const wordsSource: CompletionSource = {
 		if (matches.length === 0) return Promise.resolve(null);
 		return Promise.resolve({
 			label: 'Words in this block',
-			items: matches.map(({ candidate }) => candidate.item),
+			items: matches.map(({ candidate }) => ({
+				...candidate.item,
+				rank: 2 - candidate.origin,
+			})),
 		});
 	},
 };

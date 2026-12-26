@@ -1,4 +1,5 @@
-import { findFences } from '../blocks';
+import { findFences, type Fence } from '../blocks';
+import { splitLines } from '../../text';
 import { bodyPrefixWidths } from '../lsp';
 import { findLanguage, type LanguageEntry } from '../language-map';
 import type { CompletionRequest } from './completion-source';
@@ -12,13 +13,15 @@ export interface BlockContext extends CompletionRequest {
 /**
  * Finds the block of a known language that holds the cursor, or null. Only the body counts:
  * the fence lines are not code. Pure: note text and an offset in, plain data out.
+ * Pass `knownFences` when the caller has already parsed this exact text.
  */
 export function blockContext(
 	note: string,
 	cursor: number,
 	languages: readonly LanguageEntry[],
+	knownFences?: readonly Fence[],
 ): BlockContext | null {
-	const noteLines = note.split('\n');
+	const noteLines = splitLines(note);
 	let lineStart = 0;
 	let cursorLine = 0;
 	while (
@@ -29,7 +32,7 @@ export function blockContext(
 		cursorLine++;
 	}
 
-	const fences = findFences(note);
+	const fences = knownFences ?? findFences(note);
 	const index = fences.findIndex(
 		(fence) => cursorLine > fence.openLine && cursorLine < fence.closeLine,
 	);
@@ -37,7 +40,7 @@ export function blockContext(
 	const entry = fence ? findLanguage(languages, fence.language) : undefined;
 	if (!fence || !entry) return null;
 
-	const bodyLines = fence.body.split('\n');
+	const bodyLines = splitLines(fence.body);
 	const bodyLine = cursorLine - fence.openLine - 1;
 	const prefixWidth = bodyPrefixWidths(noteLines, fence)[bodyLine] ?? 0;
 	const lineLength = bodyLines[bodyLine]?.length ?? 0;

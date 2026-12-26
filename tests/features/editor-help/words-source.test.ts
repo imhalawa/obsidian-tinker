@@ -115,4 +115,34 @@ describe('wordStartBefore', () => {
 	])('in %j at %i the word starts at %i', (text, offset, start) => {
 		expect(wordStartBefore(text, offset)).toBe(start);
 	});
+
+	it('does not throw on a language key that is an object property', async () => {
+		expect(await labels('constructor', 'ab', 2)).toBeNull();
+	});
+
+	it('ranks this block above earlier blocks above keywords', async () => {
+		const answer = await wordsSource.complete({
+			language: 'python',
+			blockText: 'pass_a\npa',
+			offsetInBlock: 9,
+			earlierBlocks: ['pa_b'],
+		});
+		const rank = (label: string) => answer?.items.find((i) => i.label === label)?.rank ?? -1;
+		expect(rank('pass_a')).toBeGreaterThan(rank('pa_b'));
+		expect(rank('pa_b')).toBeGreaterThan(rank('pass'));
+	});
+
+	it('lists names and keywords for an empty prefix only when explicit', async () => {
+		const request = {
+			language: 'python',
+			blockText: 'total = 1\n',
+			offsetInBlock: 10,
+			earlierBlocks: ['other = 2'],
+		};
+		expect(await wordsSource.complete(request)).toBeNull();
+		const answer = await wordsSource.complete({ ...request, explicit: true });
+		const names = answer?.items.map((item) => item.label) ?? [];
+		expect(names.slice(0, 2)).toEqual(['total', 'other']);
+		expect(names).toContain('def');
+	});
 });

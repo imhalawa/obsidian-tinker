@@ -7,6 +7,8 @@ export interface CompletionRequest {
 	offsetInBlock: number;
 	/** Code of the earlier blocks of the same language in the note, in order. */
 	earlierBlocks: string[];
+	/** True when the person asked for the list (Ctrl-Space) instead of typing. */
+	explicit?: boolean;
 }
 
 export interface CompletionItem {
@@ -15,6 +17,8 @@ export interface CompletionItem {
 	kind?: string;
 	/** Text to put in the note when it differs from the label. */
 	insertText?: string;
+	/** Higher is listed first: this block, then earlier blocks, then keywords. */
+	rank?: number;
 }
 
 export interface CompletionAnswer {
