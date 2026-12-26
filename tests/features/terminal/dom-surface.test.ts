@@ -145,6 +145,17 @@ describe('DOM output surface', () => {
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
 	});
 
+	it('puts the draft on its own line when the open line is cut', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcdefgh');
+		surface.setDraft('x');
+		const lines = [...container.querySelectorAll('.tinker-line')];
+		expect(lines[0]?.querySelector('.tinker-draft')).toBeNull();
+		expect(container.querySelector('.tinker-draft')?.textContent).toContain('x');
+	});
+
 	it('does not split an emoji when it cuts a line', () => {
 		const container = document.createElement('div');
 		document.body.append(container);

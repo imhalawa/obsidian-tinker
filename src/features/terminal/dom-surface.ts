@@ -215,7 +215,8 @@ export function createDomSurface(
 		detachDraft();
 		if (draftText === null) return;
 		draftValue.textContent = draftText;
-		if (open) {
+		// The draft sits where the committed input would: on the open line only if it continues it.
+		if (open && continuesOpenLine('input')) {
 			open.element.append(draft);
 		} else {
 			draftLine.append(draft);
