@@ -166,11 +166,30 @@ describe('DOM output surface', () => {
 		).toEqual(['e', 'f', 'g']);
 	});
 
-	it('does not hold an endless escape code in memory', () => {
+	it('shows the next line after an endless escape code', () => {
 		const { surface, lines } = setup();
 		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}`);
-		surface.write('stdout', 'hello\n');
+		surface.write('stdout', '\nhello\n');
 		expect(lines().join('')).toContain('hello');
+	});
+
+	it.each([
+		['64 characters, kept until it finishes', 62],
+		['65 characters, discarded', 63],
+	])('hides an escape code of %s', (_name, digits) => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(digits)}`);
+		surface.write('stdout', 'mtext\n');
+		expect(lines()).toEqual(['text']);
+	});
+
+	it('hides the rest of a discarded escape code, also across several chunks', () => {
+		const { surface, lines } = setup();
+		surface.write('stdout', `\u001b[${'1'.repeat(10_000)}`);
+		surface.write('stdout', '1111');
+		surface.write('stdout', '1m');
+		surface.write('stdout', 'ok\n');
+		expect(lines()).toEqual(['ok']);
 	});
 
 	it('adds the cut marker once when a chunk fills the line exactly', () => {

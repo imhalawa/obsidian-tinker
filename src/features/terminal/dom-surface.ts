@@ -23,6 +23,9 @@ const compactAfter = 1000;
 /** A color or cursor code is short. A longer unfinished one is noise, not worth keeping. */
 const longestUnfinishedEscape = 64;
 const cutMarker = '…';
+/** The rest of an escape code: parameters, intermediates, then one final character. */
+const escapeRest = /^[0-?]*[ -/]*/;
+const escapeFinal = /^[@-~]/;
 
 /** Shows program output as lines of text in an element the plugin owns. */
 export function createDomSurface(
@@ -45,6 +48,18 @@ export function createDomSurface(
 	let open: OpenLine | null = null;
 	let returnPending = false;
 	const unfinishedEscape: Record<Stream, string> = { stdout: '', stderr: '', input: '' };
+	/** True after a too long escape code was discarded and its end has not arrived yet. */
+	const skippingEscape: Record<Stream, boolean> = { stdout: false, stderr: false, input: false };
+
+	/** Drops the end of a discarded escape code from the start of a chunk. */
+	const withoutEscapeRest = (stream: Stream, text: string): string => {
+		if (!skippingEscape[stream]) return text;
+		const rest = escapeRest.exec(text)?.[0] ?? '';
+		const after = text.slice(rest.length);
+		if (after === '') return '';
+		skippingEscape[stream] = false;
+		return escapeFinal.test(after) ? after.slice(1) : after;
+	};
 
 	const newLine = (): HTMLElement => {
 		const element = document.createElement('div');
@@ -109,10 +124,11 @@ export function createDomSurface(
 		write(stream, rawText) {
 			const follow = stickToBottom();
 			const { complete, unfinished } = splitUnfinishedEscape(
-				unfinishedEscape[stream] + rawText,
+				unfinishedEscape[stream] + withoutEscapeRest(stream, rawText),
 			);
-			unfinishedEscape[stream] =
-				unfinished.length > longestUnfinishedEscape ? '' : unfinished;
+			const tooLong = unfinished.length > longestUnfinishedEscape;
+			if (tooLong) skippingEscape[stream] = true;
+			unfinishedEscape[stream] = tooLong ? '' : unfinished;
 			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
 			const worthKeeping = options.maxLines + 1;
 			if (pieces.length > worthKeeping) {
@@ -150,6 +166,9 @@ export function createDomSurface(
 			unfinishedEscape.stdout = '';
 			unfinishedEscape.stderr = '';
 			unfinishedEscape.input = '';
+			skippingEscape.stdout = false;
+			skippingEscape.stderr = false;
+			skippingEscape.input = false;
 		},
 		focus() {
 			root.focus();
