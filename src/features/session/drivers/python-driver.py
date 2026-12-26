@@ -1,0 +1,369 @@
+"""Tinker Python session driver.
+
+Tinker starts this file once per note. It reads one JSON message per line on
+stdin and writes one JSON message per line on stdout (see the session feature
+for the message format). Every block runs in the same namespace, so
+definitions stay for the next block.
+
+Needs Python 3.10 or newer. Uses only the standard library.
+"""
+
+import ast
+import builtins
+import inspect
+import io
+import json
+import linecache
+import sys
+import threading
+import time
+import traceback
+import types
+
+# Largest `text/plain` value sent in one message. Longer text is cut.
+VALUE_LIMIT = 500_000
+
+# Block code is compiled with this name, so tracebacks name the block.
+BLOCK_PREFIX = "<block "
+
+COMPILE_FLAGS = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+
+# Printed text waits this long (seconds) for more text, or until it reaches
+# the size limit, then goes out as one message. A run flushes it at its end.
+OUTPUT_DELAY = 0.05
+OUTPUT_LIMIT = 65536
+
+
+def clip(text):
+    if len(text) <= VALUE_LIMIT:
+        return text
+    return text[:VALUE_LIMIT] + "\n... clipped, %d more characters" % (len(text) - VALUE_LIMIT)
+
+
+def plain_text(value):
+    return {"text/plain": clip(repr(value))}
+
+
+# Turn a value into a bundle. The first formatter that returns a bundle wins.
+# Richer formatters (tables, images) go in front of the plain text one.
+FORMATTERS = [plain_text]
+
+
+def format_value(value):
+    for formatter in FORMATTERS:
+        bundle = formatter(value)
+        if bundle is not None:
+            return bundle
+    return plain_text(value)
+
+
+class Protocol:
+    """The JSON lines on the original stdin and stdout."""
+
+    def __init__(self, source, sink, notes):
+        self.source = source
+        self.sink = sink
+        self.notes = notes
+        self.lock = threading.RLock()
+
+    def send(self, message):
+        # ASCII only, so no encoding of the pipe can change a message.
+        line = json.dumps(message, ensure_ascii=True, separators=(",", ":")) + "\n"
+        with self.lock:
+            self.sink.write(line.encode("ascii"))
+            self.sink.flush()
+
+    def note(self, text):
+        # Notes are for the person who debugs Tinker. They never reach a note.
+        with self.lock:
+            self.notes.write("tinker python driver: %s\n" % text)
+            self.notes.flush()
+
+    def receive(self):
+        """Returns the next well-formed message, or None when the pipe closed."""
+        while True:
+            raw = self.source.readline()
+            if raw == b"":
+                return None
+            line = raw.decode("utf-8", errors="replace").strip()
+            if line == "":
+                continue
+            try:
+                message = json.loads(line)
+            except (ValueError, RecursionError):
+                self.note("ignored a line that is not JSON")
+                continue
+            if not isinstance(message, dict) or not isinstance(message.get("type"), str):
+                self.note("ignored a message without a type")
+                continue
+            return message
+
+
+class Output:
+    """Collects printed text and sends it as `out` messages, in order.
+
+    Every other message goes through `send`, which flushes first, so output
+    never arrives after the message that followed it.
+    """
+
+    def __init__(self, protocol):
+        self.protocol = protocol
+        self.parts = []
+        self.size = 0
+        self.timer = None
+
+    def write(self, stream, text):
+        if text == "":
+            return
+        with self.protocol.lock:
+            if self.parts and self.parts[-1][0] == stream:
+                self.parts[-1][1].append(text)
+            else:
+                self.parts.append((stream, [text]))
+            self.size += len(text)
+            if self.size >= OUTPUT_LIMIT:
+                self.flush()
+            elif self.timer is None:
+                self.timer = threading.Timer(OUTPUT_DELAY, self.flush)
+                self.timer.daemon = True
+                self.timer.start()
+
+    def flush(self):
+        with self.protocol.lock:
+            if self.timer is not None:
+                self.timer.cancel()
+                self.timer = None
+            parts, self.parts, self.size = self.parts, [], 0
+            for stream, texts in parts:
+                text = "".join(texts)
+                for start in range(0, len(text), OUTPUT_LIMIT):
+                    chunk = text[start : start + OUTPUT_LIMIT]
+                    self.protocol.send({"type": "out", "stream": stream, "text": chunk})
+
+    def send(self, message):
+        with self.protocol.lock:
+            self.flush()
+            self.protocol.send(message)
+
+
+class OutputStream(io.TextIOBase):
+    """Stands in for sys.stdout and sys.stderr while a block runs."""
+
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, output, stream):
+        self.output = output
+        self.stream = stream
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        if not isinstance(text, str):
+            raise TypeError("write() argument must be str, not %s" % type(text).__name__)
+        self.output.write(self.stream, text)
+        return len(text)
+
+    def flush(self):
+        self.output.flush()
+
+
+class InputStream(io.TextIOBase):
+    """Stands in for sys.stdin. Each line comes from an `input` message."""
+
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, read_line):
+        self.read_line = read_line
+
+    def readable(self):
+        return True
+
+    def readline(self, size=-1):
+        line = self.read_line()
+        return "" if line is None else line + "\n"
+
+    def close(self):
+        # The exit() and quit() functions close stdin. The pipe stays open.
+        pass
+
+
+class Session:
+    def __init__(self, protocol):
+        self.protocol = protocol
+        self.runs = 0
+        self.loop = None
+        self.output = Output(protocol)
+        self.original_streams = (sys.stdin, sys.stdout, sys.stderr)
+        sys.stdin = InputStream(self.read_input_line)
+        sys.stdout = OutputStream(self.output, "stdout")
+        sys.stderr = OutputStream(self.output, "stderr")
+        builtins.input = self.input
+        module = types.ModuleType("__main__")
+        self.driver_module = sys.modules.get("__main__")
+        sys.modules["__main__"] = module
+        self.namespace = module.__dict__
+
+    def send(self, message):
+        self.output.send(message)
+
+    def read_input_line(self):
+        """Asks Tinker for a line. Returns None when there will be none."""
+        self.send({"type": "need-input"})
+        while True:
+            message = self.protocol.receive()
+            if message is None:
+                return None
+            if message["type"] == "end-input":
+                return None
+            if message["type"] == "input" and isinstance(message.get("text"), str):
+                return message["text"]
+            self.protocol.note("ignored a %r message while waiting for input" % message["type"])
+
+    def input(self, prompt=""):
+        if prompt != "":
+            sys.stdout.write(str(prompt))
+        line = self.read_input_line()
+        if line is None:
+            raise EOFError("EOF when reading a line")
+        return line
+
+    def serve(self):
+        self.send({"type": "ready"})
+        while True:
+            message = self.protocol.receive()
+            if message is None:
+                self.output.flush()
+                return
+            if message["type"] == "run":
+                self.handle_run(message)
+            else:
+                self.protocol.note("ignored a %r message outside a run" % message["type"])
+
+    def handle_run(self, message):
+        run_id = message.get("id")
+        code = message.get("code")
+        if not isinstance(run_id, str) or not isinstance(code, str):
+            self.protocol.note("ignored a run message without an id and code")
+            return
+        self.runs += 1
+        number = self.runs
+        started = time.perf_counter()
+        filename = "%s%d>" % (BLOCK_PREFIX, number)
+        try:
+            self.execute(code, filename)
+            ok = True
+        except BaseException as error:  # SystemExit and KeyboardInterrupt too
+            self.send(describe_error(error, filename))
+            ok = False
+        elapsed = int((time.perf_counter() - started) * 1000)
+        self.send({"type": "done", "id": run_id, "ok": ok, "n": number, "ms": elapsed})
+
+    def execute(self, code, filename):
+        # Tracebacks and inspect.getsource read the block from here.
+        linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
+        statements, tail, hidden = split_block(code, filename)
+        # Compile everything first, so a block that does not compile runs nothing.
+        steps = []
+        if statements.body:
+            steps.append(compile(statements, filename, "exec", COMPILE_FLAGS, True))
+        if tail is not None:
+            steps.append(compile(tail, filename, "eval", COMPILE_FLAGS, True))
+        if any(step.co_flags & inspect.CO_COROUTINE for step in steps):
+            value = self.event_loop().run_until_complete(self.run_steps_async(steps))
+        else:
+            value = self.run_steps(steps)
+        if tail is not None and value is not None and not hidden:
+            self.namespace["_"] = value
+            self.send({"type": "value", "bundle": format_value(value)})
+
+    def run_steps(self, steps):
+        value = None
+        for step in steps:
+            value = eval(step, self.namespace)
+        return value
+
+    async def run_steps_async(self, steps):
+        # One coroutine for the whole block, so every step sees the running loop.
+        value = None
+        for step in steps:
+            value = eval(step, self.namespace)
+            if step.co_flags & inspect.CO_COROUTINE:
+                value = await value
+        return value
+
+    def event_loop(self):
+        import asyncio
+
+        if self.loop is None:
+            self.loop = asyncio.new_event_loop()
+        # A block may have run asyncio.run, which unsets the current loop.
+        asyncio.set_event_loop(self.loop)
+        return self.loop
+
+
+def has_trailing_semicolon(code):
+    import tokenize
+
+    ignored = {
+        tokenize.NEWLINE,
+        tokenize.NL,
+        tokenize.COMMENT,
+        tokenize.ENDMARKER,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+    }
+    last = None
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(code).readline):
+            if token.type not in ignored:
+                last = token
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    return last is not None and last.string == ";"
+
+
+def split_block(code, filename):
+    """Splits a block into statements and a last expression, as a REPL does.
+
+    Returns (module, expression or None, hide the value).
+    """
+    tree = ast.parse(code, filename)
+    tail = None
+    hidden = False
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        tail = ast.Expression(tree.body.pop().value)
+        hidden = has_trailing_semicolon(code)
+    return tree, tail, hidden
+
+
+def describe_error(error, filename):
+    """Builds the error message. Shows the user's frames and hides the driver's."""
+    tb = error.__traceback__
+    # Frames before the first block frame belong to the driver or to asyncio.
+    while tb is not None and not tb.tb_frame.f_code.co_filename.startswith(BLOCK_PREFIX):
+        tb = tb.tb_next
+    line = None
+    frame = tb
+    while frame is not None:
+        if frame.tb_frame.f_code.co_filename == filename:
+            line = frame.tb_lineno
+        frame = frame.tb_next
+    if line is None and isinstance(error, SyntaxError) and error.filename == filename:
+        line = error.lineno
+    text = "".join(traceback.format_exception(error.with_traceback(tb))).rstrip("\n")
+    message = {"type": "error", "kind": type(error).__name__, "text": text}
+    if isinstance(line, int):
+        message["line"] = line
+    return message
+
+
+def main():
+    protocol = Protocol(sys.stdin.buffer, sys.stdout.buffer, sys.stderr)
+    Session(protocol).serve()
+
+
+if __name__ == "__main__":
+    main()
