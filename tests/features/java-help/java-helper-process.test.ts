@@ -76,11 +76,12 @@ describe('the real Java helper', () => {
 		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
 
 		const result = await client.initialize();
-		// LSP has no capability for published errors, so only sync and completion are named.
+		// LSP has no capability for published errors, so only sync and the requests are named.
 		expect(result).toEqual({
 			capabilities: {
 				textDocumentSync: 1,
 				completionProvider: { triggerCharacters: ['.'] },
+				hoverProvider: true,
 			},
 		});
 		await client.shutdown();
@@ -161,6 +162,29 @@ describe('the real Java helper', () => {
 		await client.shutdown();
 	}, 90_000);
 
+	it('says what a name is and what is written about it, and where the name is', async () => {
+		const { client } = await startClient();
+		client.notify('tinker/blocks', { uri, startLines: [0, 2] });
+		client.didOpen(
+			uri,
+			'java',
+			'/** Doubles. */\nint twice(int n) { return n * 2; }\ntwice(1);',
+		);
+		const ask = (line: number, character: number) =>
+			client.request('textDocument/hover', {
+				textDocument: { uri },
+				position: { line, character },
+			});
+
+		await expect(ask(2, 1)).resolves.toEqual({
+			contents: { kind: 'markdown', value: '```java\nint twice(int n)\n```\n\nDoubles.' },
+			range: { start: { line: 2, character: 0 }, end: { line: 2, character: 5 } },
+		});
+		await expect(ask(2, 7)).resolves.toBeNull();
+		await expect(client.request('textDocument/hover', {})).resolves.toBeNull();
+		await client.shutdown();
+	}, 90_000);
+
 	it('checks once, after typing pauses, and checks the latest text', async () => {
 		const { client, published } = await startClient();
 		client.didOpen(uri, 'java', 'int a = 1;');
@@ -217,12 +241,16 @@ describe('the real Java helper', () => {
 		client.didOpen(uri, 'java', [...earlier, ...current].join('\n'));
 
 		await until(() => published.length === 1);
-		// Completion reads the same code, at the end of every line of it.
+		// Completion and hover read the same code, at every word and at the end of every line.
 		for (const [line, text] of [...earlier, ...current].entries()) {
-			await client.request('textDocument/completion', {
+			const at = (character: number) => ({
 				textDocument: { uri },
-				position: { line, character: text.length },
+				position: { line, character },
 			});
+			await client.request('textDocument/completion', at(text.length));
+			for (let character = 0; character < text.length; character += 3) {
+				await client.request('textDocument/hover', at(character));
+			}
 		}
 		server.close();
 		// The one mistake is found, so javac read the whole block.

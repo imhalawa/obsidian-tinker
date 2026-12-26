@@ -12,6 +12,7 @@ final class Documents {
 	private final Map<String, String> texts = new HashMap<>();
 	private final Map<String, List<Integer>> startLines = new HashMap<>();
 	private final Map<String, BigDecimal> versions = new HashMap<>();
+	private final Docs docs = Docs.ofThisJava();
 
 	/**
 	 * Takes a notification. One it does not know, or cannot read, changes nothing. Returns the
@@ -71,6 +72,19 @@ final class Documents {
 		if (text == null) return new Completion.Found(List.of(), -1);
 		var starts = blockStarts(text, startLines.getOrDefault(uri, List.of()));
 		return Completion.find(text, starts, offset(text, line, character));
+	}
+
+	/** What the name at a position of an open document is, or null. */
+	Hover.Found hover(String uri, int line, int character) {
+		String text = texts.get(uri);
+		if (text == null) return null;
+		var starts = blockStarts(text, startLines.getOrDefault(uri, List.of()));
+		return Hover.find(text, starts, offset(text, line, character), docs);
+	}
+
+	/** The text of an open document, or null. */
+	String text(String uri) {
+		return texts.get(uri);
 	}
 
 	/** The offset where each block starts. A line that is out of order or outside the text is left out. */

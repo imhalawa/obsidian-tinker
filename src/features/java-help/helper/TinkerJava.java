@@ -117,6 +117,8 @@ public class TinkerJava {
 			reply(id, capabilities());
 		} else if ("textDocument/completion".equals(method)) {
 			reply(id, completion(message.get("params")));
+		} else if ("textDocument/hover".equals(method)) {
+			reply(id, hover(message.get("params")));
 		} else if ("shutdown".equals(method)) {
 			shutdownRequested = true;
 			reply(id, null);
@@ -126,15 +128,26 @@ public class TinkerJava {
 		return false;
 	}
 
+	/** A position of an open text, as a request names it. */
+	private record Place(String uri, int line, int character) {
+		/** Null for params that do not hold one. */
+		static Place of(Object params) {
+			return params instanceof Map<?, ?> values && values.get("textDocument") instanceof Map<?, ?> document
+					&& document.get("uri") instanceof String uri && values.get("position") instanceof Map<?, ?> position
+					&& position.get("line") instanceof BigDecimal line
+					&& position.get("character") instanceof BigDecimal character
+							? new Place(uri, line.intValue(), character.intValue())
+							: null;
+		}
+	}
+
 	/** What can be written at a place of an open text. Nothing for a request it cannot read. */
 	static Map<String, Object> completion(Object params) {
 		var items = new ArrayList<Map<String, Object>>();
 		try {
-			if (params instanceof Map<?, ?> values && values.get("textDocument") instanceof Map<?, ?> document
-					&& document.get("uri") instanceof String uri && values.get("position") instanceof Map<?, ?> position
-					&& position.get("line") instanceof BigDecimal line
-					&& position.get("character") instanceof BigDecimal character) {
-				var found = documents.complete(uri, line.intValue(), character.intValue());
+			var place = Place.of(params);
+			if (place != null) {
+				var found = documents.complete(place.uri(), place.line(), place.character());
 				for (var item : found.items()) items.add(toLsp(item, items.size(), found.importLine()));
 			}
 		} catch (RuntimeException | StackOverflowError | AssertionError failure) {
@@ -147,6 +160,31 @@ public class TinkerJava {
 		list.put("isIncomplete", true);
 		list.put("items", items);
 		return list;
+	}
+
+	/** What the name at a place is, or null. The signature is fenced, the text after it is plain. */
+	static Map<String, Object> hover(Object params) {
+		try {
+			var place = Place.of(params);
+			if (place == null) return null;
+			var found = documents.hover(place.uri(), place.line(), place.character());
+			if (found == null) return null;
+			String value = "```java\n" + found.signature() + "\n```";
+			if (!found.doc().isEmpty()) value += "\n\n" + found.doc();
+			String text = documents.text(place.uri());
+			var result = new LinkedHashMap<String, Object>();
+			result.put("contents", Map.of("kind", "markdown", "value", value));
+			result.put("range", Map.of("start", position(text, found.from()), "end", position(text, found.to())));
+			return result;
+		} catch (RuntimeException | StackOverflowError | AssertionError failure) {
+			System.err.println("Hover failed: " + failure);
+			return null;
+		}
+	}
+
+	private static Map<String, Object> position(String text, int offset) {
+		var position = Documents.position(text, offset);
+		return Map.of("line", position.get(0), "character", position.get(1));
 	}
 
 	/** Positions are in the text that was asked about, as LSP has them. */
@@ -167,13 +205,14 @@ public class TinkerJava {
 	}
 
 	/**
-	 * Only what has a handler is advertised. Beyond the lifecycle that is full text sync and
-	 * completion. Errors are published after each change, for which LSP has no capability.
+	 * Only what has a handler is advertised. Beyond the lifecycle that is full text sync and the
+	 * requests. Errors are published after each change, for which LSP has no capability.
 	 */
 	static Map<String, Object> capabilities() {
 		var capabilities = new LinkedHashMap<String, Object>();
 		capabilities.put("textDocumentSync", 1);
 		capabilities.put("completionProvider", Map.of("triggerCharacters", List.of(".")));
+		capabilities.put("hoverProvider", true);
 		var result = new LinkedHashMap<String, Object>();
 		result.put("capabilities", capabilities);
 		return result;
