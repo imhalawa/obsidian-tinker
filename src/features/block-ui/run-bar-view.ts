@@ -1,5 +1,6 @@
 import type { BlockEvent, BlockSession } from '../block-session';
 import type { OutputSurface } from '../terminal';
+import { splitLines } from '../../text';
 import { describeState } from './describe-state';
 import { createIcon, type IconName } from './icons';
 
@@ -17,6 +18,8 @@ export interface RunBarContext {
 
 export interface RunBar {
 	element: HTMLElement;
+	/** Moves focus to where the person types, or to the output when nothing runs. */
+	focusOutput(): boolean;
 	dispose(): void;
 }
 
@@ -32,6 +35,8 @@ function create<K extends keyof HTMLElementTagNameMap>(
 	parent.append(element);
 	return element;
 }
+
+const caretKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
 /** The strip under a block: buttons, status words, terminal and input line. Plain DOM, no Obsidian. */
 export function createRunBar(context: RunBarContext): RunBar {
@@ -68,13 +73,13 @@ export function createRunBar(context: RunBarContext): RunBar {
 	terminalRegion.setAttribute('aria-label', `Output of ${context.blockLabel}`);
 	terminalRegion.hidden = true;
 
-	const inputRow = create(root, 'div', 'tinker-input');
-	const inputLabel = create(inputRow, 'span', 'tinker-input-label', 'Input');
-	inputLabel.setAttribute('aria-hidden', 'true');
-	const field = create(inputRow, 'input', 'tinker-input-field');
-	field.type = 'text';
-	const inputPlaceholder = 'Type here, Enter to send, Ctrl+D to end input';
-	field.placeholder = inputPlaceholder;
+	// Takes the keys and paste for the terminal. The typed text is shown by the output surface.
+	const field = create(terminalRegion, 'textarea', 'tinker-capture');
+	field.rows = 1;
+	field.disabled = true;
+	field.setAttribute('autocomplete', 'off');
+	field.setAttribute('autocapitalize', 'off');
+	field.spellcheck = false;
 	field.setAttribute('aria-label', `Input for ${context.blockLabel}`);
 
 	let surface: OutputSurface | null = null;
@@ -90,20 +95,21 @@ export function createRunBar(context: RunBarContext): RunBar {
 	stopButton.addEventListener('click', () => void stop());
 	clearButton.addEventListener('click', () => context.onClear());
 
+	const showDraft = () => surface?.setDraft(field.disabled ? null : field.value);
+	const sendLine = (line: string) => session.sendInput(line);
+
 	field.addEventListener('keydown', (event) => {
-		if (event.isComposing) return;
-		if (field.disabled) return;
+		if (event.isComposing || field.disabled) return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			const line = field.value;
 			field.value = '';
-			session.sendInput(line);
+			sendLine(line);
+			showDraft();
 		} else if (event.key === 'd' && event.ctrlKey) {
 			event.preventDefault();
 			session.endInput();
-			field.value = '';
-			field.disabled = true;
-			field.placeholder = 'Input closed';
+			render();
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			field.blur();
@@ -114,7 +120,27 @@ export function createRunBar(context: RunBarContext): RunBar {
 		) {
 			event.preventDefault();
 			void stop();
+		} else if (caretKeys.has(event.key)) {
+			// The caret is always at the end of the line, so moving it would show nothing.
+			event.preventDefault();
 		}
+	});
+
+	field.addEventListener('input', () => {
+		if (field.disabled) return;
+		// Pasted text can hold several lines. Every complete line is sent, the rest stays typed.
+		const parts = splitLines(field.value);
+		if (parts.length > 1) {
+			field.value = parts[parts.length - 1] ?? '';
+			parts.slice(0, -1).forEach(sendLine);
+		}
+		showDraft();
+	});
+
+	terminalRegion.addEventListener('mouseup', () => {
+		if (field.disabled) return;
+		if (context.document.getSelection()?.isCollapsed === false) return;
+		field.focus();
 	});
 
 	const render = () => {
@@ -124,11 +150,16 @@ export function createRunBar(context: RunBarContext): RunBar {
 		runButton.hidden = running;
 		stopButton.hidden = !running;
 		clearButton.hidden = running || !hasOutput;
-		inputRow.hidden = !running;
-		inputRow.classList.toggle(
+		terminalRegion.classList.toggle(
 			'tinker-waiting',
 			state.kind === 'running' && state.waitingForInput,
 		);
+		const open = session.inputOpen;
+		if (field.disabled === open) {
+			field.disabled = !open;
+			if (!open) field.value = '';
+			showDraft();
+		}
 		const text = describeState(state, context.isOlderCode());
 		if (status.textContent !== text) status.textContent = text;
 		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';
@@ -163,10 +194,9 @@ export function createRunBar(context: RunBarContext): RunBar {
 		} else if (event.kind === 'cleared') {
 			hasOutput = false;
 			surface?.clear();
+			field.value = '';
 			terminalRegion.hidden = true;
 		} else if (event.kind === 'state' && event.state.kind === 'running') {
-			field.disabled = false;
-			field.placeholder = inputPlaceholder;
 			ensureSurface();
 		}
 		render();
@@ -184,6 +214,13 @@ export function createRunBar(context: RunBarContext): RunBar {
 
 	return {
 		element: root,
+		focusOutput() {
+			const target = !field.disabled
+				? field
+				: terminalRegion.querySelector<HTMLElement>('.tinker-output');
+			target?.focus();
+			return target !== null && target.ownerDocument.activeElement === target;
+		},
 		dispose() {
 			unsubscribe();
 			surface?.dispose();

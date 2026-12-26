@@ -3,6 +3,7 @@ import {
 	fileExtension,
 	fenceBreakingCharacter,
 	languageSettingKey,
+	lineBreak,
 	openingFenceLine,
 	terminalEscapeCode,
 	unfinishedEscapeCode,
@@ -13,6 +14,11 @@ import {
 /** Replaces Windows line breaks with `\n`. */
 export function normalizeNewlines(text: string): string {
 	return text.replaceAll('\r\n', '\n');
+}
+
+/** Splits text at line breaks of every kind. The last piece is what follows the final break. */
+export function splitLines(text: string): string[] {
+	return text.split(lineBreak);
 }
 
 /** Drops one `\r` at the end of a line. */

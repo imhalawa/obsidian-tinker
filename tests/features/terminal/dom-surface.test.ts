@@ -310,4 +310,62 @@ describe('DOM output surface', () => {
 		surface.write('stdout', 'b\n');
 		expect(lines()).toEqual(['b']);
 	});
+
+	describe('draft', () => {
+		it('shows typed text on the open prompt line', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'name? ');
+			surface.setDraft('Mo');
+			expect(lines()).toEqual(['name? Mo']);
+		});
+
+		it('starts its own line when the last line is complete', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'one\n');
+			surface.setDraft('x');
+			expect(lines()).toEqual(['one', 'x']);
+		});
+
+		it('stays at the end when more output arrives', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'a\n');
+			surface.setDraft('typed');
+			surface.write('stdout', 'b\nc: ');
+			expect(lines()).toEqual(['a', 'b', 'c: typed']);
+		});
+
+		it('survives a carriage return that rewrites the line', () => {
+			const { surface, lines } = setup();
+			surface.write('stdout', 'abc');
+			surface.setDraft('d');
+			surface.write('stdout', '\rxy');
+			expect(lines()).toEqual(['xyd']);
+		});
+
+		it('goes away when set to null, and when the output is cleared', () => {
+			const { surface, lines, container } = setup();
+			surface.write('stdout', 'p: ');
+			surface.setDraft('d');
+			surface.setDraft(null);
+			expect(lines()).toEqual(['p: ']);
+			surface.setDraft('e');
+			surface.clear();
+			expect(container.querySelector('.tinker-draft')).toBeNull();
+		});
+
+		it('shows a caret with the draft, even when it is empty', () => {
+			const { surface, container } = setup();
+			surface.setDraft('');
+			expect(container.querySelector('.tinker-caret')).not.toBeNull();
+		});
+
+		it('is not part of the text copied from the output', () => {
+			const { surface, container } = setup();
+			surface.write('stdout', 'p: ');
+			surface.setDraft('d');
+			expect(container.querySelector('.tinker-draft')?.getAttribute('aria-hidden')).toBe(
+				'true',
+			);
+		});
+	});
 });

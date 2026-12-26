@@ -32,3 +32,6 @@ export const languageSettingKey = /^languages\.(\d+)\.(\w+)$/;
 
 /** A file extension without the dot, such as `java` or `c++`. */
 export const fileExtension = /^[A-Za-z0-9_+-]+$/;
+
+/** One line break in any of the three common forms. */
+export const lineBreak = /\r\n|\r|\n/;

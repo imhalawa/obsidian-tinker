@@ -42,14 +42,11 @@ export function createBarForBlock(
 		},
 	});
 	const removeFromDirectory = directory.add(block.path, block.index, {
-		focusOutput: () => {
-			const output = bar.element.querySelector<HTMLElement>('.tinker-output');
-			output?.focus();
-			return output !== null && output.ownerDocument.activeElement === output;
-		},
+		focusOutput: () => bar.focusOutput(),
 	});
 	return {
 		element: bar.element,
+		focusOutput: () => bar.focusOutput(),
 		dispose() {
 			removeFromDirectory();
 			bar.dispose();

@@ -152,8 +152,9 @@ export class TinkerPage {
 
 	async type(line: string, bar = 0): Promise<void> {
 		await this.app.evaluate(`(() => {
-			const field = ${BARS}[${bar}].querySelector("input");
+			const field = ${BARS}[${bar}].querySelector("textarea.tinker-capture");
 			field.value = ${JSON.stringify(line)};
+			field.dispatchEvent(new Event("input", { bubbles: true }));
 			field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 			return true;
 		})()`);

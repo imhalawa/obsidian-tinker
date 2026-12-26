@@ -158,11 +158,39 @@ export function createDomSurface(
 		line.endsInHighSurrogate = !line.cut && isHighSurrogate(text.charCodeAt(text.length - 1));
 	};
 
+	// The draft is typed text that is not sent yet. It sits at the end of the open line.
+	let draftText: string | null = null;
+	const draft = document.createElement('span');
+	draft.className = 'tinker-draft';
+	draft.setAttribute('aria-hidden', 'true');
+	const draftValue = document.createElement('span');
+	const caret = document.createElement('span');
+	caret.className = 'tinker-caret';
+	draft.append(draftValue, caret);
+	const draftLine = document.createElement('div');
+	draftLine.className = 'tinker-line';
+	const detachDraft = () => {
+		draft.remove();
+		draftLine.remove();
+	};
+	const placeDraft = () => {
+		detachDraft();
+		if (draftText === null) return;
+		draftValue.textContent = draftText;
+		if (open) {
+			open.element.append(draft);
+		} else {
+			draftLine.append(draft);
+			root.append(draftLine);
+		}
+	};
+
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
 
 	return {
 		write(stream, rawText) {
 			const follow = stickToBottom();
+			detachDraft();
 			const { complete, unfinished } = splitUnfinishedEscape(
 				unfinishedEscape[stream] + withoutEscapeRest(stream, rawText),
 			);
@@ -191,9 +219,17 @@ export function createDomSurface(
 				}
 			});
 			trim();
+			placeDraft();
+			if (follow) root.scrollTop = root.scrollHeight;
+		},
+		setDraft(text) {
+			const follow = stickToBottom();
+			draftText = text;
+			placeDraft();
 			if (follow) root.scrollTop = root.scrollHeight;
 		},
 		clear() {
+			draftText = null;
 			root.textContent = '';
 			shown = [];
 			first = 0;

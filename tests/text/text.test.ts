@@ -5,6 +5,7 @@ import {
 	isFileExtension,
 	isWhitespace,
 	normalizeNewlines,
+	splitLines,
 	parseLanguageSettingKey,
 	parseOpeningFenceLine,
 	skipEscapeRest,
@@ -70,5 +71,12 @@ describe('text helpers', () => {
 		['a half code at the end', 'a\u001b[3', 'a', '\u001b[3'],
 	])('splits the unfinished escape of %s', (_name, text, complete, unfinished) => {
 		expect(splitUnfinishedEscape(text)).toEqual({ complete, unfinished });
+	});
+});
+
+describe('splitLines', () => {
+	it('splits at every kind of line break', () => {
+		expect(splitLines('a\r\nb\rc\nd')).toEqual(['a', 'b', 'c', 'd']);
+		expect(splitLines('a\n')).toEqual(['a', '']);
 	});
 });

@@ -112,7 +112,9 @@
 }
 
 .tinker-terminal {
+	position: relative;
 	border-top: var(--border-width) solid var(--background-modifier-border);
+	cursor: text;
 }
 
 .tinker-output {
@@ -129,8 +131,7 @@
 }
 
 .tinker-output:focus-visible,
-.tinker-input-field:focus-visible,
-.tinker-button:focus-visible {
+.tinker-bar .tinker-button:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: -2px;
 }
@@ -152,31 +153,56 @@
 	font-style: italic;
 }
 
-.tinker-input {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-	padding: var(--size-4-1) var(--tinker-pad);
-	border-top: var(--border-width) solid var(--background-modifier-border);
+.tinker-terminal:focus-within,
+.tinker-terminal.tinker-waiting {
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+	border-radius: 0 0 var(--radius-s) var(--radius-s);
 }
 
-.tinker-bar .tinker-button[hidden],
-.tinker-input[hidden] {
+.tinker-bar .tinker-button[hidden] {
 	display: none;
 }
 
-.tinker-input-label {
-	color: var(--text-muted);
+/* Takes and paste. Never seen: the output surface draws what is typed. */
+.tinker-capture {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	border: 0;
+	opacity: 0;
+	resize: none;
+	overflow: hidden;
 }
 
-.tinker-input-field {
-	flex: 1;
-	font-family: var(--font-monospace);
+.tinker-caret {
+	display: inline-block;
+	width: 0.55em;
+	height: 1.15em;
+	margin-left: 1px;
+	vertical-align: text-bottom;
+	box-sizing: border-box;
+	border: 1px solid var(--text-faint);
 }
 
-.tinker-input.tinker-waiting .tinker-input-field {
+.tinker-terminal:focus-within .tinker-caret {
+	background: var(--interactive-accent);
 	border-color: var(--interactive-accent);
-	box-shadow: 0 0 0 1px var(--interactive-accent);
+	animation: tinker-blink 1s steps(1) infinite;
+}
+
+@keyframes tinker-blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tinker-terminal:focus-within .tinker-caret {
+		animation: none;
+	}
 }
 
 .tinker-problems {

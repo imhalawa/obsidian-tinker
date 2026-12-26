@@ -134,6 +134,20 @@ describe('BlockSession', () => {
 		expect(session.state).toMatchObject({ waitingForInput: false });
 	});
 
+	it('accepts input only while running and until the input is ended', async () => {
+		const { session, request } = setup();
+		expect(session.inputOpen).toBe(false);
+		session.run(request);
+		expect(session.inputOpen).toBe(true);
+		session.endInput();
+		expect(session.inputOpen).toBe(false);
+		await session.stop();
+		await session.settled();
+		expect(session.inputOpen).toBe(false);
+		session.run(request);
+		expect(session.inputOpen).toBe(true);
+	});
+
 	it('stops waiting when the user sends input, and logs the input', () => {
 		const { session, request, print, clock, inputs } = setup();
 		session.run(request);
