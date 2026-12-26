@@ -25,7 +25,8 @@ const waitForErrors = (expected: string[]) =>
 		`errors ${JSON.stringify(expected)}`,
 		async () =>
 			JSON.stringify(await page.errorTexts()) === JSON.stringify(expected) ? true : null,
-		240,
+		// Under the test timeout, so a failure shows this message.
+		160,
 	);
 
 const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));

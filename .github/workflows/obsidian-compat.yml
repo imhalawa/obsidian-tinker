@@ -20,6 +20,10 @@ jobs:
               with:
                   node-version: 22
                   cache: 'npm'
+            - uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '25'
             - run: sudo apt-get update && sudo apt-get install -y squashfs-tools xvfb xdotool poppler-utils
             - run: npm ci --ignore-scripts
             - name: Run the compatibility tests against the latest Obsidian

@@ -11,7 +11,7 @@ interface Request {
 	startLines: number[];
 }
 
-function setup(start: { path?: string } = { path: 'a.md' }) {
+function setup(start: { path?: string; doc?: string } = { path: 'a.md' }) {
 	const checked: Request[] = [];
 	const state = { open: 0, closed: 0, path: start.path };
 	let publish: (diagnostics: Diagnostic[]) => void = () => undefined;
@@ -33,7 +33,7 @@ function setup(start: { path?: string } = { path: 'a.md' }) {
 			},
 		},
 	});
-	const view = new EditorView({ doc: note, extensions: help.extension });
+	const view = new EditorView({ doc: start.doc ?? note, extensions: help.extension });
 	const type = (before: string, text: string, userEvent: string | undefined = 'input.type') =>
 		view.dispatch({
 			changes: { from: view.state.doc.toString().indexOf(before), insert: text },
@@ -102,6 +102,17 @@ describe('the error extension', () => {
 		type('int a', ' ');
 		type('int a', 'q', 'set');
 		publish([error(9)]);
+		expect(marked()).toEqual([]);
+	});
+
+	it('drops the errors of an edited block whose check another block overtook', () => {
+		const doc = '```java\nint a = x;\n```\n```java\nint b = 2;\n```';
+		const { type, publish, error, marked } = setup({ path: 'a.md', doc });
+		type('int a', ' ');
+		publish([error(9)]);
+		type('int a', 'int x = 1;\n');
+		type('int b', ' ');
+		publish([]);
 		expect(marked()).toEqual([]);
 	});
 
