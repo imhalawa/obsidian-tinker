@@ -48,12 +48,12 @@ describe('describeState', () => {
 		[
 			'a run of a session that finished',
 			{ kind: 'finished', exitCode: 0, signal: null, durationMs: 420, runNumber: 3 },
-			'Finished [3] · 0.4 s',
+			'0.4 s',
 		],
 		[
 			'a run of a session that failed',
 			{ kind: 'failed', exitCode: 1, signal: null, durationMs: 2500, runNumber: 4 },
-			'Failed [4] · 2.5 s',
+			'Failed · exit 1 · 2.5 s',
 		],
 		[
 			'a session that was stopped',

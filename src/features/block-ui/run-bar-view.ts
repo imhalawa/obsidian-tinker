@@ -94,6 +94,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const clearButton = iconButton('clear', 'Clear output', 'tinker-clear').button;
 	const restart = iconButton('restart', 'Restart Java session', 'tinker-restart').button;
 	restart.hidden = true;
+	const runCount = create(controls, 'span', 'tinker-run-count');
+	runCount.hidden = true;
 	create(controls, 'span', 'tinker-language', context.language);
 	const result = create(controls, 'span', 'tinker-result');
 	const statusMark = create(result, 'span', 'tinker-mark');
@@ -295,8 +297,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const older = active ? false : context.isOlderCode();
 		const text = describeState(shownState, older) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
-		// A run of a session already says "Finished" in its text.
-		const worked = state.kind === 'finished' && !older && state.runNumber === undefined;
+		const worked = state.kind === 'finished' && !older;
 		const key = `${worked}|${text}`;
 		if (key !== shownStatus) {
 			shownStatus = key;
@@ -308,6 +309,11 @@ export function createRunBar(context: RunBarContext): RunBar {
 				context.document.createTextNode(text),
 			);
 		}
+		// Only a run of a session has a number. A block that runs on its own shows no count.
+		const count =
+			state.kind === 'finished' || state.kind === 'failed' ? state.runNumber : undefined;
+		runCount.hidden = count === undefined;
+		runCount.textContent = count === undefined ? '' : `run ${count}`;
 		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';
 		status.classList.toggle('tinker-error', failed);
 		const mark =

@@ -262,13 +262,6 @@ describe('run bar', () => {
 		expect(status()).toBe('Waiting for the block before it');
 	});
 
-	it('does not say Finished twice for a run of a session', async () => {
-		const { button, end, status } = setup();
-		button('Run')?.click();
-		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400, runNumber: 3 });
-		expect(status()).toBe('Finished [3] · 0.4 s');
-	});
-
 	it('stops the program when Stop is pressed', () => {
 		const { button, calls } = setup();
 		button('Run')?.click();
@@ -914,6 +907,55 @@ describe('run bar', () => {
 			focusIn(field);
 			expect(keys).toEqual({ held: 2, released: 1 });
 		});
+	});
+});
+
+describe('run bar run counter', () => {
+	const exited = (runNumber?: number, exitCode = 0): RunResult => ({
+		kind: 'exited',
+		exitCode,
+		signal: null,
+		durationMs: 1400,
+		...(runNumber === undefined ? {} : { runNumber }),
+	});
+	const chip = (bar: { element: HTMLElement }) =>
+		bar.element.querySelector<HTMLElement>('.tinker-run-count');
+
+	it('shows "run 3" after the third run of a session finished', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited(3));
+		expect(chip(bar)?.hidden).toBe(false);
+		expect(chip(bar)?.textContent).toBe('run 3');
+	});
+
+	it('shows the count after a run of a session failed', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited(4, 1));
+		expect(chip(bar)?.textContent).toBe('run 4');
+	});
+
+	it('shows no count for a block that runs on its own', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited());
+		expect(chip(bar)?.hidden).toBe(true);
+	});
+
+	it('hides the count while the block runs again', async () => {
+		const { button, bar, end } = setup();
+		button('Run')?.click();
+		await end(exited(3));
+		button('Run again')?.click();
+		expect(chip(bar)?.hidden).toBe(true);
+	});
+
+	it('says the run worked in words for a screen reader, without the count in the status', async () => {
+		const { button, status, end } = setup();
+		button('Run')?.click();
+		await end(exited(3));
+		expect(status()).toBe('Finished in 1.4 s');
 	});
 });
 
