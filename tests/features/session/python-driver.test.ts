@@ -147,6 +147,18 @@ describe('Python driver: errors', () => {
 		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: false });
 	});
 
+	it('clips error text that is far too long and says so', async () => {
+		const driver = await startReady();
+		const messages = await driver.run("raise ValueError('x' * 1_000_000)");
+		const error = messages.find((message) => message.type === 'error');
+		const text = error?.type === 'error' ? error.text : '';
+		expect(text.length).toBeLessThan(200_100);
+		expect(text.startsWith('Traceback (most recent call last):')).toBe(true);
+		expect(text.endsWith('... (clipped)')).toBe(true);
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: false });
+		expect(driver.rejected).toEqual([]);
+	});
+
 	it('numbers lines only by \\n, \\r\\n and \\r, even after other line separators in a string', async () => {
 		const driver = await startReady();
 		const messages = await driver.run('s = "a\u2028b\fc\u0085d"\n\nraise ValueError("bad")');
@@ -492,6 +504,48 @@ describe('Python driver: output of child processes and raw writes', () => {
 		await driver.run("for i in range(100000):\n    print('line')");
 		expect(Date.now() - started).toBeLessThan(5000);
 	}, 10000);
+});
+
+describe('Python driver: child processes and the protocol input', () => {
+	it('gives a child that reads stdin an end of file at once', async () => {
+		const driver = await startReady();
+		const messages = await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; print(repr(sys.stdin.read()))'])",
+		);
+		expect(joinedOut(messages)).toBe("''\n");
+		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: true });
+	});
+
+	it('does not let a child eat the next run message', async () => {
+		const driver = await startReady();
+		await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdin.read()'])",
+		);
+		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+		expect(driver.rejected).toEqual([]);
+	});
+
+	it('still reads input() after a child read stdin', async () => {
+		const driver = await startReady();
+		await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdin.read()'])",
+		);
+		const since = driver.messages.length;
+		driver.send({ type: 'run', id: 'ask', code: 'input()' });
+		await driver.waitFor((message) => message.type === 'need-input', since);
+		driver.send({ type: 'input', text: 'Ada' });
+		const value = await driver.waitFor((message) => message.type === 'value', since);
+		expect(value).toEqual({ type: 'value', bundle: { 'text/plain': "'Ada'" } });
+	});
+
+	it('gives the code an empty file at descriptor 0', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('import os\nos.read(0, 10)');
+		expect(valuesOf(messages)).toEqual([{ 'text/plain': "b''" }]);
+	});
 });
 
 describe('Python driver: input', () => {

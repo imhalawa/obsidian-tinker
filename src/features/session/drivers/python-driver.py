@@ -9,11 +9,14 @@ Needs Python 3.10 or newer. Uses only the standard library.
 """
 
 import ast
+import base64
 import builtins
 import codecs
 import collections
+import gc
 import inspect
 import io
+import itertools
 import json
 import linecache
 import os
@@ -21,16 +24,26 @@ import re
 import sys
 import threading
 import time
+import timeit
 import traceback
 import types
+import warnings
 
 # Largest `text/plain` value sent in one message. Longer text is cut.
 VALUE_LIMIT = 500_000
+
+# Longest error text sent in one message. Longer text is cut.
+ERROR_LIMIT = 200_000
 
 # Block code is compiled with this name, so tracebacks name the block.
 BLOCK_PREFIX = "<block "
 
 COMPILE_FLAGS = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+
+# %timeit repeats its loop, longer each time, until one pass takes
+# this long (seconds). Then it keeps the best of this many passes.
+TIMEIT_MINIMUM = 0.2
+TIMEIT_RUNS = 5
 
 # Printed text waits this long (seconds) for more text, or until it reaches
 # the size limit, then goes out as one message. A run flushes it at its end.
@@ -51,19 +64,120 @@ SETTLE_QUIET = 0.03
 SETTLE_LIMIT = 0.2
 
 
+# One item of a rich bundle (an image, a table) over this size is dropped,
+# and so is the largest item while all items together are over the total.
+# Sizes count the characters of the item as sent. A message may have 8 Mi
+# characters, so the total leaves room for the rest of the message.
+ITEM_LIMIT = 4 * 1024 * 1024
+TOTAL_LIMIT = 7 * 1024 * 1024
+
+# Methods an object can have to show itself richly, and the type each makes.
+RICH_METHODS = [
+    ("_repr_html_", "text/html"),
+    ("_repr_png_", "image/png"),
+    ("_repr_jpeg_", "image/jpeg"),
+    ("_repr_svg_", "image/svg+xml"),
+    ("_repr_latex_", "text/latex"),
+    ("_repr_markdown_", "text/markdown"),
+    ("_repr_json_", "application/json"),
+]
+
+
+# A bundle keeps only these types, and at most this many. Anything else a
+# value offers is dropped without a word.
+MIME_ALLOWLIST = (
+    "text/plain",
+    "text/html",
+    "text/markdown",
+    "text/latex",
+    "application/json",
+    "image/png",
+    "image/jpeg",
+    "image/svg+xml",
+)
+MAX_BUNDLE_KEYS = 10
+
+# A clear that waits (clear_output(wait=True)) goes out before one of these.
+CLEARED_BY = ("value", "show", "error")
+
+
 def clip(text):
     if len(text) <= VALUE_LIMIT:
         return text
     return text[:VALUE_LIMIT] + "\n... clipped, %d more characters" % (len(text) - VALUE_LIMIT)
 
 
+def clip_error(text):
+    if len(text) <= ERROR_LIMIT:
+        return text
+    return text[:ERROR_LIMIT] + "\n... (clipped)"
+
+
 def plain_text(value):
     return {"text/plain": clip(repr(value))}
 
 
+def rich_item(mime, data):
+    """Turns what a rich method returned into text. Returns None for nothing usable."""
+    if data is None:
+        return None
+    if isinstance(data, (bytes, bytearray)):
+        if mime.startswith("image/") and mime != "image/svg+xml":
+            return base64.b64encode(bytes(data)).decode("ascii")
+        return bytes(data).decode("utf-8", errors="replace")
+    if isinstance(data, str):
+        return data
+    try:
+        return json.dumps(data)
+    except (TypeError, ValueError):
+        return None
+
+
+def call_rich_method(value, name, *arguments, **keywords):
+    """Calls a method found on the type, so an object that answers every name is not trusted."""
+    method = getattr(type(value), name, None)
+    if method is None or not callable(method):
+        return None
+    try:
+        return getattr(value, name)(*arguments, **keywords)
+    except Exception:
+        return None
+
+
+def mime_bundle_of(value):
+    result = call_rich_method(value, "_repr_mimebundle_", include=None, exclude=None)
+    if isinstance(result, tuple) and result:
+        result = result[0]
+    return result if isinstance(result, dict) else {}
+
+
+def rich_text(value):
+    """Returns a bundle with the rich forms of a value, or None if it has none."""
+    if isinstance(value, type):
+        return None
+    bundle = {}
+    for mime, data in mime_bundle_of(value).items():
+        item = rich_item(mime, data) if mime in MIME_ALLOWLIST else None
+        if item is not None:
+            bundle[mime] = item
+    for name, mime in RICH_METHODS:
+        if mime not in bundle and mime in MIME_ALLOWLIST:
+            item = rich_item(mime, call_rich_method(value, name))
+            if item is not None:
+                bundle[mime] = item
+    if not bundle:
+        return None
+    if "text/plain" in bundle:
+        bundle["text/plain"] = clip(bundle["text/plain"])
+    else:
+        bundle.update(plain_text(value))
+    others = [mime for mime in bundle if mime != "text/plain"]
+    return {mime: bundle[mime] for mime in others[: MAX_BUNDLE_KEYS - 1] + ["text/plain"]}
+
+
 # Turn a value into a bundle. The first formatter that returns a bundle wins.
 # Richer formatters (tables, images) go in front of the plain text one.
-FORMATTERS = [plain_text]
+FORMATTERS = [rich_text, plain_text]
 
 
 def format_value(value):
@@ -72,6 +186,24 @@ def format_value(value):
         if bundle is not None:
             return bundle
     return plain_text(value)
+
+
+def fit_bundle(bundle):
+    """Drops items that are too big. Returns the bundle and a note for each item dropped."""
+    sizes = {mime: len(json.dumps(item)) for mime, item in bundle.items()}
+    fitted = dict(bundle)
+    notes = []
+
+    def drop(mime, reason):
+        notes.append("tinker: left out %s output of %.1f MiB, %s\n" % (mime, sizes[mime] / 1048576, reason))
+        del fitted[mime]
+
+    for mime in bundle:
+        if sizes[mime] > ITEM_LIMIT:
+            drop(mime, "over the limit of 4 MiB")
+    while fitted and sum(sizes[mime] for mime in fitted) > TOTAL_LIMIT:
+        drop(max(fitted, key=lambda mime: sizes[mime]), "too big together with the rest")
+    return fitted, notes
 
 
 class Protocol:
@@ -116,6 +248,32 @@ class Protocol:
             return message
 
 
+WINDOWS_STANDARD_HANDLES = {"input": -10, "output": -11, "error": -12}
+
+
+def set_windows_standard_handle(kind, fd):
+    """On Windows, makes the Win32 standard handle of `kind` follow descriptor `fd`.
+
+    `os.dup2` changes the C runtime descriptors only. A child process that
+    takes the Win32 handles (a native program, a C extension) would still
+    reach the old pipes, among them the protocol. Any failure is ignored: the
+    descriptors are already redirected, and this is a second line of defence.
+    Written without a Windows machine to run it on.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        import msvcrt
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        kernel32.SetStdHandle.restype = ctypes.c_int
+        kernel32.SetStdHandle(WINDOWS_STANDARD_HANDLES[kind] & 0xFFFFFFFF, msvcrt.get_osfhandle(fd))
+    except BaseException:
+        pass
+
+
 class FdCapture:
     """Catches what bypasses sys.stdout and reaches file descriptors 1 and 2.
 
@@ -123,10 +281,12 @@ class FdCapture:
     extensions and sys.__stdout__. Without this it would share the protocol
     pipe and could glue itself onto a JSON line.
 
-    `start` keeps the protocol pipe on duplicates of the descriptors, so
-    nothing the user runs can write to it. The duplicates are not inheritable,
-    so child processes never get them. Descriptors 1 and 2 then point at a
-    new pipe. A daemon thread reads it and passes the text on as stdout.
+    `start` keeps the protocol pipes on duplicates of descriptors 0, 1 and 2,
+    so nothing the user runs can write to or read from them. The duplicates
+    are not inheritable, so child processes never get them. Descriptor 0 then
+    points at the null device, so a child that reads stdin gets an end of file
+    and cannot eat a protocol message. Descriptors 1 and 2 point at a new
+    pipe. A daemon thread reads it and passes the text on as stdout.
     The two streams cannot be told apart on this pipe.
 
     Limits. A raw `os.write` next to a `print` can still be reordered: the
@@ -150,15 +310,21 @@ class FdCapture:
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
     def start(self):
-        """Returns the protocol sink and the notes file. Call `attach` next."""
+        """Returns the protocol source, sink and the notes file. Call `attach` next."""
         for stream in (sys.__stdout__, sys.__stderr__):
             self.flush_stream(stream)
+        source = os.fdopen(os.dup(0), "rb")
         sink = os.fdopen(os.dup(1), "wb")
         notes = os.fdopen(os.dup(2), "w", encoding="utf-8", errors="replace")
         self.reader_fd, self.writer_fd = os.pipe()
         os.dup2(self.writer_fd, 1)
         os.dup2(self.writer_fd, 2)
-        return sink, notes
+        empty_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(empty_fd, 0)
+        os.close(empty_fd)
+        for kind, fd in (("input", 0), ("output", 1), ("error", 2)):
+            set_windows_standard_handle(kind, fd)
+        return source, sink, notes
 
     def attach(self, output):
         self.output = output
@@ -279,6 +445,7 @@ class Output:
         self.parts = []
         self.size = 0
         self.timer = None
+        self.clear_waiting = False
 
     def write(self, stream, text):
         if text == "":
@@ -289,6 +456,7 @@ class Output:
 
     def add(self, stream, text):
         with self.protocol.lock:
+            self.send_waiting_clear()
             if self.parts and self.parts[-1][0] == stream:
                 self.parts[-1][1].append(text)
             else:
@@ -319,7 +487,23 @@ class Output:
             self.capture.fence(force=True)
         with self.protocol.lock:
             self.flush()
+            if message["type"] in CLEARED_BY:
+                self.send_waiting_clear()
             self.protocol.send(message)
+
+    def clear(self, wait):
+        """Asks Tinker to clear the output. With `wait`, only when new output comes."""
+        if wait:
+            self.clear_waiting = True
+        else:
+            self.send({"type": "clear"})
+
+    def send_waiting_clear(self):
+        with self.protocol.lock:
+            if self.clear_waiting:
+                self.clear_waiting = False
+                self.flush()
+                self.protocol.send({"type": "clear"})
 
 
 class OutputStream(io.TextIOBase):
@@ -380,9 +564,50 @@ class Session:
         module = types.ModuleType("__main__")
         sys.modules["__main__"] = module
         self.namespace = module.__dict__
+        self.namespace["display"] = self.display
+        self.namespace["clear_output"] = self.clear_output
 
     def send(self, message):
         self.output.send(message)
+
+    def send_bundle(self, kind, bundle):
+        """Sends a `value` or `show` message. Items that are too big are left out, with a note."""
+        bundle, notes = fit_bundle(bundle)
+        for note in notes:
+            self.output.write("stderr", note)
+        self.send({"type": kind, "bundle": bundle})
+
+    def display(self, *values):
+        """Shows each value now, richly if it can, without making it the value of the block."""
+        for value in values:
+            self.send_bundle("show", format_value(value))
+
+    def clear_output(self, wait=False):
+        """Clears the output of the block so far."""
+        self.output.clear(wait)
+
+    def show_figures(self):
+        """Shows the open matplotlib figures as images, then closes them, as inline does."""
+        pyplot = sys.modules.get("matplotlib.pyplot")
+        if pyplot is None:
+            return
+        try:
+            for number in pyplot.get_fignums():
+                figure = pyplot.figure(number)
+                if not (figure.axes or figure.texts or figure.images):
+                    continue
+                buffer = io.BytesIO()
+                figure.savefig(buffer, format="png", bbox_inches="tight")
+                bundle = {"image/png": base64.b64encode(buffer.getvalue()).decode("ascii")}
+                bundle.update(plain_text(figure))
+                self.send_bundle("show", bundle)
+        except Exception as error:
+            self.output.write("stderr", "tinker: could not draw a figure: %s\n" % error)
+        finally:
+            try:
+                pyplot.close("all")
+            except Exception:
+                pass
 
     def read_input_line(self):
         """Asks Tinker for a line. Returns None when there will be none."""
@@ -429,6 +654,8 @@ class Session:
         if not isinstance(run_id, str) or not isinstance(code, str):
             self.protocol.note("ignored a run message without an id and code")
             return
+        # A clear that waited in an earlier run must not wipe this run's first output.
+        self.output.clear_waiting = False
         self.runs += 1
         number = self.runs
         started = time.perf_counter()
@@ -440,6 +667,7 @@ class Session:
         except BaseException as error:  # SystemExit and KeyboardInterrupt too
             self.send(describe_error(error, filename))
             ok = False
+        self.show_figures()
         if self.capture is not None:
             # Output of a child that just ended must come before `done`.
             self.capture.settle(received_before)
@@ -450,23 +678,59 @@ class Session:
         # Tracebacks and inspect.getsource read the block from here.
         linecache.cache[filename] = (len(code), None, split_lines(code), filename)
         plan = plan_block(code, filename)
-        statements, tail = plan.statements, plan.tail
+        tail = plan.tail
         # Compile everything first, so a block that does not compile runs nothing.
-        steps = []
-        if statements.body:
-            steps.append(compile(statements, filename, "exec", COMPILE_FLAGS, True))
-        if tail is not None:
-            steps.append(compile(tail, filename, "eval", COMPILE_FLAGS, True))
+        steps = compile_steps(plan.statements, tail, filename, COMPILE_FLAGS)
+        magic_run = self.prepare_magic(plan.magic, filename) if plan.magic else None
+        magic_value = magic_run() if magic_run else None
         if any(step.co_flags & inspect.CO_COROUTINE for step in steps):
             value = self.event_loop().run_until_complete(self.run_steps_async(steps))
         else:
             value = self.run_steps(steps)
         if plan.help is not None:
             text = describe(plan.help.subject, value, plan.help.detailed)
-            self.send({"type": "value", "bundle": {"text/plain": clip(text)}})
+            self.send_bundle("value", {"text/plain": clip(text)})
         elif tail is not None and value is not None and not plan.hidden:
             self.namespace["_"] = value
-            self.send({"type": "value", "bundle": format_value(value)})
+            self.send_bundle("value", format_value(value))
+        elif tail is None and magic_value is not None and not plan.magic.hidden:
+            self.namespace["_"] = magic_value
+            self.send_bundle("value", format_value(magic_value))
+
+    def prepare_magic(self, magic, filename):
+        """Compiles a %time or %timeit line. Returns what runs it, which returns its value."""
+        if magic.name == "timeit":
+            scope = {}
+            exec(compile(timeit_function(magic), filename, "exec", 0, True), self.namespace, scope)
+            return lambda: self.run_timeit(scope["tinker_timeit"])
+        steps = compile_steps(magic.statements, magic.tail, filename, 0)
+        return lambda: self.run_time(steps)
+
+    def run_time(self, steps):
+        started = time.perf_counter()
+        value = self.run_steps(steps)
+        elapsed = time.perf_counter() - started
+        self.output.write("stdout", "Wall time: %s\n" % format_duration(elapsed))
+        return value
+
+    def run_timeit(self, inner):
+        """Runs the loop for 1, 2, 5, 10, 20 ... times until it takes 0.2 s, then keeps the best of 5."""
+        was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            loops = 1
+            while True:
+                best = inner(itertools.repeat(None, loops), time.perf_counter)
+                if best >= TIMEIT_MINIMUM:
+                    break
+                loops = next_loop_count(loops)
+            for _ in range(TIMEIT_RUNS - 1):
+                best = min(best, inner(itertools.repeat(None, loops), time.perf_counter))
+        finally:
+            if was_enabled:
+                gc.enable()
+        text = "%d loops, best of %d: %s per loop\n" % (loops, TIMEIT_RUNS, format_duration(best / loops))
+        self.output.write("stdout", text)
 
     def run_steps(self, steps):
         value = None
@@ -517,26 +781,126 @@ def has_trailing_semicolon(code):
 # `subject` is the text before the question mark, `detailed` is true for `??`.
 HelpRequest = collections.namedtuple("HelpRequest", "subject detailed")
 
+# A line magic that starts a block. `statements` and `tail` are the Python it runs.
+Magic = collections.namedtuple("Magic", "name statements tail hidden")
+
 # What to run for a block. `tail` is the expression whose value is shown.
-# When `help` is set, `tail` is the thing to describe.
-Plan = collections.namedtuple("Plan", "statements tail hidden help")
+# When `help` is set, `tail` is the thing to describe. `magic` is a Magic or None.
+Plan = collections.namedtuple("Plan", "statements tail hidden help magic")
+
+# The only magics. A block may start with one of them, followed by a space.
+MAGIC_PREFIXES = (("%timeit ", "timeit"), ("%time ", "time"))
+
+# What `read_magic` found: the magic, its statement, the line it was on, and
+# the block with that line emptied. The other lines keep their numbers.
+MagicLine = collections.namedtuple("MagicLine", "name statement index rest")
+
+
+def read_magic(code):
+    """Finds a %time or %timeit line as the first line that is not blank. Returns None if absent.
+
+    Only a leading percent sign counts, so a block is never read as anything
+    but Python unless its first line starts with one of the two magics.
+    """
+    lines = split_lines(code)
+    for index, line in enumerate(lines):
+        if line.strip() == "":
+            continue
+        for prefix, name in MAGIC_PREFIXES:
+            statement = line[len(prefix) :].strip()
+            if line.startswith(prefix) and statement != "":
+                ending = line[len(line.rstrip("\r\n")) :]
+                rest = "".join(lines[:index]) + ending + "".join(lines[index + 1 :])
+                return MagicLine(name, statement, index, rest)
+        return None
+    return None
+
+
+def parse_magic(found, filename):
+    try:
+        tree = ast.parse(found.statement, filename)
+    except SyntaxError as error:
+        # Point at the line of the block, not the line of the statement.
+        for field in ("lineno", "end_lineno"):
+            if getattr(error, field, None) is not None:
+                setattr(error, field, getattr(error, field) + found.index)
+        raise
+    ast.increment_lineno(tree, found.index)
+    tail, hidden = split_tail(tree, found.statement)
+    return Magic(found.name, tree, tail, hidden)
+
+
+def split_tail(tree, code):
+    """Takes the last expression off a tree. Returns it, and whether a semicolon hides its value."""
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        return ast.Expression(tree.body.pop().value), has_trailing_semicolon(code)
+    return None, False
+
+
+def compile_steps(statements, tail, filename, flags):
+    steps = []
+    if statements.body:
+        steps.append(compile(statements, filename, "exec", flags, True))
+    if tail is not None:
+        steps.append(compile(tail, filename, "eval", flags, True))
+    return steps
+
+
+# The loop of timeit, with the statements of the user in it. They keep their
+# own line numbers, so errors point at the block, and assignments stay inside.
+TIMEIT_TEMPLATE = (
+    "def tinker_timeit(_loops, _timer):\n"
+    "    _start = _timer()\n"
+    "    for _loop in _loops:\n"
+    "        pass\n"
+    "    return _timer() - _start\n"
+)
+
+
+def timeit_function(magic):
+    body = list(magic.statements.body)
+    if magic.tail is not None:
+        body.append(ast.Expr(magic.tail.body))
+    module = ast.parse(TIMEIT_TEMPLATE)
+    module.body[0].body[1].body = body or [ast.Pass()]
+    return ast.fix_missing_locations(module)
+
+
+def next_loop_count(loops):
+    """Steps through 1, 2, 5, 10, 20, 50 ... so a pass never overshoots by more than 2.5 times."""
+    digits = loops
+    while digits >= 10:
+        digits //= 10
+    scale = loops // digits
+    return {1: 2, 2: 5, 5: 10}[digits] * scale
+
+
+def format_duration(seconds):
+    """Writes a duration with three digits and the unit that fits, like IPython."""
+    for unit, size in (("s", 1.0), ("ms", 1e-3), ("\u00b5s", 1e-6), ("ns", 1e-9)):
+        if seconds >= size or unit == "ns":
+            break
+    text = "%.3g" % (seconds / size)
+    if "e" in text:
+        text = "%d" % round(seconds / size)
+    return "%s %s" % (text, unit)
 
 
 def plan_block(code, filename):
     """Splits a block into statements and a last expression, as a REPL does."""
+    found = read_magic(code)
+    magic = parse_magic(found, filename) if found else None
+    if found:
+        code = found.rest
     try:
         tree = ast.parse(code, filename)
     except SyntaxError:
         planned = plan_help(code, filename)
         if planned is None:
             raise
-        return planned
-    tail = None
-    hidden = False
-    if tree.body and isinstance(tree.body[-1], ast.Expr):
-        tail = ast.Expression(tree.body.pop().value)
-        hidden = has_trailing_semicolon(code)
-    return Plan(tree, tail, hidden, None)
+        return planned._replace(magic=magic)
+    tail, hidden = split_tail(tree, code)
+    return Plan(tree, tail, hidden, None, magic)
 
 
 def plan_help(code, filename):
@@ -558,7 +922,7 @@ def plan_help(code, filename):
         return None
     # Keep the real line numbers, so an error points at the question.
     ast.increment_lineno(target, len(lines) - 1)
-    return Plan(head, target, False, HelpRequest(subject, marks == 2))
+    return Plan(head, target, False, HelpRequest(subject, marks == 2), None)
 
 
 def describe(subject, value, detailed):
@@ -593,7 +957,7 @@ def describe_error(error, filename):
     if line is None and isinstance(error, SyntaxError) and error.filename == filename:
         line = error.lineno
     text = "".join(traceback.format_exception(error.with_traceback(tb))).rstrip("\n")
-    message = {"type": "error", "kind": type(error).__name__, "text": text}
+    message = {"type": "error", "kind": type(error).__name__, "text": clip_error(text)}
     if isinstance(line, int):
         message["line"] = line
     return message
@@ -607,7 +971,19 @@ def split_lines(code):
     return re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+", code)
 
 
+def prepare_matplotlib():
+    """Makes matplotlib draw without a window, whenever the code imports it.
+
+    The environment is read when matplotlib loads, so nothing is imported here:
+    that would cost every session its start time. Child processes inherit it.
+    """
+    os.environ["MPLBACKEND"] = "Agg"
+    # plt.show() has no window to open. The figures are shown when the block ends.
+    warnings.filterwarnings("ignore", message="FigureCanvasAgg is non-interactive", category=UserWarning)
+
+
 def main():
+    prepare_matplotlib()
     # Imports in a block should find files in the working folder, as in a REPL.
     # Compare real, case-normalized paths: the folder may be a symlink or differently cased.
     here = os.path.dirname(os.path.realpath(__file__)) if "__file__" in globals() else None
@@ -619,8 +995,8 @@ def main():
     ):
         sys.path[0] = ""
     capture = FdCapture()
-    sink, notes = capture.start()
-    protocol = Protocol(sys.stdin.buffer, sink, notes)
+    source, sink, notes = capture.start()
+    protocol = Protocol(source, sink, notes)
     session = Session(protocol, capture)
     capture.attach(session.output)
     try:

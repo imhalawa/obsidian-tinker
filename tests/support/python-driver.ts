@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
 import { createLineSplitter, encodeMessage, parseMessage } from '../../src/features/session';
 import type { FromDriverMessage, ToDriverMessage } from '../../src/features/session';
@@ -37,6 +37,12 @@ export interface PythonDriver {
 
 export function pythonCommand(): string {
 	return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+/** Asks the installed Python whether it can import a module. Used to skip tests that need one. */
+export function pythonHasModule(name: string): boolean {
+	const result = spawnSync(pythonCommand(), ['-c', `import ${name}`], { windowsHide: true });
+	return result.status === 0;
 }
 
 export function startPythonDriver(scriptPath: string = driverPath): PythonDriver {
