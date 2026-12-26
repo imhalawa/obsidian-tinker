@@ -81,6 +81,8 @@ public class DiagnosticsTests {
 				"var b = null;");
 		reports("says it for a call that gives nothing", "0:0-0:3 cannot infer type for variable v",
 				"var v = System.out.println();");
+		reports("says so for a var made from a call that gives nothing and may throw",
+				"0:0-0:3 cannot infer type for variable v", "var v = Thread.sleep(1);");
 		reports("says only the cause when there is one", "0:8-0:15 cannot find symbol / symbol: variable missing",
 				"var q = missing;\nvar r = q;\nq.anything();");
 		reports("says it once for vars that hang on each other", "0:0-0:3 cannot infer type for variable a",
