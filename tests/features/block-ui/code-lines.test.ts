@@ -8,8 +8,8 @@ describe('codeLineNumbers', () => {
 	it('numbers the lines between the fences, starting at 1', () => {
 		const note = 'intro\n```python\na = 1\nb = 2\n```\nend';
 		expect(codeLineNumbers(note, languages)).toEqual([
-			{ line: 3, number: 1 },
-			{ line: 4, number: 2 },
+			{ line: 3, number: 1, width: 5 },
+			{ line: 4, number: 2, width: 5 },
 		]);
 	});
 
@@ -25,9 +25,9 @@ describe('codeLineNumbers', () => {
 	it('numbers an empty line inside the block', () => {
 		const note = '```go\na\n\nb\n```';
 		expect(codeLineNumbers(note, languages)).toEqual([
-			{ line: 2, number: 1 },
-			{ line: 3, number: 2 },
-			{ line: 4, number: 3 },
+			{ line: 2, number: 1, width: 1 },
+			{ line: 3, number: 2, width: 1 },
+			{ line: 4, number: 3, width: 1 },
 		]);
 	});
 
@@ -38,8 +38,13 @@ describe('codeLineNumbers', () => {
 	it('counts the lines of a block that sits in a list', () => {
 		const note = '- item\n  ```python\n  a\n  b\n  ```';
 		expect(codeLineNumbers(note, languages)).toEqual([
-			{ line: 3, number: 1 },
-			{ line: 4, number: 2 },
+			{ line: 3, number: 1, width: 1 },
+			{ line: 4, number: 2, width: 1 },
 		]);
+	});
+
+	it('gives every line of a block the width of its longest line, tabs counted as 4', () => {
+		const note = '```go\na\n\tbbbb\n```\n```go\nc\n```';
+		expect(codeLineNumbers(note, languages).map((item) => item.width)).toEqual([8, 8, 1]);
 	});
 });

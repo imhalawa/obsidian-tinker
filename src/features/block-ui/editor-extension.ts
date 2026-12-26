@@ -36,8 +36,13 @@ class RunBarWidget extends WidgetType {
 			{ path: this.path, index: this.index, language: this.language, getCode },
 			view.dom.ownerDocument,
 		);
-		barsByElement.set(bar.element, bar);
-		return bar.element;
+		// The gap above the bar is padding on this wrapper. CodeMirror measures block widgets and
+		// mishandles margins on them.
+		const slot = view.dom.ownerDocument.createElement('div');
+		slot.className = 'tinker-bar-slot';
+		slot.append(bar.element);
+		barsByElement.set(slot, bar);
+		return slot;
 	}
 
 	override destroy(dom: HTMLElement): void {
