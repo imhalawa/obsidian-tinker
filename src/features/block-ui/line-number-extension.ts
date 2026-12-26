@@ -13,7 +13,10 @@ export function numberedLineDecorations(
 ): DecorationSet {
 	const builder = new RangeSetBuilder<Decoration>();
 	const classes = ['tinker-code-line', settings.wrapLines ? '' : 'tinker-code-nowrap'];
-	for (const { line, number } of codeLineNumbers(state.doc.toString(), settings.languages)) {
+	for (const { line, number, width } of codeLineNumbers(
+		state.doc.toString(),
+		settings.languages,
+	)) {
 		if (line > state.doc.lines) continue;
 		builder.add(
 			state.doc.line(line).from,
@@ -21,6 +24,9 @@ export function numberedLineDecorations(
 			Decoration.line({
 				attributes: {
 					class: classes.filter(Boolean).join(' '),
+					// Without wrapping, every line of a block is as wide as its longest, so the block's
+					// background reaches the end of the longest line. Only a CSS variable is set.
+					...(settings.wrapLines ? {} : { style: `--tinker-code-width: ${width}ch` }),
 					...(settings.showLineNumbers ? { 'data-tinker-line': String(number) } : {}),
 				},
 			}),

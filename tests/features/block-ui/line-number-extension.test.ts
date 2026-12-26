@@ -49,6 +49,26 @@ describe('numberedLineDecorations', () => {
 		expect(lines().found[0]?.attributes['class']).not.toContain('tinker-code-nowrap');
 	});
 
+	it('gives every line the width of the longest one when wrapping is off', () => {
+		const wide = 'text\n```python\na\nbbbbbb\n```\n';
+		const state = EditorState.create({ doc: wide });
+		const styles: string[] = [];
+		numberedLineDecorations(state, {
+			languages: defaultLanguages('linux'),
+			showLineNumbers: true,
+			wrapLines: false,
+		}).between(0, state.doc.length, (_from, _to, value) => {
+			styles.push(
+				(value.spec as { attributes: Record<string, string> }).attributes['style'] ?? '',
+			);
+		});
+		expect(styles).toEqual(['--tinker-code-width: 6ch', '--tinker-code-width: 6ch']);
+	});
+
+	it('sets no width when lines wrap', () => {
+		expect(lines().found[0]?.attributes['style']).toBeUndefined();
+	});
+
 	it('does not touch the fence lines or the text around the block', () => {
 		const { found, state } = lines();
 		const marked = found.map((item) => state.doc.lineAt(item.from).number);
