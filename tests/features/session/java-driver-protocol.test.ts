@@ -1,6 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FromDriverMessage } from '../../../src/features/session';
-import { startJavaDriver, type JavaDriver } from '../../support/java-driver';
+import { javaDriverPath, startJavaDriver, type JavaDriver } from '../../support/java-driver';
 
 const started: JavaDriver[] = [];
 afterEach(async () => {
@@ -117,5 +121,21 @@ describe('Java driver: the protocol', () => {
 		const driver = await startReady();
 		driver.closeInput();
 		expect(await driver.exited).toBe(0);
+	});
+
+	// The driver must run on Java 11, so it may use nothing newer. Only the compiler can check that here.
+	it('compiles for Java 11, the oldest version that starts a source file', () => {
+		const folder = mkdtempSync(join(tmpdir(), 'tinker-javac-'));
+		try {
+			const result = spawnSync(
+				'javac',
+				['--release', '11', '-Xlint:all', '-d', folder, javaDriverPath],
+				{ encoding: 'utf8', windowsHide: true },
+			);
+			expect(result.stderr.replace(/Picked up .*\n/g, '')).toBe('');
+			expect(result.status).toBe(0);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 });

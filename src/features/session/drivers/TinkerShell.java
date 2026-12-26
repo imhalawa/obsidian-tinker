@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,11 +28,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.stream.Collectors;
 
+import jdk.jshell.DeclarationSnippet;
+import jdk.jshell.Diag;
+import jdk.jshell.EvalException;
 import jdk.jshell.JShell;
+import jdk.jshell.MethodSnippet;
 import jdk.jshell.Snippet;
 import jdk.jshell.SnippetEvent;
 import jdk.jshell.SourceCodeAnalysis;
+import jdk.jshell.UnresolvedReferenceException;
 import jdk.jshell.VarSnippet;
 
 public final class TinkerShell {
@@ -40,6 +47,11 @@ public final class TinkerShell {
     static final int OUTPUT_LIMIT = 65536;
     /** Printed text waits this long (milliseconds) for more text before it goes out. */
     static final long OUTPUT_DELAY = 50;
+    /** At most this many errors of one snippet are written out. */
+    static final int MAX_ERRORS = 3;
+    /** At most this many `Caused by` parts and stack frames are written out. */
+    static final int MAX_CAUSES = 4;
+    static final int MAX_FRAMES = 30;
     /** The imports every block can use, the same as in the jshell tool. */
     static final String[] DEFAULT_IMPORTS = {
         "java.io.*", "java.math.*", "java.net.*", "java.nio.file.*", "java.util.*", "java.util.concurrent.*",
@@ -645,6 +657,76 @@ public final class TinkerShell {
         }
     }
 
+    // ---------------------------------------------------------------- traces
+
+    /** Hides the inside of jshell in text that user code printed, such as a stack trace. */
+    static final class Traces {
+        private static final String WRAPPER = "REPL.$JShell$";
+
+        private Traces() {
+        }
+
+        /** Cleans whole lines only. Text that does not end with a newline stays as it is. */
+        static String clean(String text) {
+            if (!text.endsWith("\n") || (!text.contains("\tat ") && !text.contains(WRAPPER))) {
+                return text;
+            }
+            StringBuilder out = new StringBuilder(text.length());
+            String[] lines = text.split("\n", -1);
+            // The last part, after the final newline, is empty: it is not a line.
+            for (int i = 0; i < lines.length - 1; i++) {
+                String line = lines[i];
+                String cleaned = line.startsWith("\tat ") ? frame(line.substring(4)) : withoutWrapper(line);
+                if (cleaned != null) {
+                    out.append(cleaned).append('\n');
+                }
+            }
+            return out.toString();
+        }
+
+        /** The text of a frame line, or null when the frame is part of jshell or of how it calls the code. */
+        private static String frame(String frame) {
+            if (frame.startsWith("jdk.jshell/") || frame.startsWith("java.base/jdk.internal.reflect.")
+                    || frame.startsWith("java.base/java.lang.reflect.Method.invoke")) {
+                return null;
+            }
+            if (!frame.startsWith(WRAPPER)) {
+                return "\tat " + frame;
+            }
+            String name = withoutWrapper(frame);
+            int open = name.indexOf('(');
+            name = open < 0 ? name : name.substring(0, open);
+            if (name.startsWith("do_it$")) {
+                name = "";
+            } else if (name.substring(name.lastIndexOf('.') + 1).startsWith("lambda$")) {
+                name = name.substring(0, name.lastIndexOf('.') + 1) + "lambda";
+            }
+            return "\tat " + name + "(your code)";
+        }
+
+        /** `REPL.$JShell$12.size` and `REPL.$JShell$12$Dog.bark` become `size` and `Dog.bark`. */
+        static String withoutWrapper(String text) {
+            StringBuilder out = new StringBuilder(text.length());
+            int from = 0;
+            for (;;) {
+                int found = text.indexOf(WRAPPER, from);
+                if (found < 0) {
+                    out.append(text, from, text.length());
+                    return out.toString();
+                }
+                out.append(text, from, found);
+                int end = found + WRAPPER.length();
+                while (end < text.length() && Character.isLetterOrDigit(text.charAt(end))) {
+                    end++;
+                }
+                if (end < text.length() && (text.charAt(end) == '.' || text.charAt(end) == '$')) {
+                    end++;
+                }
+                from = end;
+            }
+        }
+    }
+
     // --------------------------------------------------------------- session
 
     /** Bytes written by the remote process, sent on as text. A character cut in two stays until the rest comes. */
@@ -683,7 +765,7 @@ public final class TinkerShell {
             }
             carry = java.util.Arrays.copyOfRange(all, whole, all.length);
             if (whole > 0) {
-                output.write(stream, new String(all, 0, whole, StandardCharsets.UTF_8));
+                output.write(stream, Traces.clean(new String(all, 0, whole, StandardCharsets.UTF_8)));
             }
         }
     }
@@ -759,16 +841,25 @@ public final class TinkerShell {
                 if (completeness == SourceCodeAnalysis.Completeness.EMPTY) {
                     break;
                 }
-                if (!completeness.isComplete() || info.source() == null) {
-                    pieces.add(new Piece(rest, line));
+                boolean whole = !completeness.isComplete() || info.source() == null;
+                pieces.add(piece(whole ? rest : info.source(), line));
+                if (whole) {
                     break;
                 }
-                pieces.add(new Piece(info.source(), line));
                 String remaining = info.remaining();
                 line += countLines(rest, rest.length() - remaining.length());
                 rest = remaining;
             }
             return pieces;
+        }
+
+        /** Jshell numbers the lines of a snippet from its first character that is not a space. */
+        private static Piece piece(String source, int line) {
+            int start = 0;
+            while (start < source.length() && Character.isWhitespace(source.charAt(start))) {
+                start++;
+            }
+            return new Piece(source.substring(start), line + countLines(source, start));
         }
 
         private static int countLines(String text, int end) {
@@ -782,8 +873,9 @@ public final class TinkerShell {
         }
 
         private boolean evaluate(int number, Piece piece, boolean last) {
+            List<SnippetEvent> events = shell.eval(piece.source);
             SnippetEvent own = null;
-            for (SnippetEvent event : shell.eval(piece.source)) {
+            for (SnippetEvent event : events) {
                 if (event.causeSnippet() == null) {
                     own = event;
                 }
@@ -793,13 +885,20 @@ public final class TinkerShell {
             }
             origins.put(own.snippet().id(), new Origin(number, piece.startLine));
             if (own.status() == Snippet.Status.REJECTED) {
-                output.send(Json.object("type", "error", "kind", "CompileError", "line", piece.startLine,
-                        "text", "The code does not compile."));
+                reportCompileError(piece, own.snippet());
                 return false;
             }
+            for (SnippetEvent event : events) {
+                if (event != own) {
+                    warnAboutDependent(event);
+                }
+            }
+            if (own.status() == Snippet.Status.RECOVERABLE_DEFINED
+                    || own.status() == Snippet.Status.RECOVERABLE_NOT_DEFINED) {
+                warnAboutMissing(own.snippet());
+            }
             if (own.exception() != null) {
-                output.send(Json.object("type", "error", "kind", "Exception", "line", piece.startLine,
-                        "text", String.valueOf(own.exception().getMessage())));
+                reportException(number, piece, own.exception());
                 return false;
             }
             if (last && own.value() != null && showsValue(own.snippet())) {
@@ -807,6 +906,213 @@ public final class TinkerShell {
                         Map.of("text/plain", Values.format(own.value()))));
             }
             return true;
+        }
+
+        // ------------------------------------------------------ compile errors
+
+        /** Sends the errors of jshell for a snippet that was rejected: the message, the line and a caret. */
+        private void reportCompileError(Piece piece, Snippet snippet) {
+            List<Diag> errors = shell.diagnostics(snippet).filter(Diag::isError)
+                    .sorted(Comparator.comparingLong(Diag::getPosition)).collect(Collectors.toList());
+            if (errors.isEmpty()) {
+                output.send(Json.object("type", "error", "kind", "CompileError", "line", piece.startLine,
+                        "text", "The code was not accepted."));
+                return;
+            }
+            StringBuilder text = new StringBuilder();
+            int firstLine = piece.startLine;
+            for (int i = 0; i < errors.size() && i < MAX_ERRORS; i++) {
+                int line = describeError(text, piece, errors.get(i), i > 0);
+                if (i == 0) {
+                    firstLine = line;
+                }
+            }
+            if (errors.size() > MAX_ERRORS) {
+                text.append("\n\n... and ").append(errors.size() - MAX_ERRORS).append(" more errors");
+            }
+            output.send(Json.object("type", "error", "kind", "CompileError", "line", firstLine, "text", text.toString()));
+        }
+
+        /** Writes one error as: message, the source line, a caret under the place, then the details. Returns its block line. */
+        private int describeError(StringBuilder text, Piece piece, Diag error, boolean prefixLine) {
+            String source = piece.source;
+            int position = (int) Math.max(0, Math.min(error.getPosition(), source.length()));
+            int lineStart = source.lastIndexOf('\n', position - 1) + 1;
+            int lineEnd = source.indexOf('\n', position);
+            if (lineEnd < 0) {
+                lineEnd = source.length();
+            }
+            // An error at the very end, after the last newline, belongs to the last line with text.
+            while (source.substring(lineStart, lineEnd).trim().isEmpty() && lineStart > 0) {
+                lineEnd = lineStart - 1;
+                lineStart = source.lastIndexOf('\n', lineEnd - 1) + 1;
+                position = lineEnd;
+            }
+            String sourceLine = source.substring(lineStart, lineEnd);
+            if (sourceLine.endsWith("\r")) {
+                sourceLine = sourceLine.substring(0, sourceLine.length() - 1);
+            }
+            int column = Math.min(position - lineStart, sourceLine.length());
+            int line = piece.startLine + countLines(source, lineStart);
+            StringBuilder caret = new StringBuilder();
+            for (int i = 0; i < column; i++) {
+                caret.append(sourceLine.charAt(i) == '\t' ? '\t' : ' ');
+            }
+            caret.append('^');
+            String[] message = error.getMessage(Locale.ENGLISH).replace("java.lang.", "").split("\n");
+            if (prefixLine) {
+                text.append("\n\nline ").append(line).append(": ");
+            }
+            text.append(message[0]).append('\n').append(sourceLine).append('\n').append(caret);
+            for (int i = 1; i < message.length; i++) {
+                String detail = message[i].trim();
+                if (detail.isEmpty() || detail.equals("location: class")) {
+                    continue;
+                }
+                text.append("\n  ").append(detail.replaceFirst(":\\s+", ": "));
+            }
+            return line;
+        }
+
+        // ----------------------------------------------------------- exceptions
+
+        private void reportException(int number, Piece piece, Exception exception) {
+            int[] line = {piece.startLine};
+            boolean[] found = {false};
+            StringBuilder text = new StringBuilder();
+            String kind;
+            if (exception instanceof EvalException) {
+                kind = shortName(((EvalException) exception).getExceptionClassName());
+            } else {
+                kind = "UnresolvedReference";
+            }
+            describeThrown(text, exception, number, line, found);
+            Throwable cause = exception.getCause();
+            for (int depth = 0; cause != null && depth < MAX_CAUSES; depth++) {
+                text.append("\nCaused by: ");
+                describeThrown(text, cause, number, line, found);
+                cause = cause.getCause();
+            }
+            output.send(Json.object("type", "error", "kind", kind, "line", line[0], "text", text.toString()));
+        }
+
+        /** Writes `Name: message` and the frames. The line of the first frame of this run goes to `line`. */
+        private void describeThrown(StringBuilder text, Throwable thrown, int number, int[] line, boolean[] found) {
+            String message = thrown.getMessage();
+            if (thrown instanceof EvalException) {
+                text.append(shortName(((EvalException) thrown).getExceptionClassName()));
+                if (message != null && !message.isEmpty()) {
+                    text.append(": ").append(Traces.withoutWrapper(message));
+                }
+            } else if (thrown instanceof UnresolvedReferenceException) {
+                text.append(unresolvedMessage(((UnresolvedReferenceException) thrown).getSnippet()));
+            } else {
+                text.append(message == null ? thrown.getClass().getSimpleName() : message);
+            }
+            String previous = null;
+            int repeats = 0;
+            int printed = 0;
+            StackTraceElement[] frames = thrown.getStackTrace();
+            for (int i = 0; i < frames.length; i++) {
+                StackTraceElement frame = frames[i];
+                Origin origin = frame.getFileName() != null && frame.getFileName().startsWith("#")
+                        ? origins.get(frame.getFileName().substring(1)) : null;
+                int blockLine = origin == null ? 0 : origin.startLine + frame.getLineNumber() - 1;
+                if (origin != null && origin.run == number && !found[0]) {
+                    found[0] = true;
+                    line[0] = blockLine;
+                }
+                String where = origin == null ? "unknown" : "block " + origin.run + ", line " + blockLine;
+                String entry = "    at " + callee(frame) + "(" + where + ")";
+                if (entry.equals(previous)) {
+                    repeats++;
+                    continue;
+                }
+                if (repeats > 0) {
+                    text.append("\n    ... repeated ").append(repeats).append(" more times");
+                    repeats = 0;
+                }
+                if (printed == MAX_FRAMES) {
+                    text.append("\n    ... ").append(frames.length - i).append(" more");
+                    return;
+                }
+                text.append('\n').append(entry);
+                previous = entry;
+                printed++;
+            }
+            if (repeats > 0) {
+                text.append("\n    ... repeated ").append(repeats).append(" more times");
+            }
+        }
+
+        private String unresolvedMessage(DeclarationSnippet snippet) {
+            List<String> missing = shell.unresolvedDependencies(snippet).collect(Collectors.toList());
+            String names = missing.stream().map(item -> item.substring(item.indexOf(' ') + 1))
+                    .collect(Collectors.joining(", "));
+            return describe(snippet) + " cannot run yet. It uses " + String.join(", ", missing)
+                    + ", which is not defined. Define " + names + " first.";
+        }
+
+        private static String callee(StackTraceElement frame) {
+            String type = frame.getClassName().replace('$', '.');
+            String method = frame.getMethodName();
+            if (method.startsWith("lambda$")) {
+                method = "lambda";
+            }
+            if (type.isEmpty()) {
+                return method;
+            }
+            return method.isEmpty() ? type : type + "." + method;
+        }
+
+        /** `java.util.NoSuchElementException` and `REPL.$JShell$4$MyError` become `NoSuchElementException` and `MyError`. */
+        private static String shortName(String className) {
+            String name = className.substring(className.lastIndexOf('.') + 1);
+            return name.substring(name.lastIndexOf('$') + 1);
+        }
+
+        // ------------------------------------------------------------- warnings
+
+        /** A method or class that uses something not defined yet is saved. Say what is missing. */
+        private void warnAboutMissing(Snippet snippet) {
+            if (!(snippet instanceof DeclarationSnippet)) {
+                return;
+            }
+            DeclarationSnippet declaration = (DeclarationSnippet) snippet;
+            List<String> missing = shell.unresolvedDependencies(declaration).collect(Collectors.toList());
+            String names = missing.stream().map(item -> item.substring(item.indexOf(' ') + 1))
+                    .collect(Collectors.joining(", "));
+            String use = snippet.kind() == Snippet.Kind.METHOD ? "call" : "use";
+            output.write("stderr", "warning: " + describe(declaration) + " uses " + String.join(", ", missing)
+                    + ", which is not defined yet. It is saved. Define " + names + " before you " + use + " "
+                    + shortDescribe(declaration) + ".\n");
+        }
+
+        /** A new definition can break one made before. Say so. */
+        private void warnAboutDependent(SnippetEvent event) {
+            Snippet snippet = event.snippet();
+            boolean broken = event.status() == Snippet.Status.RECOVERABLE_DEFINED
+                    || event.status() == Snippet.Status.RECOVERABLE_NOT_DEFINED
+                    || event.status() == Snippet.Status.REJECTED;
+            if (!(snippet instanceof DeclarationSnippet) || !broken
+                    || event.previousStatus() != Snippet.Status.VALID) {
+                return;
+            }
+            output.write("stderr", "warning: " + describe((DeclarationSnippet) snippet)
+                    + " does not work any more after this change. Define it again to fix it.\n");
+        }
+
+        /** `method h()` or `class Dog`. */
+        private static String describe(DeclarationSnippet snippet) {
+            return (snippet.kind() == Snippet.Kind.METHOD ? "method " : snippet.kind() == Snippet.Kind.TYPE_DECL
+                    ? "class " : "variable ") + shortDescribe(snippet);
+        }
+
+        private static String shortDescribe(DeclarationSnippet snippet) {
+            if (snippet instanceof MethodSnippet) {
+                return snippet.name() + "(" + ((MethodSnippet) snippet).parameterTypes() + ")";
+            }
+            return snippet.name();
         }
 
         /** An expression has a value to show. A declaration or a statement has none. */
