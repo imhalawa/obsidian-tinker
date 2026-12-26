@@ -467,6 +467,22 @@ describe('run bar', () => {
 		expect(calls.stop).toBe(1);
 	});
 
+	it('stops on Ctrl+C in the output even with Caps Lock on', () => {
+		const { button, bar, calls } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'C',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.stop).toBe(1);
+	});
+
 	it('ends the input on Ctrl+D in the output', () => {
 		const { button, bar, calls } = setup();
 		button('Run')?.click();
