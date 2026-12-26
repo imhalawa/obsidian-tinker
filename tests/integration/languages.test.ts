@@ -8,7 +8,7 @@ import { OutputLog } from '../../src/features/output-log';
 import { startRun, type RunHandle } from '../../src/features/runner';
 
 /**
- * These tests need a JDK (25 for compact files), Python and Go on the PATH. CI installs them.
+ * These tests need a JDK (25 for compact files), Python (3.10 or newer) and Go (1.24 or newer) on the PATH. CI installs them.
  * On a machine without a toolchain the tests of that language do not run. In CI they always run,
  * so a missing toolchain fails the build.
  */
@@ -174,6 +174,17 @@ describe.skipIf(!hasGo)('Go', { timeout: 120_000 }, () => {
 		);
 		expect(await run.result).toMatchObject({ kind: 'exited', exitCode: 0 });
 		expect(lines(log, 'stdout')).toEqual(['go ok']);
+	});
+
+	it('answers a prompt that has no newline', async () => {
+		const code =
+			'package main\n\nimport (\n\t"bufio"\n\t"fmt"\n\t"os"\n)\n\nfunc main() {\n\tfmt.Print("name? ")\n\tline, _ := bufio.NewReader(os.Stdin).ReadString(\'\\n\')\n\tfmt.Print("hi ", line)\n}\n';
+		const { run, log } = begin('go', code);
+		await until(() => log.endsWithPartialLine(), 100_000);
+		expect(lines(log, 'stdout')).toEqual(['name? ']);
+		run.writeInput('Mo\n');
+		await run.result;
+		expect(lines(log, 'stdout').join('')).toBe('name? hi Mo');
 	});
 
 	it('reports a compile error', async () => {

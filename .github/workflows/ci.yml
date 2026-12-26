@@ -5,14 +5,44 @@ on:
         branches: [main]
     pull_request:
         branches: ['**']
-        types: [opened, edited, synchronize, reopened]
+        types: [opened, synchronize, reopened]
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Minutes are billed per job. A pull request runs the heavy jobs only when it changes more than
+# documents and runs one Node version. Editing the title or text does not run it at all; the title
+# has its own workflow.
+# main always runs everything. A skipped job counts as passing.
 jobs:
+    changes:
+        runs-on: ubuntu-latest
+        outputs:
+            code: ${{ steps.diff.outputs.code }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+            - id: diff
+              env:
+                  EVENT: ${{ github.event_name }}
+                  BASE: ${{ github.event.pull_request.base.sha }}
+                  HEAD: ${{ github.event.pull_request.head.sha }}
+              run: |
+                  code=true
+                  if [ "$EVENT" = pull_request ]; then
+                      # Read the list first, so a failing git command fails the step instead of passing as docs only.
+                      files=$(git -c core.quotepath=false diff --name-only --no-renames "$BASE...$HEAD")
+                      if ! printf '%s\n' "$files" | grep -Evq '^(docs/|\.claude/|[^/]*\.md$)'; then
+                          code=false
+                      fi
+                  fi
+                  echo "code=$code" >> "$GITHUB_OUTPUT"
+
     clean:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6
@@ -27,10 +57,12 @@ jobs:
                   fi
 
     build:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
         strategy:
             matrix:
-                node-version: [22.x, 24.x]
+                node-version: ${{ fromJSON(github.event_name == 'pull_request' && '["22.x"]' || '["22.x","24.x"]') }}
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-node@v6
@@ -50,7 +82,33 @@ jobs:
             - run: npm run format:check
             - run: npm run test:coverage
 
+    minimum-versions:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22.x
+                  cache: 'npm'
+            - uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '25'
+            - uses: actions/setup-go@v6
+              with:
+                  go-version: '1.24'
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.10'
+            - run: npm ci --ignore-scripts
+            # The real Java, Python and Go runs on the lowest versions the README promises.
+            - run: npx vitest run tests/integration
+
     e2e:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:
@@ -101,15 +159,27 @@ jobs:
             - run: npm ci --ignore-scripts
             - run: npx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
 
-    title:
-        if: github.event_name == 'pull_request'
+    # One result to require. It fails when `changes` or any gated job failed, so a skipped job cannot hide a failure.
+    gate:
+        if: always()
+        needs: [changes, clean, build, minimum-versions, e2e, commits]
         runs-on: ubuntu-latest
         steps:
-            - name: Check the pull request title
-              env:
-                  TITLE: ${{ github.event.pull_request.title }}
+            - env:
+                  CODE: ${{ needs.changes.outputs.code }}
+                  EVENT: ${{ github.event_name }}
+                  CHANGES: ${{ needs.changes.result }}
+                  GATED: ${{ needs.clean.result }} ${{ needs.build.result }} ${{ needs.minimum-versions.result }} ${{ needs.e2e.result }}
+                  COMMITS: ${{ needs.commits.result }}
               run: |
-                  if [ "$(printf '%s' "$TITLE" | wc -m)" -gt 75 ]; then echo "Title is longer than 75 characters."; exit 1; fi
-                  if ! printf '%s' "$TITLE" | grep -Eq '^\[TNKR-[0-9]+\] (feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert): .+'; then
-                      echo "Use: [TNKR-12] feat: short description"; exit 1
-                  fi
+                  [ "$CHANGES" = success ] || { echo "The change check ended as $CHANGES."; exit 1; }
+                  # The code jobs must succeed when code changed, and must be skipped when it did not.
+                  want=skipped
+                  [ "$CODE" = true ] && want=success
+                  for result in $GATED; do
+                      [ "$result" = "$want" ] || { echo "A job ended as $result, expected $want."; exit 1; }
+                  done
+                  # The commit check runs on pull requests only.
+                  want=skipped
+                  [ "$EVENT" = pull_request ] && want=success
+                  [ "$COMMITS" = "$want" ] || { echo "The commit check ended as $COMMITS, expected $want."; exit 1; }

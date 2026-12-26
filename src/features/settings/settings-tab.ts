@@ -88,6 +88,22 @@ export class TinkerSettingTab extends PluginSettingTab {
 			},
 			{
 				type: 'group',
+				heading: 'Code blocks',
+				items: [
+					{
+						name: 'Line numbers',
+						desc: 'Number the lines of blocks you can run. Copied code has no numbers.',
+						control: { type: 'toggle', key: 'showLineNumbers', defaultValue: true },
+					},
+					{
+						name: 'Wrap long lines',
+						desc: 'In the code of blocks you can run while editing, and in their output. Off scrolls sideways.',
+						control: { type: 'toggle', key: 'wrapLines', defaultValue: true },
+					},
+				],
+			},
+			{
+				type: 'group',
 				heading: 'Output',
 				items: [
 					{

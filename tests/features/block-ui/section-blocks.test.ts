@@ -86,12 +86,55 @@ describe('codeInSection', () => {
 		const whole = { text: note, lineStart: 6, lineEnd: 8 };
 		expect(codeInSection(whole, 0, 'text')).toBe('x');
 	});
+
+	it('does not return a later section fence when the text holds the whole note', () => {
+		const first = { text: note, lineStart: 0, lineEnd: 1 };
+		expect(codeInSection(first, 0, 'python')).toBeUndefined();
+	});
 });
 
 describe('blocksInSection with a whole note as the section text', () => {
 	it('finds the block when text holds the whole note', () => {
 		const whole = { text: note, lineStart: 2, lineEnd: 4 };
 		expect(blocksInSection(note, whole, languages)).toHaveLength(1);
+	});
+});
+
+describe('an unclosed fence in the note', () => {
+	const part = (text: string, lineStart: number) => ({
+		text,
+		lineStart,
+		lineEnd: lineStart + text.split('\n').length - 1,
+	});
+
+	it('keeps the position of a block below a fence that its quote left unclosed', () => {
+		const quoted = ['> ```js', '> a', '', '```python', 'print(1)', '```'].join('\n');
+		const section = part('```python\nprint(1)\n```', 3);
+		expect(blocksInSection(quoted, section, languages)).toEqual([
+			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
+		expect(codeInSection(section, 0, 'python')).toBe('print(1)');
+	});
+
+	it('keeps the block above an unclosed fence at the end of the note', () => {
+		const ending = ['```python', 'print(1)', '```', '', '```js', 'a'].join('\n');
+		expect(blocksInSection(ending, part('```python\nprint(1)\n```', 0), languages)).toEqual([
+			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
+		expect(blocksInSection(ending, part('```js\na', 4), languages)).toEqual([]);
+	});
+
+	it('keeps the list around a fence when only its section is given', () => {
+		const text = ['- item', '', '    ```python', '    print(1)', '    ```'].join('\n');
+		const lines = text.split('\n');
+		const found = blocksInSection(
+			text,
+			{ lineStart: 2, lineEnd: 4, text: lines.slice(2).join('\n') },
+			languages,
+		);
+		expect(found).toHaveLength(1);
+		const current = { lineStart: 2, lineEnd: 4, text: lines.slice(2).join('\n') };
+		expect(codeInSection(current, 0, 'python', lines.slice(0, 2).join('\n'))).toBe('print(1)');
 	});
 });
 
@@ -108,5 +151,16 @@ describe('a whole note that ends in blank lines', () => {
 		const whole = { text: only, lineStart: 0, lineEnd: 2 };
 		expect(blocksInSection(only, whole, languages)).toHaveLength(1);
 		expect(codeInSection(whole, 0, 'python')).toBe('print(1)');
+	});
+});
+
+describe('a note whose lines end in a lone carriage return', () => {
+	const cr = ['# T', '```python', 'print(1)', '```', 'after'].join('\r');
+
+	it('finds the block of its section', () => {
+		const whole = { text: cr, lineStart: 1, lineEnd: 3 };
+		expect(blocksInSection(cr, whole, languages)).toEqual([
+			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
 	});
 });

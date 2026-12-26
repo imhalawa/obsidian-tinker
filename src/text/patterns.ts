@@ -15,9 +15,6 @@ export const unfinishedEscapeCode = new RegExp(`${escapeCharacter}(?:\\[[0-?]*[ 
 /** The rest of a color or cursor code: parameters and intermediates, then a final character if it is there. */
 export const escapeCodeRest = /^[0-?]*[ -/]*[@-~]?/;
 
-/** The opening line of a fenced block: indent or quote markers, three or more fence characters, the rest. */
-export const openingFenceLine = /^((?:[ \t]|>[ \t]?)*)(`{3,}|~{3,})([^\r]*)$/;
-
 /** One run of white space characters. */
 export const whitespaceRun = /\s+/;
 
@@ -32,3 +29,6 @@ export const languageSettingKey = /^languages\.(\d+)\.(\w+)$/;
 
 /** A file extension without the dot, such as `java` or `c++`. */
 export const fileExtension = /^[A-Za-z0-9_+-]+$/;
+
+/** One line break in any of the three common forms. */
+export const lineBreak = /\r\n|\r|\n/;

@@ -34,4 +34,11 @@ describe('barPositions', () => {
 			note.indexOf('```\r\nafter') + 3,
 		);
 	});
+
+	it('handles a note whose lines end in a lone carriage return', () => {
+		const note = 'a\r```python\rx\r```\rafter';
+		expect(barPositions(note, languages)).toEqual([
+			{ index: 0, language: 'python', afterOffset: note.indexOf('```\rafter') + 3 },
+		]);
+	});
 });

@@ -19,6 +19,7 @@ describe('readSettingValue', () => {
 		['an optional field that is set', 'languages.0.serverCommand', 'srv'],
 		['an optional field that is missing', 'languages.1.serverCommand', ''],
 		['a plain setting', 'maxOutputLines', 5000],
+		['a switch', 'wrapLines', true],
 		['an unknown key', 'nothing', undefined],
 		['a language that does not exist', 'languages.9.command', undefined],
 		['an unknown language field', 'languages.0.env', undefined],
@@ -65,5 +66,13 @@ describe('writeSettingValue', () => {
 		const before = JSON.stringify(value);
 		writeSettingValue(value, key, input);
 		expect(JSON.stringify(value)).toBe(before);
+	});
+
+	it('writes a switch only with true or false', () => {
+		const value = settings();
+		writeSettingValue(value, 'showLineNumbers', false);
+		expect(value.showLineNumbers).toBe(false);
+		writeSettingValue(value, 'showLineNumbers', 'yes');
+		expect(value.showLineNumbers).toBe(false);
 	});
 });

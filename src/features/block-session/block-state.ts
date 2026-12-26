@@ -17,6 +17,7 @@ export type BlockEvent =
 	| { kind: 'state'; state: BlockState }
 	| { kind: 'output'; stream: 'stdout' | 'stderr'; text: string }
 	| { kind: 'input'; text: string }
+	| { kind: 'input-closed' }
 	| { kind: 'cleared' };
 
 export interface Scheduler {

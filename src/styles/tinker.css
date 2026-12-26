@@ -1,21 +1,95 @@
+/* Tinker run bar and terminal. One box under the code block, sized in the same steps as the editor. */
+.tinker-bar,
+.cm-line.tinker-code-line {
+	--tinker-gutter: calc(var(--size-4-9) + var(--size-4-1));
+	--tinker-pad: var(--size-4-3);
+}
+
 .tinker-bar {
-	margin: var(--size-4-1) 0 var(--size-4-3);
+	margin: 0 0 var(--size-4-3);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
+	background: var(--code-background);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-top-color: var(--background-modifier-border);
+	border-radius: 0 0 var(--radius-s) var(--radius-s);
 }
 
 .tinker-controls {
 	display: flex;
 	align-items: center;
-	gap: var(--size-4-2);
-	padding: var(--size-4-1) 0;
+	gap: 2px;
+	box-sizing: border-box;
+	min-height: 30px;
+	padding: var(--size-4-1) var(--tinker-pad) var(--size-4-1) var(--size-4-2);
 }
 
-.tinker-button {
+.tinker-bar .tinker-button {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-s);
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
 	cursor: pointer;
 }
 
+.tinker-bar .tinker-button:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.tinker-bar .tinker-button.tinker-run {
+	color: var(--text-normal);
+}
+
+.tinker-bar .tinker-button.tinker-run:hover,
+.tinker-bar .tinker-button.tinker-run:focus-visible {
+	color: var(--text-accent);
+}
+
+.tinker-bar .tinker-button.tinker-clear {
+	margin-left: var(--size-4-3);
+}
+
+.tinker-bar .tinker-button.tinker-stop {
+	color: var(--text-error);
+}
+
+.tinker-icon {
+	width: 15px;
+	height: 15px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.tinker-language {
+	margin-left: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	user-select: none;
+}
+
+.tinker-result {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	min-width: 0;
+	margin-left: auto;
+}
+
 .tinker-status {
+	min-width: 0;
 	color: var(--text-muted);
 }
 
@@ -23,33 +97,76 @@
 	color: var(--text-error);
 }
 
+.tinker-mark {
+	display: flex;
+	align-items: center;
+}
+
+.tinker-mark-ok {
+	color: var(--color-green);
+}
+
+.tinker-mark-error {
+	color: var(--text-error);
+}
+
+.tinker-mark-running::before,
+.tinker-mark-waiting::before {
+	content: '';
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+}
+
+.tinker-mark-waiting::before {
+	animation: tinker-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes tinker-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tinker-mark-waiting::before {
+		animation: none;
+	}
+}
+
 .tinker-terminal {
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
-	background: var(--background-secondary);
+	position: relative;
+	border-top: var(--border-width) solid var(--background-modifier-border);
+	cursor: text;
 }
 
 .tinker-output {
-	max-height: calc(var(--tinker-terminal-lines, 16) * 1.4em + var(--size-4-3));
+	max-height: calc(var(--tinker-terminal-lines, 16) * 1.5em + var(--size-4-3));
 	overflow: auto;
-	padding: var(--size-4-1) var(--size-4-2);
+	box-sizing: border-box;
+	padding: 6px var(--tinker-pad);
 	font-family: var(--font-monospace);
 	font-size: var(--font-smaller);
-	line-height: 1.4;
+	line-height: 1.5;
 	white-space: pre-wrap;
 	word-break: break-word;
 	user-select: text;
 }
 
 .tinker-output:focus-visible,
-.tinker-input-field:focus-visible,
-.tinker-button:focus-visible {
+.tinker-bar .tinker-button:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
-	outline-offset: 1px;
+	outline-offset: -2px;
+}
+
+.tinker-output.tinker-nowrap {
+	white-space: pre;
+	word-break: normal;
 }
 
 .tinker-line {
-	min-height: 1.4em;
+	min-height: 1.5em;
 }
 
 .tinker-stderr {
@@ -65,33 +182,108 @@
 	font-style: italic;
 }
 
-.tinker-input {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-	margin-top: var(--size-4-1);
+.tinker-terminal.tinker-waiting {
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+	border-radius: 0 0 var(--radius-s) var(--radius-s);
 }
 
-.tinker-button[hidden],
-.tinker-input[hidden] {
+.tinker-terminal:focus-within {
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border-focus);
+	border-radius: 0 0 var(--radius-s) var(--radius-s);
+}
+
+.tinker-visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.tinker-draft {
+	user-select: none;
+}
+
+.tinker-bar .tinker-button[hidden] {
 	display: none;
 }
 
-.tinker-input-label {
-	color: var(--text-muted);
+/* Takes and paste. Never seen: the output surface draws what is typed. */
+.tinker-capture {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	border: 0;
+	opacity: 0;
+	resize: none;
+	overflow: hidden;
 }
 
-.tinker-input-field {
-	flex: 1;
-	font-family: var(--font-monospace);
+.tinker-caret {
+	display: inline-block;
+	width: 0.55em;
+	height: 1.15em;
+	margin-left: 1px;
+	vertical-align: text-bottom;
+	box-sizing: border-box;
+	border: 1px solid var(--text-faint);
 }
 
-.tinker-input.tinker-waiting .tinker-input-field {
+.tinker-terminal:not(.tinker-waiting, :focus-within) .tinker-caret {
+	visibility: hidden;
+}
+
+.tinker-terminal:focus-within .tinker-caret {
+	background: var(--interactive-accent);
 	border-color: var(--interactive-accent);
-	box-shadow: 0 0 0 1px var(--interactive-accent);
+	animation: tinker-blink 1s steps(1) infinite;
+}
+
+@keyframes tinker-blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tinker-terminal:focus-within .tinker-caret {
+		animation: none;
+	}
 }
 
 .tinker-problems {
 	color: var(--text-error);
 	font-size: var(--font-ui-smaller);
+}
+
+/*
+ * Line numbers of runnable blocks while editing. Drawn by CSS, so they never reach the clipboard.
+ * The class is repeated to outweigh the theme's rules for code lines without using !important.
+ */
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line[data-tinker-line] {
+	position: relative;
+	padding-left: calc(var(--tinker-gutter) + var(--tinker-pad));
+}
+
+.cm-line.tinker-code-line[data-tinker-line]::before {
+	content: attr(data-tinker-line);
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	width: var(--tinker-gutter);
+	height: 100%;
+	padding-right: var(--size-4-2);
+	text-align: right;
+	color: var(--text-muted);
+	border-right: var(--border-width) solid var(--background-modifier-border);
+	user-select: none;
+	pointer-events: none;
+}
+
+.cm-line.tinker-code-line.tinker-code-line.tinker-code-line.tinker-code-nowrap {
+	white-space: pre;
 }

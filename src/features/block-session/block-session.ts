@@ -27,6 +27,11 @@ export class BlockSession {
 		this.log = new OutputLog(options.maxLines);
 	}
 
+	/** True while the program runs and its input has not been ended. */
+	get inputOpen(): boolean {
+		return this.state.kind === 'running' && !this.inputClosed;
+	}
+
 	subscribe(listener: Listener): () => void {
 		this.listeners.add(listener);
 		return () => this.listeners.delete(listener);
@@ -88,6 +93,7 @@ export class BlockSession {
 		this.handle.closeInput();
 		this.cancelWaitingCheck();
 		this.setWaiting(false);
+		this.emit({ kind: 'input-closed' });
 	}
 
 	clear(): void {
