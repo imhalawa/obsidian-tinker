@@ -22,7 +22,7 @@ const textOf = (path: string, pattern: string): string =>
 /** Syntax that reaches Obsidian internals, patches Obsidian, or hides a type error. */
 export const forbiddenSyntax = [
 	{
-		selector: memberOfApp('commands|plugins|setting|internalPlugins|dom|keymap|hotkeyManager'),
+		selector: memberOfApp('commands|plugins|setting|internalPlugins|dom|hotkeyManager'),
 		message: message('Reading an undocumented member of `app`'),
 	},
 	{

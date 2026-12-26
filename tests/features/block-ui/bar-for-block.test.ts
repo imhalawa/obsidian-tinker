@@ -41,6 +41,7 @@ function setup() {
 		directory,
 		getSettings: () => settings,
 		setTooltip: () => undefined,
+		holdKeys: () => () => undefined,
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
