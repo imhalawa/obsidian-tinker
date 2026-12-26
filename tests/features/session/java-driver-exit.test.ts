@@ -224,3 +224,53 @@ describe('Java driver: when Tinker goes away', () => {
 		expect(isAlive(pid)).toBe(false);
 	});
 });
+
+describe('Java driver: when Tinker crashes', () => {
+	const WAIT_FOR_START = 'System.out.println("started");';
+	// Each state is one where the Java process of the session does not end by itself
+	// when its connection to the driver breaks.
+	it.each([
+		['a busy loop', `${WAIT_FOR_START}\nwhile (true) {}`],
+		[
+			'a busy thread of the block',
+			`new Thread(() -> { while (true) {} }).start();\n${WAIT_FOR_START}`,
+		],
+		[
+			'a shutdown hook that never ends',
+			`Runtime.getRuntime().addShutdownHook(new Thread(() -> { while (true) {} }));\n${WAIT_FOR_START}`,
+		],
+		[
+			'a lock that a thread holds',
+			[
+				'Object lock = new Object();',
+				'var held = new CountDownLatch(1);',
+				'var holder = new Thread(() -> { synchronized (lock) { held.countDown(); try { Thread.sleep(600000); } catch (Exception e) {} } });',
+				'holder.start();',
+				'held.await();',
+				WAIT_FOR_START,
+				'synchronized (lock) { }',
+			].join('\n'),
+		],
+	])(
+		'leaves no Java process of the session behind with %s',
+		async (_name, code) => {
+			const driver = await startReady();
+			const pid = await remotePid(driver);
+			const since = driver.messages.length;
+			driver.send({ type: 'run', id: 'crash', code });
+			await driver.waitFor(
+				(message) => message.type === 'out' && message.text.includes('started'),
+				since,
+			);
+			driver.kill('SIGKILL');
+			await driver.exited;
+			try {
+				await waitUntil(() => !isAlive(pid), 3000);
+			} finally {
+				if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+			}
+			expect(isAlive(pid)).toBe(false);
+		},
+		20000,
+	);
+});
