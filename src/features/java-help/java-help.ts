@@ -3,12 +3,16 @@ import {
 	createLspClient,
 	EngineUnavailableError,
 	parseCompletions,
+	parseHover,
 	parsePublishedDiagnostics,
+	parseSignatureHelp,
 	type Completion,
 	type Diagnostic,
 	type EngineHost,
+	type Hover,
 	type LspClient,
 	type Position,
+	type SignatureHelp,
 	type Transport,
 } from '../lsp';
 import type { JavaCheckResult } from './check-java';
@@ -18,6 +22,8 @@ export const minimumJava = 25;
 /** The popup does not wait for a helper that is starting, and only briefly for its answer. */
 const defaultStartWaitMs = 100;
 const defaultAnswerWaitMs = 1000;
+/** Nothing stands in for hover and signature help, so they wait longer for a starting helper. */
+const defaultHelpStartWaitMs = 5000;
 const stoppedText =
 	'Java help stopped. Tinker tries again when you edit a Java block after a minute.';
 const notStartedText = 'Java help could not start. Tinker tries again when you edit a Java block.';
@@ -29,7 +35,7 @@ export interface JavaText {
 }
 
 /** A place in the joined text. */
-export interface JavaCompletionRequest extends JavaText {
+export interface JavaPositionRequest extends JavaText {
 	position: Position;
 }
 
@@ -52,7 +58,14 @@ export interface JavaHelp {
 		onErrors: (diagnostics: Diagnostic[], request: Request) => void,
 	): JavaDocument<Request>;
 	/** What can be written there, or null while the helper cannot say soon enough. Starts it. */
-	complete(request: JavaCompletionRequest): Promise<JavaCompletions | null>;
+	complete(request: JavaPositionRequest): Promise<JavaCompletions | null>;
+	/**
+	 * What the name at this place is, or null. Without `start` it answers only when an edit or an
+	 * earlier request has started the helper, so resting the pointer on a note starts nothing.
+	 */
+	hover(request: JavaPositionRequest, options: { start: boolean }): Promise<Hover | null>;
+	/** What the call around this place can mean, or null. Starts the helper. */
+	signatureHelp(request: JavaPositionRequest): Promise<SignatureHelp | null>;
 	/** Why there is no Java help for the configured command, or null. */
 	status(): string | null;
 	dispose(): void;
@@ -64,6 +77,7 @@ export interface JavaHelpOptions {
 	check: (command: string) => Promise<JavaCheckResult>;
 	createHost: (java: string) => EngineHost;
 	startWaitMs?: number;
+	helpStartWaitMs?: number;
 	answerWaitMs?: number;
 }
 
@@ -100,9 +114,9 @@ interface OpenDocument {
 }
 
 /**
- * The one connection to the Java helper, for errors and completion. It keeps the helper told about
- * the blocks being edited, and hands back what it finds. Java is checked and started by the first
- * check() or complete() only, so opening a note starts nothing.
+ * The one connection to the Java helper. It keeps the helper told about the blocks being edited,
+ * and hands back what it finds. Java is checked and started by a check or a request only, so
+ * opening a note starts nothing.
  */
 export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 	const documents = new Map<string, OpenDocument>();
@@ -222,35 +236,50 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 		};
 	}
 
-	async function complete({
-		text,
-		startLines,
-		position,
-	}: JavaCompletionRequest): Promise<JavaCompletions | null> {
+	/** Asks about one place in a text, or null when the helper cannot say soon enough. */
+	async function ask(
+		method: string,
+		{ text, startLines, position }: JavaPositionRequest,
+		startWaitMs: number,
+	): Promise<{ major: number; result: unknown } | null> {
 		const command = options.command();
 		if (command === undefined || disposed) return null;
-		const starting = clientFor(command);
-		const connected = await within(options.startWaitMs ?? defaultStartWaitMs, starting);
+		const connected = await within(startWaitMs, clientFor(command));
 		if (!connected || disposed) return null;
 		const { client, major } = connected;
 		// A text of its own, so the errors of an editor are not disturbed.
-		const uri = `file:///tinker-completion-${++asked}.java`;
+		const uri = `file:///tinker-request-${++asked}.java`;
 		client.notify('tinker/blocks', { uri, startLines });
 		client.didOpen(uri, 'java', text);
-		const answer = client.request('textDocument/completion', {
-			textDocument: { uri },
-			position,
-		});
+		const answer = client.request(method, { textDocument: { uri }, position });
 		// The helper reads in order, so it has the text until it has answered. Closed before its
 		// errors are due, so none are worked out.
 		client.didClose(uri);
 		const result = await within(options.answerWaitMs ?? defaultAnswerWaitMs, answer);
-		return result === null || disposed ? null : { major, items: parseCompletions(result) };
+		return result === null || disposed ? null : { major, result };
 	}
+
+	const helpStartWaitMs = options.helpStartWaitMs ?? defaultHelpStartWaitMs;
 
 	return {
 		open,
-		complete,
+		async complete(request) {
+			const answer = await ask(
+				'textDocument/completion',
+				request,
+				options.startWaitMs ?? defaultStartWaitMs,
+			);
+			return answer && { major: answer.major, items: parseCompletions(answer.result) };
+		},
+		async hover(request, { start }) {
+			if (!start && !connection) return null;
+			const answer = await ask('textDocument/hover', request, helpStartWaitMs);
+			return answer && parseHover(answer.result);
+		},
+		async signatureHelp(request) {
+			const answer = await ask('textDocument/signatureHelp', request, helpStartWaitMs);
+			return answer && parseSignatureHelp(answer.result);
+		},
 		status: () => (problem && problem.command === options.command() ? problem.text : null),
 		dispose() {
 			disposed = true;
