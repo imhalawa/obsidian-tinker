@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { parseKey } from './keys';
 import { ObsidianApp, waitFor } from './obsidian-app';
 
 // Only the bars of the note in the most recent tab, so notes in other tabs do not count, and only
@@ -26,6 +27,26 @@ export class TinkerPage {
 		await this.app.evaluate(`(async () => {
 			const plugin = app.plugins.plugins.tinker;
 			plugin.settings.languages.push(${JSON.stringify(entry)});
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/** Accepts the first-run notice, so a block can run. */
+	async acceptNotice(): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.noticeAccepted = true;
+			await plugin.saveSettings();
+			return true;
+		})()`);
+	}
+
+	/** Turns line wrapping on or off in the plugin's settings, as the settings tab does. */
+	async setWrapLines(wrap: boolean): Promise<void> {
+		await this.app.evaluate(`(async () => {
+			const plugin = app.plugins.plugins.tinker;
+			plugin.settings.wrapLines = ${wrap};
 			await plugin.saveSettings();
 			return true;
 		})()`);
@@ -175,6 +196,53 @@ export class TinkerPage {
 			field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 			return true;
 		})()`);
+	}
+
+	/** Puts the keyboard focus in the output box of the nth bar. */
+	async focusOutput(bar = 0): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const output = ${BARS}[${bar}].querySelector(".tinker-output");
+			output.focus();
+			return activeDocument.activeElement === output;
+		})()`);
+	}
+
+	/** True when the keyboard focus is inside a terminal box. */
+	focusInTerminal(): Promise<boolean> {
+		return this.app.evaluate(
+			'!!activeDocument.activeElement && !!activeDocument.activeElement.closest(".tinker-terminal")',
+		);
+	}
+
+	/** The text of the note in the editing view, as the editor holds it. */
+	noteText(): Promise<string> {
+		return this.app.evaluate('app.workspace.getMostRecentLeaf().view.editor.getValue()');
+	}
+
+	/** Presses real keys one after the other, such as `a`, `Enter` or `Ctrl+Shift+K`. */
+	async pressKeys(...specs: string[]): Promise<void> {
+		for (const spec of specs) {
+			const press = parseKey(spec);
+			await this.app.key(press.key, press.code, press.keyCode, press.text, press.modifiers);
+		}
+	}
+
+	/** Sends a paste event with this text to the focused element, as a real paste would. */
+	async paste(text: string): Promise<void> {
+		await this.app.evaluate(`(() => {
+			const target = activeDocument.activeElement;
+			const data = new DataTransfer();
+			data.setData("text/plain", ${JSON.stringify(text)});
+			target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+			return true;
+		})()`);
+	}
+
+	/** Runs a script in the nth output box and returns what it gives back. */
+	outputProperty<T>(expression: string, bar = 0): Promise<T> {
+		return this.app.evaluate<T>(
+			`(() => { const output = ${BARS}[${bar}].querySelector(".tinker-output"); return ${expression}; })()`,
+		);
 	}
 
 	/** Saves a screenshot under docs/screenshots in the current theme. */
