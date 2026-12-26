@@ -40,16 +40,19 @@ const LOOP = 'int kept = 7;\nSystem.out.println("started");\nwhile (true) {}';
 const DEADLOCK = [
 	'int kept = 7;',
 	'Object a = new Object();',
-	'Object b = new Object();',
-	'void sleep(int millis) { try { Thread.sleep(millis); } catch (InterruptedException e) {} }',
-	'var first = new Thread(() -> { synchronized (a) { sleep(200); synchronized (b) {} } });',
-	'var second = new Thread(() -> { synchronized (b) { sleep(200); synchronized (a) {} } });',
+	'Object b = new Object(); var bothHold = new CountDownLatch(2);',
+	'void meet() { bothHold.countDown(); try { bothHold.await(); } catch (InterruptedException e) {} }',
+	'var first = new Thread(() -> { synchronized (a) { meet(); synchronized (b) {} } });',
+	'var second = new Thread(() -> { synchronized (b) { meet(); synchronized (a) {} } });',
 	'first.start();',
 	'second.start();',
 	'System.out.println("started");',
 	'first.join();',
 	'second.join();',
 ].join('\n');
+
+const THREADS_LEFT =
+	'Some threads started by this block are still running (for example a deadlock). Restart the session to clear them.';
 
 /** Every case: the block ends with an `Interrupted` error that points into the block. */
 const blocks: readonly (readonly [string, string, readonly number[]])[] = [
@@ -190,5 +193,42 @@ describe('Java driver: interrupt', () => {
 		);
 		expect(errorsOf(messages)[0]).toMatchObject({ kind: 'Interrupted', line: 2 });
 		expect(plainValuesOf(await driver.run('1 + 2'))).toEqual(['3']);
+	});
+});
+
+describe('Java driver: threads left behind by an interrupted block', () => {
+	it('says so after a deadlock, in the text of the error', async () => {
+		const driver = await startReady();
+		const messages = await interruptWhenRunning(driver, DEADLOCK);
+		const [error] = errorsOf(messages);
+		expect(error?.text).toMatch(/^Interrupted\n {4}at \(block 1, line 1[01]\)\n/);
+		expect(error?.text.endsWith(`\n${THREADS_LEFT}`)).toBe(true);
+	});
+
+	it.each([
+		['an endless loop', LOOP],
+		[
+			'a parallel stream',
+			'System.out.println("started");\nIntStream.range(0, Integer.MAX_VALUE).parallel().map(x -> x * 2).sum();',
+		],
+	])('says nothing about threads after %s', async (_name, code) => {
+		const driver = await startReady();
+		const messages = await interruptWhenRunning(driver, code);
+		expect(errorsOf(messages)[0]?.text).not.toContain('threads');
+	});
+
+	it('does not count a thread of an earlier block', async () => {
+		const driver = await startReady();
+		await driver.run(
+			'var earlier = new Thread(() -> { try { Thread.sleep(600000); } catch (InterruptedException e) {} });\nearlier.setDaemon(true);\nearlier.start();',
+		);
+		const messages = await interruptWhenRunning(driver, LOOP);
+		expect(errorsOf(messages)[0]?.text).not.toContain('threads');
+	});
+
+	it('keeps working after the note', async () => {
+		const driver = await startReady();
+		await interruptWhenRunning(driver, DEADLOCK);
+		expect(plainValuesOf(await driver.run('kept'))).toEqual(['7']);
 	});
 });
