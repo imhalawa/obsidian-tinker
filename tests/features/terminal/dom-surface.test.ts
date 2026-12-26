@@ -153,6 +153,17 @@ describe('DOM output surface', () => {
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd…');
 	});
 
+	it('shows typed input after an output line was cut', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcdefgh');
+		surface.write('input', 'yes');
+		expect(
+			[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent),
+		).toEqual(['abcde…', 'yes']);
+	});
+
 	it('keeps a pending carriage return when typed input is echoed', () => {
 		const { surface, lines } = setup();
 		surface.write('stdout', 'Progress 10%\r');

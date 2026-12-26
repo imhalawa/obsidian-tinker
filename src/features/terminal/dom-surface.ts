@@ -103,6 +103,8 @@ export function createDomSurface(
 
 	const append = (stream: Stream, text: string) => {
 		if (open && open.stream !== stream && stream !== 'input') open = null;
+		// Typed text must show, so it starts its own line after a cut one.
+		if (open?.cut && stream === 'input') open = null;
 		const line = open ?? { element: newLine(), stream, length: 0, cut: false };
 		open = line;
 		if (text === '') return;
