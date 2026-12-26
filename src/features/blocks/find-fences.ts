@@ -27,40 +27,67 @@ interface OpenFence {
 
 const tabWidth = 4;
 
-function columnsOf(whitespace: string): number {
-	let columns = 0;
-	for (const character of whitespace) columns += character === '\t' ? tabWidth : 1;
-	return columns;
+/** A piece of a line and the column where it starts, so tabs reach the right tab stop. */
+interface Remainder {
+	text: string;
+	column: number;
+}
+
+function columnAfter(column: number, character: string): number {
+	return character === '\t' ? column + tabWidth - (column % tabWidth) : column + 1;
+}
+
+function columnsOf(text: string, startColumn: number): number {
+	let column = startColumn;
+	for (const character of text) column = columnAfter(column, character);
+	return column - startColumn;
+}
+
+/** Removes one quote marker and the space after it, or returns null when there is none. */
+function withoutQuote(from: Remainder): Remainder | null {
+	let column = from.column;
+	let start = 0;
+	while (from.text.charAt(start) === ' ' || from.text.charAt(start) === '\t') {
+		column = columnAfter(column, from.text.charAt(start));
+		start++;
+	}
+	if (from.text.charAt(start) !== '>') return null;
+	column++;
+	const text = from.text.slice(start + 1);
+	if (text.startsWith(' ')) return { text: text.slice(1), column: column + 1 };
+	if (text.startsWith('\t')) {
+		const width = columnAfter(column, '\t') - column;
+		return { text: ' '.repeat(width - 1) + text.slice(1), column: column + 1 };
+	}
+	return { text, column };
 }
 
 /** Removes `depth` quote markers from the start of a line, or returns null when it has fewer. */
-function withoutQuotes(line: string, depth: number): string | null {
-	let rest = line;
-	for (let marker = 0; marker < depth; marker++) {
-		rest = rest.trimStart();
-		if (!rest.startsWith('>')) return null;
-		rest = rest.slice(1);
-		if (rest.startsWith(' ')) rest = rest.slice(1);
-	}
+function withoutQuotes(line: string, depth: number): Remainder | null {
+	let rest: Remainder | null = { text: line, column: 0 };
+	for (let marker = 0; marker < depth && rest; marker++) rest = withoutQuote(rest);
 	return rest;
 }
 
-/** Removes up to `columns` columns of leading white space. */
-function withoutIndent(line: string, columns: number): string {
-	let remaining = columns;
+/** Removes up to `columns` columns of leading white space. A tab cut in the middle becomes spaces. */
+function withoutIndent(from: Remainder, columns: number): string {
+	let column = from.column;
+	const end = from.column + columns;
 	let start = 0;
-	while (remaining > 0 && start < line.length) {
-		const character = line.charAt(start);
-		if (character === ' ') remaining -= 1;
-		else if (character === '\t') remaining -= tabWidth;
-		else break;
+	while (column < end && start < from.text.length) {
+		const character = from.text.charAt(start);
+		if (character !== ' ' && character !== '\t') break;
+		const next = columnAfter(column, character);
+		if (next > end) return ' '.repeat(next - end) + from.text.slice(start + 1);
+		column = next;
 		start++;
 	}
-	return line.slice(start);
+	return from.text.slice(start);
 }
 
-function leadingWhitespace(line: string): string {
-	return line.slice(0, line.length - line.trimStart().length);
+function leadingColumns(from: Remainder): number {
+	const whitespace = from.text.slice(0, from.text.length - from.text.trimStart().length);
+	return columnsOf(whitespace, from.column);
 }
 
 function parseOpening(line: string): OpenFence | null {
@@ -70,8 +97,9 @@ function parseOpening(line: string): OpenFence | null {
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
 	const quoteDepth = [...prefix].filter((character) => character === '>').length;
-	const afterQuotes = withoutQuotes(prefix, quoteDepth) ?? '';
-	return { marker, prefix, infoString, quoteDepth, indent: columnsOf(afterQuotes) };
+	const afterQuotes = withoutQuotes(prefix, quoteDepth) ?? { text: '', column: 0 };
+	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
+	return { marker, prefix, infoString, quoteDepth, indent };
 }
 
 const maxClosingIndent = 3;
@@ -79,14 +107,14 @@ const maxClosingIndent = 3;
 function closes(open: OpenFence, line: string): boolean {
 	const rest = withoutQuotes(line, open.quoteDepth);
 	if (rest === null) return false;
-	if (columnsOf(leadingWhitespace(rest)) > open.indent + maxClosingIndent) return false;
-	const fence = rest.trim();
+	if (leadingColumns(rest) > open.indent + maxClosingIndent) return false;
+	const fence = rest.text.trim();
 	const fenceCharacter = open.marker.charAt(0);
 	return fence.length >= open.marker.length && [...fence].every((c) => c === fenceCharacter);
 }
 
 function stripPrefix(line: string, open: OpenFence): string {
-	const rest = withoutQuotes(line, open.quoteDepth) ?? line;
+	const rest = withoutQuotes(line, open.quoteDepth) ?? { text: line, column: 0 };
 	return withoutIndent(rest, open.indent);
 }
 

@@ -123,4 +123,14 @@ describe('findFences', () => {
 		const fences = findFences(['> ```js', '> a', '> ```'].join('\n'));
 		expect(fences[0]).toMatchObject({ language: 'js', body: 'a', closeLine: 2 });
 	});
+
+	it('measures a tab up to the next multiple of four columns', () => {
+		const note = ['- item', '  ```py', 'x', ' \t ```'].join('\n');
+		expect(findFences(note)[0]).toMatchObject({ body: 'x', closeLine: 3 });
+	});
+
+	it('keeps the columns of a tab that is only partly removed as spaces', () => {
+		const note = ['- item', '  ```py', '\tx', '  ```'].join('\n');
+		expect(findFences(note)[0]?.body).toBe('  x');
+	});
 });
