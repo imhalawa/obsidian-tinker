@@ -2,8 +2,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ObsidianApp, waitFor } from './obsidian-app';
 
-// Only the bars of the note in the most recent tab, so notes in other tabs do not count.
-const BARS = 'app.workspace.getMostRecentLeaf().view.containerEl.querySelectorAll(".tinker-bar")';
+// Only the bars of the note in the most recent tab, so notes in other tabs do not count, and only
+// those of the mode on screen: the editor keeps its bars while reading view shows its own.
+const BARS =
+	'(() => { const view = app.workspace.getMostRecentLeaf().view; const area = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor"); return area ? area.querySelectorAll(".tinker-bar") : []; })()';
 
 /** Helpers that drive Tinker's own elements. They only touch what the plugin created. */
 export class TinkerPage {
