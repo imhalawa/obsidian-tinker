@@ -323,6 +323,9 @@ export function createRunBar(context: RunBarContext): RunBar {
 			return;
 		} else if (event.kind === 'cleared') {
 			hasOutput = false;
+			// Removing a focused element sends no focusout in Chromium, so let go of the keys here.
+			terminalRegion.querySelector<HTMLElement>(':focus')?.blur();
+			letGoOfKeys();
 			// A new surface picks up the current limits from the settings.
 			surface?.dispose();
 			surface = null;

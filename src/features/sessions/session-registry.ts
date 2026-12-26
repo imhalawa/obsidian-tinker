@@ -10,7 +10,8 @@ export interface SessionRegistryDependencies {
 	workingDirectory(): string;
 	store: SavedOutputStore;
 	persist(): void;
-	/** True while a bar of the block is on screen, in any view. Such a session is never let go. */
+	/** Paths of the notes open in any pane right now. Read again before a session is let go. */
+	openPaths(): ReadonlySet<string>;
 	now(): number;
 	scheduler: Scheduler;
 	start(request: RunRequest, listeners: RunListeners): RunHandle;
@@ -211,17 +212,23 @@ export class SessionRegistry {
 	private letGo(slot: Slot): void {
 		const key = keyOf(slot.path, slot.index);
 		if (this.slots.get(key) !== slot || slot.holds > 0) return;
+		// The note may have been opened again while the stopped run was being saved.
+		if (this.dependencies.openPaths().has(slot.path)) return;
 		if (slot.session.state.kind === 'running') return;
 		slot.session.dispose();
 		this.slots.delete(key);
 	}
 
-	/** Saves what running programs printed so far, as stopped runs, for an unload that cannot wait. */
+	/**
+	 * Saves what running programs printed so far, as stopped runs, for an unload that cannot
+	 * wait. A run that ended but is not saved yet is saved with its real result.
+	 */
 	snapshotRunning(): void {
 		for (const slot of this.slots.values()) {
 			const code = slot.runCode;
 			const { state } = slot.session;
-			if (state.kind === 'running' && code !== undefined)
+			if (code === undefined) continue;
+			if (state.kind === 'running')
 				this.dependencies.store.save(slot.path, slot.index, {
 					codeHash: hashCode(code),
 					exitCode: null,
@@ -229,6 +236,7 @@ export class SessionRegistry {
 					savedAt: this.dependencies.now(),
 					lines: slot.session.log.lines(),
 				});
+			else if (slot.saving) this.storeResult(slot, code);
 		}
 	}
 
@@ -282,10 +290,15 @@ export class SessionRegistry {
 
 	private saveResult(session: BlockSession, code: string): void {
 		const slot = [...this.slots.values()].find((candidate) => candidate.session === session);
-		if (!slot) return;
+		if (slot && this.storeResult(slot, code)) this.dependencies.persist();
+	}
+
+	/** Puts the result of an ended run in the store. False when the run has not ended. */
+	private storeResult(slot: Slot, code: string): boolean {
+		const { session } = slot;
 		const { state } = session;
 		if (state.kind !== 'finished' && state.kind !== 'failed' && state.kind !== 'stopped')
-			return;
+			return false;
 		this.dependencies.store.save(slot.path, slot.index, {
 			codeHash: hashCode(code),
 			exitCode: state.kind === 'stopped' ? null : state.exitCode,
@@ -294,6 +307,6 @@ export class SessionRegistry {
 			savedAt: this.dependencies.now(),
 			lines: session.log.lines(),
 		});
-		this.dependencies.persist();
+		return true;
 	}
 }

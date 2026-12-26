@@ -754,6 +754,14 @@ describe('run bar', () => {
 			expect(keys).toEqual({ held: 1, released: 1 });
 		});
 
+		it('releases the keys when another view clears the output while it has focus', async () => {
+			const { field, session, end, keys } = running();
+			focusIn(field);
+			await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+			session.clear();
+			expect(keys).toEqual({ held: 1, released: 1 });
+		});
+
 		it('releases nothing when the bar is removed without focus', () => {
 			const { bar, keys } = running();
 			bar.dispose();

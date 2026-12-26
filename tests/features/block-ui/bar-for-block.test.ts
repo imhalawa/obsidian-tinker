@@ -26,6 +26,7 @@ function setup() {
 		store,
 		persist: () => undefined,
 		now: () => 1,
+		openPaths: () => new Set<string>(),
 		scheduler: { now: () => 0, setTimer: () => 1, clearTimer: () => undefined },
 		start: (request: RunRequest, listeners: RunListeners): RunHandle => {
 			runs.push(request.code);

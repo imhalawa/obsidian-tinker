@@ -68,6 +68,7 @@ export default class TinkerPlugin extends Plugin {
 				if (!this.unloaded && !this.dataUnreadable)
 					void this.saveAll().catch(() => this.warnNotSaved());
 			},
+			openPaths: () => this.openNotePaths(),
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,
@@ -137,11 +138,15 @@ export default class TinkerPlugin extends Plugin {
 
 	/** Stops the programs of notes that are no longer open and lets go of sessions nobody shows. */
 	private releaseClosedNotes(stopRunning: boolean): void {
+		this.registry?.stopClosedNotes(this.openNotePaths(), stopRunning);
+	}
+
+	private openNotePaths(): Set<string> {
 		const open = new Set<string>();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (leaf.view instanceof MarkdownView && leaf.view.file) open.add(leaf.view.file.path);
 		});
-		this.registry?.stopClosedNotes(open, stopRunning);
+		return open;
 	}
 
 	/** Saves the settings. Redraws the bars only when the set of languages changed. */

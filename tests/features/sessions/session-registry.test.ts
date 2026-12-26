@@ -16,6 +16,7 @@ function setup(options: { stuckBlocks?: string[] } = {}) {
 	let persisted = 0;
 	const clock = { now: 0 };
 	let stops = 0;
+	const open = new Set<string>();
 	const timers: { task: () => void; delay: number }[] = [];
 	const registry = new SessionRegistry({
 		getSettings: () => settings,
@@ -24,6 +25,7 @@ function setup(options: { stuckBlocks?: string[] } = {}) {
 		store,
 		persist: () => void persisted++,
 		now: () => 1000,
+		openPaths: () => open,
 		scheduler: {
 			now: () => clock.now,
 			setTimer: (task, delay) => (timers.push({ task, delay }), timers.length),
@@ -54,6 +56,7 @@ function setup(options: { stuckBlocks?: string[] } = {}) {
 		store,
 		started,
 		settings,
+		open,
 		clock,
 		timers,
 		stops: () => stops,
@@ -515,7 +518,14 @@ describe('SessionRegistry', () => {
 		registry.run('a.md', 0, 'java', 'code');
 		const session = registry.sessionFor('a.md', 0, 'code');
 		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 3 });
-		while (session.state.kind === 'running') await Promise.resolve();
+		await new Promise<void>((resolve) => {
+			const unsubscribe = session.subscribe((event) => {
+				if (event.kind === 'state' && event.state.kind === 'finished') {
+					unsubscribe();
+					resolve();
+				}
+			});
+		});
 		release();
 		registry.stopClosedNotes(new Set());
 		await vi.waitFor(() =>
@@ -523,6 +533,51 @@ describe('SessionRegistry', () => {
 		);
 		await Promise.resolve();
 		expect(registry.sessionFor('a.md', 0, 'code')).not.toBe(session);
+	});
+
+	it('saves the output of a run that ended before its save when the plugin unloads', async () => {
+		const { registry, started, store } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		started[0]?.listeners.onOutput('stdout', 'last words\n');
+		started[0]?.finish({ kind: 'exited', exitCode: 0, signal: null, durationMs: 3 });
+		await new Promise<void>((resolve) => {
+			const unsubscribe = session.subscribe((event) => {
+				if (event.kind === 'state' && event.state.kind === 'finished') {
+					unsubscribe();
+					resolve();
+				}
+			});
+		});
+		registry.snapshotRunning();
+		expect(store.find('a.md', 0, hashCode('code'))?.entry).toMatchObject({
+			exitCode: 0,
+			lines: [{ stream: 'stdout', text: 'last words' }],
+		});
+	});
+
+	it('keeps the session of a note that was opened again before its stopped run was saved', async () => {
+		const { registry, open } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		registry.stopClosedNotes(new Set());
+		open.add('a.md');
+		await session.settled();
+		await new Promise<void>((resolve) => setTimeout(resolve, 0));
+		expect(registry.sessionFor('a.md', 0, 'code')).toBe(session);
+	});
+
+	it('uses a changed waiting delay on a session that already exists', () => {
+		const { registry, started, settings, timers, clock } = setup();
+		registry.run('a.md', 0, 'java', 'code');
+		const session = registry.sessionFor('a.md', 0, 'code');
+		settings.waitingMilliseconds = 250;
+		started[0]?.listeners.onOutput('stdout', 'name? ');
+		const waiting = timers.find((timer) => timer.delay === 250);
+		expect(waiting).toBeDefined();
+		clock.now = 250;
+		waiting?.task();
+		expect(session.state).toMatchObject({ kind: 'running', waitingForInput: true });
 	});
 
 	it('registers one completion handler per run however often a stuck run is checked', async () => {
