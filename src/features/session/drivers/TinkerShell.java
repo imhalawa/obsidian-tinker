@@ -723,16 +723,23 @@ public final class TinkerShell {
 
     // ---------------------------------------------------------------- traces
 
-    /** Hides the inside of jshell in text that user code printed, such as a stack trace. */
+    /**
+     * Hides the inside of jshell in a stack trace that user code printed. Only a trace is touched:
+     * a header line such as `java.lang.IllegalStateException: closed`, then its `\tat` frames.
+     * Any other text stays as it is, even when it looks like a frame. One Traces per stream, as a
+     * trace can arrive in several writes.
+     */
     static final class Traces {
         private static final String WRAPPER = "REPL.$JShell$";
+        private static final java.util.regex.Pattern HEADER = java.util.regex.Pattern.compile(
+                "^(Exception in thread \"[^\"]*\" |Caused by: |\\tSuppressed: )?"
+                + "((?:[\\w$]+\\.)+[\\w$]+|[\\w$]*(?:Exception|Error|Throwable))(: .*)?$");
 
-        private Traces() {
-        }
+        private boolean inTrace;
 
         /** Cleans whole lines only. Text that does not end with a newline stays as it is. */
-        static String clean(String text) {
-            if (!text.endsWith("\n") || (!text.contains("\tat ") && !text.contains(WRAPPER))) {
+        String clean(String text) {
+            if (!text.endsWith("\n")) {
                 return text;
             }
             StringBuilder out = new StringBuilder(text.length());
@@ -740,9 +747,17 @@ public final class TinkerShell {
             // The last part, after the final newline, is empty: it is not a line.
             for (int i = 0; i < lines.length - 1; i++) {
                 String line = lines[i];
-                String cleaned = line.startsWith("\tat ") ? frame(line.substring(4)) : withoutWrapper(line);
-                if (cleaned != null) {
-                    out.append(cleaned).append('\n');
+                if (HEADER.matcher(line).matches() && !line.startsWith("\tat ")) {
+                    inTrace = true;
+                    out.append(withoutWrapper(line)).append('\n');
+                } else if (inTrace && line.startsWith("\tat ")) {
+                    String cleaned = frame(line.substring(4));
+                    if (cleaned != null) {
+                        out.append(cleaned).append('\n');
+                    }
+                } else {
+                    inTrace = inTrace && line.startsWith("\t");
+                    out.append(line).append('\n');
                 }
             }
             return out.toString();
@@ -874,6 +889,7 @@ public final class TinkerShell {
         private static final boolean WINDOWS_LINES = "\r\n".equals(System.lineSeparator());
         private final Output output;
         private final String stream;
+        private final Traces traces = new Traces();
         private byte[] carry = new byte[0];
 
         TextSink(Output output, String stream) {
@@ -910,7 +926,7 @@ public final class TinkerShell {
                 if (WINDOWS_LINES) {
                     text = text.replace("\r\n", "\n");
                 }
-                output.write(stream, Traces.clean(text));
+                output.write(stream, traces.clean(text));
             }
         }
     }

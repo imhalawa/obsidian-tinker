@@ -266,6 +266,21 @@ describe('Java driver: exceptions', () => {
 		expect(errorsOf(messages)).toEqual([]);
 	});
 
+	it('leaves ordinary output alone, even when it looks like a frame of jshell', async () => {
+		const driver = shared();
+		const messages = await driver.run(
+			[
+				'System.out.print("\\tat jdk.jshell/example\\n");',
+				'System.err.print("see REPL.$JShell$12.size\\n");',
+				'System.out.print("Hello\\n\\tat jdk.jshell/example\\n");',
+			].join('\n'),
+		);
+		expect(outOf(messages, 'stdout')).toBe(
+			'\tat jdk.jshell/example\nHello\n\tat jdk.jshell/example\n',
+		);
+		expect(outOf(messages, 'stderr')).toBe('see REPL.$JShell$12.size\n');
+	});
+
 	it('names a failing method of a class in a printed stack trace', async () => {
 		const driver = shared();
 		const messages = await driver.run(
