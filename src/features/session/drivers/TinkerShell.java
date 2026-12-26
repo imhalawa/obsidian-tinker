@@ -1261,6 +1261,9 @@ public final class TinkerShell {
         private void restart() {
             JShell old = shell;
             origins.clear();
+            // Snippets of the old shell mean nothing to the new one.
+            defined.clear();
+            waiting.clear();
             input.discard();
             synchronized (state) {
                 killed = false;

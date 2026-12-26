@@ -292,4 +292,13 @@ describe('Java driver: when Tinker crashes', () => {
 		},
 		20000,
 	);
+
+	it('restarts and still says done when a saved method waits and the block calls System.exit', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('void later() { missing(); }\nSystem.exit(1);');
+		expect(doneOf(messages)).toHaveLength(1);
+		expect(driver.rejected).toEqual([]);
+		const after = await runAfterTheEnd(driver);
+		expect(plainValuesOf(after)).toEqual(['2']);
+	});
 });
