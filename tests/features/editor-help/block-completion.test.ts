@@ -135,6 +135,31 @@ describe('blockCompletion', () => {
 		expect(result?.options.map((option) => option.boost)).toEqual([2, undefined]);
 	});
 
+	// With filter: false, CodeMirror lists the options as given and ignores boost.
+	it('lists higher ranks first and keeps the source order among equal ranks', async () => {
+		const source: CompletionSource = {
+			complete: () =>
+				Promise.resolve({
+					label: 'Test source',
+					items: [
+						{ label: 'pr_keyword', rank: 0 },
+						{ label: 'pr_unranked' },
+						{ label: 'pr_first', rank: 2 },
+						{ label: 'pr_earlier', rank: 1 },
+						{ label: 'PR_second', rank: 2 },
+					],
+				}),
+		};
+		const result = await ask(stateWith('```python\npr\n```', source), 12);
+		expect(result?.options.map((option) => option.label)).toEqual([
+			'pr_first',
+			'PR_second',
+			'pr_earlier',
+			'pr_keyword',
+			'pr_unranked',
+		]);
+	});
+
 	it('replaces the whole word when the cursor is inside it', async () => {
 		const text = '```python\ntotal = 1\ntotalx\n```';
 		const cursor = text.indexOf('totalx') + 2;

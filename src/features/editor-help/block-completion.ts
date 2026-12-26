@@ -76,7 +76,10 @@ export function blockCompletion(getSettings: () => BlockCompletionSettings): Ext
 		const { wordFrom, wordTo, ...request } = found;
 		const answer = await source.complete({ ...request, explicit: context.explicit });
 		if (!answer || answer.items.length === 0 || context.aborted) return null;
-		const options = answer.items.map((item): Completion => ({
+		// filter: false also makes CodeMirror list the options as given, without boost. The sort
+		// is stable, so equal ranks keep the order of the source.
+		const ranked = [...answer.items].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0));
+		const options = ranked.map((item): Completion => ({
 			label: item.label,
 			detail: item.detail,
 			type: item.kind,
