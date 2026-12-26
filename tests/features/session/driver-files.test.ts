@@ -55,6 +55,18 @@ describe('writeDriverFile', () => {
 		await written.remove();
 	});
 
+	it('does not reject when the folder cannot be removed, and tries the removal again first', async () => {
+		const refused: { path: string; retries: number | undefined }[] = [];
+		const written = await writeDriverFile('python', tempRoot, (path, options) => {
+			refused.push({ path: String(path), retries: options?.maxRetries });
+			return Promise.reject(new Error('EBUSY: resource busy or locked'));
+		});
+		await expect(written.remove()).resolves.toBeUndefined();
+		expect(refused).toEqual([{ path: written.folder, retries: expect.any(Number) as number }]);
+		expect(refused[0]?.retries).toBeGreaterThan(0);
+		await rm(written.folder, { recursive: true, force: true });
+	});
+
 	it('removes the whole folder, and may be asked twice', async () => {
 		const written = await writeDriverFile('java', tempRoot);
 		await written.remove();

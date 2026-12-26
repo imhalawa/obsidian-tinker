@@ -21,7 +21,7 @@ export interface DriverFile {
 	readonly folder: string;
 	/** The driver file inside it. */
 	readonly path: string;
-	/** Removes the folder. Safe to call again. */
+	/** Removes the folder. Safe to call again. Never rejects: a folder that stays is left to the system temp clean-up. */
 	remove(): Promise<void>;
 }
 
@@ -29,6 +29,7 @@ export interface DriverFile {
 export async function writeDriverFile(
 	language: SessionLanguage,
 	tempRoot: string = tmpdir(),
+	deleteFolder: typeof rm = rm,
 ): Promise<DriverFile> {
 	await mkdir(tempRoot, { recursive: true });
 	const folder = await mkdtemp(join(tempRoot, 'tinker-session-'));
@@ -36,13 +37,22 @@ export async function writeDriverFile(
 	try {
 		await writeFile(path, driverText(language));
 	} catch (error) {
-		await removeFolder(folder);
+		await removeFolder(folder, deleteFolder);
 		throw error;
 	}
-	return { folder, path, remove: () => removeFolder(folder) };
+	return { folder, path, remove: () => removeFolder(folder, deleteFolder) };
 }
 
-function removeFolder(folder: string): Promise<void> {
-	// A locked file on Windows can need a moment: rm retries.
-	return rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+async function removeFolder(folder: string, deleteFolder: typeof rm): Promise<void> {
+	try {
+		// A locked file on Windows can need a moment: rm retries.
+		await deleteFolder(folder, {
+			recursive: true,
+			force: true,
+			maxRetries: 5,
+			retryDelay: 100,
+		});
+	} catch {
+		// Nothing useful can be done about a folder that stays.
+	}
 }
