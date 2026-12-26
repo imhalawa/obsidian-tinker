@@ -97,6 +97,7 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 		},
 		stopNote: () => Promise.resolve(),
 		stopAll: () => Promise.resolve(),
+		stopIdleOutside: () => Promise.resolve(),
 		cancelStart: (note, language) => void log.push(`cancel start ${note} ${language}`),
 		sessions: () => [],
 	};

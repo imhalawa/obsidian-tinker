@@ -62,6 +62,7 @@ function build(shareJavaDefinitions = true) {
 			accepts: (key, code) => runsInSession(key, code, settings.shareJavaDefinitions),
 			start: runner.start,
 			endSessionsInside: (path) => endSessionsInside(manager, path),
+			endIdleSessionsOutside: (open) => void manager.stopIdleOutside(open),
 		},
 	});
 	return { manager, registry };

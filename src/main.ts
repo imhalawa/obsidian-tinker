@@ -105,6 +105,8 @@ export default class TinkerPlugin extends Plugin {
 					runsInSession(languageKey, code, this.settings.shareJavaDefinitions),
 				start: sessionRunner.start,
 				endSessionsInside: (path) => endSessionsInside(manager, path),
+				endIdleSessionsOutside: (open) =>
+					void manager.stopIdleOutside(open).catch(() => undefined),
 			},
 		});
 		this.registry = registry;

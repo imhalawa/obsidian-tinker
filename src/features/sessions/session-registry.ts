@@ -12,6 +12,11 @@ export interface SharedRunDependencies {
 	start(target: SessionRunTarget, request: RunRequest, listeners: RunListeners): RunHandle;
 	/** Ends the sessions of a note, or of every note inside a folder. Their variables are lost. */
 	endSessionsInside(path: string): void;
+	/**
+	 * Ends the sessions that no block uses and whose note is not open. Closing a note ends its
+	 * programs, and a session with only variables left is one. Their variables are lost.
+	 */
+	endIdleSessionsOutside(open: ReadonlySet<string>): void;
 }
 
 export interface SessionRegistryDependencies {
@@ -197,6 +202,7 @@ export class SessionRegistry {
 			};
 			session.stop().then(attempted, attempted);
 		}
+		if (stopRunning) this.dependencies.shared?.endIdleSessionsOutside(openPaths);
 	}
 
 	/** Lets a bar show a block until the returned function is called. */

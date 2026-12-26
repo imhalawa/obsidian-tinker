@@ -390,6 +390,23 @@ describe('session manager: ending at once', () => {
 		await stopping;
 		expect(managed.session.state).toBe('ended');
 	});
+
+	it('ends the sessions of closed notes that are idle, and keeps the rest', async () => {
+		const { manager, ended } = setup();
+		const idle = await manager.sessionFor('closed.md', 'python');
+		const open = await manager.sessionFor('open.md', 'python');
+		const busy = await manager.sessionFor('busy.md', 'python');
+		busy.queue.enqueue({
+			id: 'wait',
+			code: 'import time; time.sleep(30)',
+			onEvent: () => undefined,
+		});
+		await manager.stopIdleOutside(new Set(['open.md']));
+		expect(idle.session.state).toBe('ended');
+		expect(open.session.state).toBe('idle');
+		expect(busy.session.state).not.toBe('ended');
+		expect(ended).toEqual(['closed.md:python:stopped']);
+	});
 });
 
 describe('session manager: a session that is starting', () => {

@@ -48,6 +48,8 @@ export interface SessionManager {
 	/** Ends the session of one language of a note, with its variables. Does nothing when there is none. */
 	stopSession(note: string, languageKey: string): Promise<void>;
 	stopNote(note: string): Promise<void>;
+	/** Ends every session that has no block running or waiting and whose note is not in `open`. */
+	stopIdleOutside(open: ReadonlySet<string>): Promise<void>;
 	stopAll(): Promise<void>;
 	/**
 	 * A block that waits for a session to start gave up. The session that is starting is ended
@@ -255,6 +257,17 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 		},
 		stopNote: (note) => endWhere((slot) => slot.managed.note === note),
 		stopAll: () => endWhere(() => true),
+		async stopIdleOutside(open) {
+			// Only the sessions that exist now. One that starts meanwhile is for a block about to run.
+			const idle = [...slots.values()].filter(
+				(slot) =>
+					slot.endReason === undefined &&
+					!open.has(slot.managed.note) &&
+					!slot.managed.queue.busy(),
+			);
+			for (const slot of idle) slot.endReason ??= 'stopped';
+			await Promise.all(idle.map((slot) => end(slot, 'stopped')));
+		},
 		cancelStart(note, languageKey) {
 			const language = sessionLanguageOf(languageKey);
 			const pending =
