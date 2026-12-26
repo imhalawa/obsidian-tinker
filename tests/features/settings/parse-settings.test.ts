@@ -10,6 +10,7 @@ const defaults = {
 	waitingMilliseconds: 400,
 	showLineNumbers: true,
 	wrapLines: true,
+	shareJavaDefinitions: true,
 };
 
 describe('parseSettings', () => {
@@ -30,6 +31,7 @@ describe('parseSettings', () => {
 			waitingMilliseconds: 250,
 			showLineNumbers: false,
 			wrapLines: false,
+			shareJavaDefinitions: false,
 			languages: [{ key: 'node', command: 'node {file}', extension: 'js' }],
 		};
 		expect(parseSettings(saved, 'linux')).toEqual(saved);
@@ -117,5 +119,15 @@ describe('parseSettings', () => {
 			showLineNumbers: true,
 			wrapLines: true,
 		});
+	});
+
+	it('shares definitions between Java blocks unless the user turned that off', () => {
+		expect(parseSettings({}, 'linux').shareJavaDefinitions).toBe(true);
+		expect(parseSettings({ shareJavaDefinitions: false }, 'linux').shareJavaDefinitions).toBe(
+			false,
+		);
+		expect(parseSettings({ shareJavaDefinitions: 'no' }, 'linux').shareJavaDefinitions).toBe(
+			true,
+		);
 	});
 });

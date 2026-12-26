@@ -104,6 +104,21 @@ export class TinkerSettingTab extends PluginSettingTab {
 			},
 			{
 				type: 'group',
+				heading: 'Java',
+				items: [
+					{
+						name: 'Share definitions between Java blocks',
+						desc: 'Java blocks of one note run in one session. A variable, method or class from one block works in the next. Off runs each block on its own. A block that starts with a package line always runs on its own.',
+						control: {
+							type: 'toggle',
+							key: 'shareJavaDefinitions',
+							defaultValue: true,
+						},
+					},
+				],
+			},
+			{
+				type: 'group',
 				heading: 'Output',
 				items: [
 					{
