@@ -161,11 +161,14 @@ describe('startRun', () => {
 	});
 
 	it('keeps the real exit code when Stop comes just after the program exited', async () => {
-		const { run } = begin(`
+		const { run, text } = begin(`
 			const { spawn } = require('node:child_process');
 			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'inherit' });
+			console.log('leaving');
 			process.exit(5);
 		`);
+		// Wait for the last line the program prints, so a slow machine cannot stop it before it ends.
+		await vi.waitFor(() => expect(text('stdout')).toContain('leaving'), { timeout: 10000 });
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		await run.stop();
 		expect(exited(await run.result).exitCode).toBe(5);
