@@ -50,26 +50,27 @@ async function interruptWhenRunning(
 const LOOP = "print('started', flush=True)\nwhile True:\n    pass\n";
 
 /** Every case: the block ends with a KeyboardInterrupt that points into the block.
- * The lines are where it may land: in a loop, the `while` line or its body. */
+ * The lines are where it may land: in a loop, the `while` line or its body, and after
+ * a print that is already flushed, the print line or the line that waits. */
 const blocks: readonly (readonly [string, string, readonly number[]])[] = [
 	['a busy loop', `kept = 'yes'\n${LOOP}`, [3, 4]],
 	[
 		'time.sleep',
 		"kept = 'yes'\nimport time\nprint('started', flush=True)\ntime.sleep(30)\n",
-		[4],
+		[3, 4],
 	],
 	['a blocking input()', "kept = 'yes'\nname = input('Name? ')\n", [2]],
 	[
 		'a top-level await',
 		"kept = 'yes'\nimport asyncio\nprint('started', flush=True)\nawait asyncio.sleep(30)\n",
-		[4],
+		[3, 4],
 	],
 	[
 		// A single C call such as sum(range(10**10)) only stops when it returns.
 		// A generator runs Python code in every step, so the interrupt lands at once.
 		'a long sum made of Python steps',
 		"kept = 'yes'\nprint('started', flush=True)\nsum(i for i in range(10**10))\n",
-		[3],
+		[2, 3],
 	],
 	[
 		'a loop that prints all the time',

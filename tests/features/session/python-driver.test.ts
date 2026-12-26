@@ -691,7 +691,11 @@ describe('Python driver: protocol', () => {
 		await driver.run("import threading\nthreading.Timer(0.01, lambda: print('late')).start()");
 		driver.closeInput();
 		expect(await driver.exited).toBe(0);
-		expect(outputOf(driver.messages)).toContainEqual(['stdout', 'late\n']);
+		const printed = outputOf(driver.messages)
+			.filter(([stream]) => stream === 'stdout')
+			.map(([, text]) => text)
+			.join('');
+		expect(printed).toBe('late\n');
 		expect(driver.rejected).toEqual([]);
 	});
 
