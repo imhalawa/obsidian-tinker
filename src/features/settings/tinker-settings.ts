@@ -9,6 +9,8 @@ export interface TinkerSettings {
 	waitingMilliseconds: number;
 	showLineNumbers: boolean;
 	wrapLines: boolean;
+	/** Java blocks of one note run in one session and see each other's definitions. */
+	shareJavaDefinitions: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,5 +76,6 @@ export function parseSettings(data: unknown, platform: NodeJS.Platform): TinkerS
 		waitingMilliseconds: wholeNumber(saved['waitingMilliseconds'], 50, 400),
 		showLineNumbers: saved['showLineNumbers'] !== false,
 		wrapLines: saved['wrapLines'] !== false,
+		shareJavaDefinitions: saved['shareJavaDefinitions'] !== false,
 	};
 }

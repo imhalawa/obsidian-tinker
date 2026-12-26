@@ -193,20 +193,19 @@ export class TinkerPage {
 		);
 	}
 
-	/** Waits for a successful finish: the status is "Finished in 0.4 s" and nothing else. */
+	/**
+	 * Waits for a successful finish and nothing else. A run on its own says "Finished in 0.4 s".
+	 * A Java run in the session of its note says "Finished [3] · 0.4 s", with its count in the session.
+	 * The first run of a session also starts Java, which takes a second or two more, so the wait is long.
+	 */
 	async waitForSuccess(bar = 0): Promise<void> {
 		await waitFor(
 			'a successful finish',
-			async () => {
-				const text = await this.status(bar);
-				const time = text.startsWith('Finished in ')
-					? text.slice('Finished in '.length)
-					: '';
-				return time.endsWith(' s') && !Number.isNaN(Number(time.slice(0, -2)))
+			async () =>
+				/^Finished (?:in|\[\d+\] ·) \d+(?:\.\d+)? s$/.test(await this.status(bar))
 					? true
-					: null;
-			},
-			160,
+					: null,
+			240,
 		);
 	}
 
@@ -214,7 +213,7 @@ export class TinkerPage {
 		await waitFor(
 			`status "${expected}"`,
 			async () => ((await this.status(bar)).includes(expected) ? true : null),
-			160,
+			240,
 		);
 	}
 
@@ -228,7 +227,7 @@ export class TinkerPage {
 		await waitFor(
 			`output "${text}"`,
 			async () => ((await this.output(bar)).includes(text) ? true : null),
-			160,
+			240,
 		);
 	}
 

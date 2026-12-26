@@ -11,6 +11,10 @@ export interface CommandDependencies {
 	requestRun(path: string, index: number, language: string, code: string): void;
 	/** Tells the user something short, such as a Notice. */
 	notify(message: string): void;
+	/** True when the note has a running Java session. */
+	hasJavaSession(note: string): boolean;
+	/** Ends the Java session of the note and starts a new one. Its variables are lost. */
+	restartJavaSession(note: string): void;
 }
 
 interface Target {
@@ -34,14 +38,25 @@ function targetAt(
 
 /** Commands for the block under the cursor. No default hotkeys: the user binds keys in Obsidian. */
 export function registerBlockCommands(plugin: Plugin, dependencies: CommandDependencies): void {
-	const add = (id: string, name: string, act: (target: Target) => void, anyLanguage = false) => {
+	const add = (
+		id: string,
+		name: string,
+		act: (target: Target) => void,
+		options: {
+			/** The block may be of any language, not only one in the language map. */
+			anyLanguage?: boolean;
+			/** The command is offered only when this is true. */
+			available?: (target: Target) => boolean;
+		} = {},
+	) => {
+		const { anyLanguage = false, available = () => true } = options;
 		plugin.addCommand({
 			id,
 			name,
 			editorCheckCallback: (checking, editor, context) => {
 				const languages = anyLanguage ? null : dependencies.getLanguages();
 				const target = targetAt(editor, context, languages);
-				if (!target) return false;
+				if (!target || !available(target)) return false;
 				if (!checking) act(target);
 				return true;
 			},
@@ -54,7 +69,16 @@ export function registerBlockCommands(plugin: Plugin, dependencies: CommandDepen
 		'stop-block',
 		'Stop block at cursor',
 		(target) => dependencies.registry.stop(target.path, target.index),
-		true,
+		{ anyLanguage: true },
+	);
+	add(
+		'interrupt-block',
+		'Interrupt block at cursor',
+		(target) => dependencies.registry.interrupt(target.path, target.index),
+		{
+			anyLanguage: true,
+			available: (target) => dependencies.registry.canInterrupt(target.path, target.index),
+		},
 	);
 	add('clear-block', 'Clear output of block at cursor', (target) =>
 		dependencies.registry.clear(target.path, target.index),
@@ -62,6 +86,16 @@ export function registerBlockCommands(plugin: Plugin, dependencies: CommandDepen
 	add('focus-output', 'Focus output of block at cursor', (target) => {
 		if (!dependencies.directory.focusOutput(target.path, target.index))
 			dependencies.notify('This block has no output to focus yet.');
+	});
+	plugin.addCommand({
+		id: 'restart-java-session',
+		name: 'Restart Java session of this note',
+		editorCheckCallback: (checking, _editor, context) => {
+			const path = context.file?.path;
+			if (!path || !dependencies.hasJavaSession(path)) return false;
+			if (!checking) dependencies.restartJavaSession(path);
+			return true;
+		},
 	});
 	plugin.addCommand({
 		id: 'stop-all',

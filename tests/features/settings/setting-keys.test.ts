@@ -20,6 +20,7 @@ describe('readSettingValue', () => {
 		['an optional field that is missing', 'languages.1.serverCommand', ''],
 		['a plain setting', 'maxOutputLines', 5000],
 		['a switch', 'wrapLines', true],
+		['the Java sharing switch', 'shareJavaDefinitions', true],
 		['an unknown key', 'nothing', undefined],
 		['a language that does not exist', 'languages.9.command', undefined],
 		['an unknown language field', 'languages.0.env', undefined],
@@ -74,5 +75,11 @@ describe('writeSettingValue', () => {
 		expect(value.showLineNumbers).toBe(false);
 		writeSettingValue(value, 'showLineNumbers', 'yes');
 		expect(value.showLineNumbers).toBe(false);
+	});
+
+	it('writes the Java sharing switch', () => {
+		const value = settings();
+		writeSettingValue(value, 'shareJavaDefinitions', false);
+		expect(value.shareJavaDefinitions).toBe(false);
 	});
 });

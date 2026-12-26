@@ -7,6 +7,11 @@ describe('describeState', () => {
 		['idle', { kind: 'idle' }, ''],
 		['running', { kind: 'running', startedAt: 0, waitingForInput: false }, 'Running'],
 		['waiting', { kind: 'running', startedAt: 0, waitingForInput: true }, 'Waiting for input'],
+		[
+			'a session that is starting',
+			{ kind: 'running', startedAt: 0, waitingForInput: false, startingSession: true },
+			'Starting Java…',
+		],
 		['finished', { kind: 'finished', exitCode: 0, signal: null, durationMs: 420 }, '0.4 s'],
 		[
 			'failed',
@@ -43,6 +48,37 @@ describe('describeState', () => {
 				message: 'EACCES: permission denied',
 			},
 			'Could not start "x": EACCES: permission denied',
+		],
+		['waiting for the block before it', { kind: 'waiting' }, 'Waiting for the block before it'],
+		[
+			'a run of a session that finished',
+			{ kind: 'finished', exitCode: 0, signal: null, durationMs: 420, runNumber: 3 },
+			'Finished [3] · 0.4 s',
+		],
+		[
+			'a run of a session that failed',
+			{ kind: 'failed', exitCode: 1, signal: null, durationMs: 2500, runNumber: 4 },
+			'Failed [4] · 2.5 s',
+		],
+		[
+			'a session that was stopped',
+			{ kind: 'stopped', durationMs: 5000, variablesLost: true },
+			'Session ended. Variables are lost.',
+		],
+		[
+			'a run that ignored the interrupt',
+			{ kind: 'running', startedAt: 0, waitingForInput: false, interruptIgnored: true },
+			'Running · It did not stop. Press Stop to end the session.',
+		],
+		[
+			'a program that cannot run',
+			{
+				kind: 'failed-to-start',
+				reason: 'requirements',
+				program: 'java',
+				message: 'Java was not found. Install a JDK.',
+			},
+			'Java was not found. Install a JDK.',
 		],
 	])('describes %s', (_name, state, text) => {
 		expect(describeState(state, false)).toBe(text);

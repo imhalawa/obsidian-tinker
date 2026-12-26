@@ -12,6 +12,7 @@ export default defineConfig(
 		'esbuild.config.mjs',
 		'scripts/java-helper-module.mjs',
 		'scripts/java-helper-module.d.mts',
+		'esbuild.loaders.mjs',
 		'commitlint.config.mjs',
 		'version-bump.mjs',
 		'versions.json',

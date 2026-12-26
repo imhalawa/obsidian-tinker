@@ -23,6 +23,8 @@ describe('Tinker in real Obsidian', () => {
 		expect(ids.sort()).toEqual([
 			'tinker:clear-block',
 			'tinker:focus-output',
+			'tinker:interrupt-block',
+			'tinker:restart-java-session',
 			'tinker:run-block',
 			'tinker:show-java-docs',
 			'tinker:show-java-signature',
