@@ -96,10 +96,15 @@ export function createDomSurface(
 		showDropped();
 	};
 
+	/** Typed text must show, so it starts its own line when the open one is cut or full. */
+	const continuesOpenLine = (stream: Stream): boolean => {
+		if (open === null) return false;
+		if (stream !== 'input') return open.stream === stream;
+		return !open.cut && open.length < maxLineLength;
+	};
+
 	const append = (stream: Stream, text: string) => {
-		if (open && open.stream !== stream && stream !== 'input') open = null;
-		// Typed text must show, so it starts its own line after a cut one.
-		if (open?.cut && stream === 'input') open = null;
+		if (!continuesOpenLine(stream)) open = null;
 		const line = open ?? { element: newLine(), stream, length: 0, cut: false };
 		open = line;
 		if (text === '') return;
@@ -137,10 +142,8 @@ export function createDomSurface(
 			let pieces = normalizeNewlines(stripAnsi(complete)).split('\n');
 			const worthKeeping = options.maxLines + 1;
 			if (pieces.length > worthKeeping) {
-				const continuesOpenLine =
-					open !== null && (open.stream === stream || stream === 'input');
 				// The open line is dropped later by `trim`, which counts it.
-				dropped += pieces.length - worthKeeping - (continuesOpenLine ? 1 : 0);
+				dropped += pieces.length - worthKeeping - (continuesOpenLine(stream) ? 1 : 0);
 				pieces = pieces.slice(pieces.length - worthKeeping);
 				open = null;
 				returnPending = false;

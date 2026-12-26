@@ -164,6 +164,28 @@ describe('DOM output surface', () => {
 		).toEqual(['abcde…', 'yes']);
 	});
 
+	it('shows typed input after output that fills the line exactly', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcde');
+		surface.write('input', 'yes\n');
+		expect(
+			[...container.querySelectorAll('.tinker-line')].map((line) => line.textContent),
+		).toEqual(['abcde', 'yes']);
+	});
+
+	it('counts dropped lines when input follows a cut line', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3, maxLineLength: 5 });
+		surface.write('stdout', 'abcdefgh');
+		surface.write('input', 'a\nb\nc\nd\ne\nf\n');
+		expect(container.querySelector('.tinker-dropped')?.textContent).toBe(
+			'4 earlier lines dropped',
+		);
+	});
+
 	it('keeps a pending carriage return when typed input is echoed', () => {
 		const { surface, lines } = setup();
 		surface.write('stdout', 'Progress 10%\r');
