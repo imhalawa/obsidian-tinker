@@ -128,6 +128,7 @@ function setup(
 		cleared: () => cleared,
 		fireTimer: () => timer?.(),
 		print: (text: string) => listeners.onOutput('stdout', text),
+		ignoreInterrupt: () => listeners.onInterruptIgnored?.(),
 		waitForTurn: (waiting: boolean) => listeners.onWaitingForTurn?.(waiting),
 		end: async (result: RunResult) => {
 			finish(result);
@@ -996,5 +997,59 @@ describe('run bar restart button', () => {
 		await end(finished);
 		button('Restart Java session')?.click();
 		expect(calls.restart).toBe(1);
+	});
+});
+
+describe('run bar Ctrl+C in a session', () => {
+	const ctrlC = (target: HTMLElement) => key(target, { key: 'c', ctrlKey: true });
+	const outputOf = (bar: { element: HTMLElement }) => {
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		return output;
+	};
+
+	it('interrupts, and keeps the variables, on Ctrl+C in the input line', () => {
+		const { button, input, calls } = setup({ interruptible: true });
+		button('Run')?.click();
+		ctrlC(input() as HTMLTextAreaElement);
+		expect(calls).toMatchObject({ interrupt: 1, stop: 0 });
+	});
+
+	it('interrupts on Ctrl+C in the output', () => {
+		const { button, bar, calls } = setup({ interruptible: true });
+		button('Run')?.click();
+		ctrlC(outputOf(bar));
+		expect(calls).toMatchObject({ interrupt: 1, stop: 0 });
+	});
+
+	it('stops on Ctrl+C in the input line once the interrupt was ignored', () => {
+		const { button, input, calls, ignoreInterrupt } = setup({ interruptible: true });
+		button('Run')?.click();
+		ignoreInterrupt();
+		ctrlC(input() as HTMLTextAreaElement);
+		expect(calls).toMatchObject({ interrupt: 0, stop: 1 });
+	});
+
+	it('stops on Ctrl+C in the output once the interrupt was ignored', () => {
+		const { button, bar, calls, ignoreInterrupt } = setup({ interruptible: true });
+		button('Run')?.click();
+		ignoreInterrupt();
+		ctrlC(outputOf(bar));
+		expect(calls).toMatchObject({ interrupt: 0, stop: 1 });
+	});
+
+	it('keeps Escape in the input line as leaving it, without interrupting', () => {
+		const { button, input, calls } = setup({ interruptible: true });
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'Escape' });
+		expect(calls).toMatchObject({ interrupt: 0, stop: 0 });
+	});
+
+	it('tells in the hint that Ctrl+C interrupts', () => {
+		const { button, bar } = setup({ interruptible: true });
+		button('Run')?.click();
+		expect(bar.element.querySelector('.tinker-visually-hidden')?.textContent).toContain(
+			'Ctrl+C interrupts the program',
+		);
 	});
 });

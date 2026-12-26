@@ -51,6 +51,9 @@ function create<K extends keyof HTMLElementTagNameMap>(
 
 let hintCount = 0;
 
+const stopHint = 'Ctrl+C stops the program.';
+const interruptHint = 'Ctrl+C interrupts the program and keeps the variables.';
+
 const caretKeys = new Set([
 	'ArrowLeft',
 	'ArrowRight',
@@ -121,7 +124,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		terminalRegion,
 		'span',
 		'tinker-visually-hidden',
-		'Type your input. Enter sends a line. Ctrl+D ends the input. Ctrl+C stops the program.',
+		`Type your input. Enter sends a line. Ctrl+D ends the input. ${stopHint}`,
 	);
 	hint.id = `tinker-hint-${hintCount++}`;
 	field.setAttribute('aria-describedby', hint.id);
@@ -134,6 +137,16 @@ export function createRunBar(context: RunBarContext): RunBar {
 		return surface;
 	};
 	const stop = () => session.stop().catch(() => undefined);
+	// A block in a session is interrupted first, which keeps the variables. Stop ends the whole
+	// session, so it is only for a program that ignored the interrupt.
+	const interrupts = (): boolean => {
+		const { state } = session;
+		return session.canInterrupt && state.kind === 'running' && !state.interruptIgnored;
+	};
+	const interruptOrStop = () => {
+		if (interrupts()) session.interrupt();
+		else void stop();
+	};
 
 	runButton.addEventListener('click', () => context.onRun());
 	stopButton.addEventListener('click', () => void stop());
@@ -166,7 +179,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 			field.selectionStart === field.selectionEnd
 		) {
 			event.preventDefault();
-			void stop();
+			interruptOrStop();
 		} else if (
 			caretKeys.has(event.key) ||
 			((event.ctrlKey || event.metaKey) && caretLetters.has(event.key.toLowerCase()))
@@ -216,7 +229,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		if (ctrl && event.key.toLowerCase() === 'c') {
 			if (session.state.kind === 'running' && !selecting) {
 				event.preventDefault();
-				void stop();
+				interruptOrStop();
 			}
 		} else if (ctrl && event.key.toLowerCase() === 'd') {
 			if (session.inputOpen) {
@@ -283,6 +296,10 @@ export function createRunBar(context: RunBarContext): RunBar {
 		// Asked only when the block is idle, because the answer reads the whole note.
 		restart.hidden = active || !context.canRestart();
 		terminalRegion.classList.toggle('tinker-waiting', waiting);
+		const keyHint = interrupts() ? interruptHint : stopHint;
+		const hintText = hint.textContent ?? '';
+		if (!hintText.endsWith(keyHint))
+			hint.textContent = hintText.replace(/Ctrl\+C .*$/, keyHint);
 		const open = session.inputOpen;
 		if (field.disabled === open) {
 			field.disabled = !open;
