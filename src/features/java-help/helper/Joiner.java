@@ -1,7 +1,11 @@
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreeScanner;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -11,7 +15,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import javax.tools.Diagnostic;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
@@ -32,6 +38,7 @@ final class Joiner {
 	private static final String CLASS = "$Tinker";
 	/** Stands for a `var` type that cannot be found. javac then says nothing more about that variable. */
 	private static final String UNKNOWN = "$Unknown";
+	private static final String UNREPORTED = "compiler.err.unreported.exception.need.to.catch.or.throw";
 	private static final Pattern OWN_LOCATION = Pattern.compile("\\s*location:\\s+class \\$Tinker");
 	private static final Pattern IN_OWN_PLACE = Pattern.compile(" in (class \\$Tinker|method \\$\\w+\\(\\))(?![\\w.])");
 
@@ -123,7 +130,49 @@ final class Joiner {
 			// javac can fail on half typed code. What it found before that still counts.
 			System.err.println("Java analysis stopped early: " + failure);
 		}
-		return reading;
+		var problems = reading.problems().stream().filter(problem -> !thrownByValue(reading, problem)).toList();
+		return new Splitter.Reading(reading.task(), reading.unit(), reading.trees(), problems);
+	}
+
+	/**
+	 * Whether this is a checked exception from the value of a variable, which JShell allows. A body
+	 * of a lambda or of a class in that value may not throw one.
+	 */
+	private static boolean thrownByValue(Splitter.Reading reading, Diagnostic<?> problem) {
+		if (!problem.getCode().equals(UNREPORTED)) return false;
+		Predicate<Tree> around = tree -> {
+			var positions = reading.trees().getSourcePositions();
+			return positions.getStartPosition(reading.unit(), tree) <= problem.getPosition()
+					&& problem.getPosition() < positions.getEndPosition(reading.unit(), tree);
+		};
+		return fields(reading).stream()
+				.map(VariableTree::getInitializer)
+				.anyMatch(value -> value != null && around.test(value) && !holds(value,
+						tree -> (tree instanceof LambdaExpressionTree || tree instanceof ClassTree) && around.test(tree)));
+	}
+
+	/** The fields of the hidden class, which are the note's variables. */
+	static List<VariableTree> fields(Splitter.Reading reading) {
+		return reading.unit().getTypeDecls().stream()
+				.filter(type -> type instanceof ClassTree hidden && hidden.getSimpleName().contentEquals(CLASS))
+				.flatMap(type -> ((ClassTree) type).getMembers().stream())
+				.filter(member -> member instanceof VariableTree)
+				.map(member -> (VariableTree) member)
+				.toList();
+	}
+
+	/** Whether the tree, or anything inside it, passes the test. */
+	static boolean holds(ExpressionTree root, Predicate<Tree> test) {
+		var held = new boolean[1];
+		new TreeScanner<Void, Void>() {
+			@Override
+			public Void scan(Tree tree, Void unused) {
+				if (tree == null || held[0]) return null;
+				held[0] = test.test(tree);
+				return super.scan(tree, unused);
+			}
+		}.scan(root, null);
+		return held[0];
 	}
 
 	/** A compiler message without the helper's own names, or null when it is about one of them. */

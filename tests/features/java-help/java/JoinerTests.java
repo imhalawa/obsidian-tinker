@@ -182,6 +182,14 @@ public class JoinerTests {
 			Check.equal(Splitter.Kind.DECLARATION, note.join().pieceAt(0).kind());
 		});
 
+		compiles("lets the value of a variable throw a checked exception, as JShell does",
+				"var lines = Files.readAllLines(Path.of(\"a\"));",
+				"var type = Class.forName(\"java.lang.String\");\nClass<?> other = Class.forName(\"java.lang.Long\");");
+
+		reports("still reports a checked exception in a lambda body",
+				"0:31 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
+				"Runnable r = () -> Thread.sleep(1);");
+
 		Check.that("runs none of the code it joins and checks", () -> {
 			var file = Path.of("ran-by-joiner").toAbsolutePath();
 			var touch = "java.nio.file.Files.createFile(java.nio.file.Path.of(\""
