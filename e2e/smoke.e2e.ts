@@ -24,8 +24,13 @@ describe('Tinker in real Obsidian', () => {
 			'tinker:clear-block',
 			'tinker:focus-output',
 			'tinker:interrupt-block',
+			'tinker:restart-java-and-run-all',
 			'tinker:restart-java-session',
+			'tinker:run-all-java-blocks',
 			'tinker:run-block',
+			'tinker:run-block-and-next',
+			'tinker:run-java-blocks-above',
+			'tinker:run-java-blocks-below',
 			'tinker:stop-all',
 			'tinker:stop-block',
 		]);
