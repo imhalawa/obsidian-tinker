@@ -9,7 +9,7 @@ import {
 	type BarDependencies,
 } from './features/block-ui';
 import { registerBlockCommands } from './features/commands';
-import { createErrorExtension } from './features/editor-help';
+import { blockCompletion, createErrorExtension, wordsSource } from './features/editor-help';
 import { askFirstRun, createAskOnce } from './features/first-run';
 import {
 	checkConfiguredJava,
@@ -106,6 +106,10 @@ export default class TinkerPlugin extends Plugin {
 		this.languageSignature = this.signature();
 		this.editorExtensions.push(createEditorExtension(dependencies));
 		this.registerEditorExtension(this.editorExtensions);
+		// Reads the languages when asked, so a settings change needs no rebuild.
+		this.registerEditorExtension(
+			blockCompletion(() => ({ languages: this.settings.languages, source: wordsSource })),
+		);
 		this.registerMarkdownPostProcessor(
 			createReadingViewProcessor(dependencies, async (path) => {
 				const file = this.app.vault.getAbstractFileByPath(path);
