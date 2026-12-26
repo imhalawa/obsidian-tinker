@@ -14,6 +14,8 @@ import type { TinkerSettings } from './tinker-settings';
 export interface SettingsTabHost extends Plugin {
 	settings: TinkerSettings;
 	saveSettings(): Promise<void>;
+	/** Why there is no editor help for this language, or null. */
+	editorHelpStatus(language: string): string | null;
 }
 
 function checkProgram(command: string): string {
@@ -142,7 +144,7 @@ export class TinkerSettingTab extends PluginSettingTab {
 		return {
 			type: 'page' as const,
 			name: entry.key === '' ? 'New language' : entry.key,
-			desc: 'Press to edit.',
+			desc: this.host.editorHelpStatus(entry.key) ?? 'Press to edit.',
 			displayValue: () => entry.command,
 			items: [
 				field('Name', 'The word after the three backticks, like java.', 'key'),

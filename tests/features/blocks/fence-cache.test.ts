@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fencesOf } from '../../../src/features/block-ui/fence-cache';
+import { fencesOf } from '../../../src/features/blocks/fence-cache';
 
 describe('fencesOf', () => {
 	it('parses a note once for the bars and the line numbers', () => {

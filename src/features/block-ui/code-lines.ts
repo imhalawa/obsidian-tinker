@@ -1,4 +1,4 @@
-import { fencesOf } from './fence-cache';
+import { fencesOf } from '../blocks';
 import { splitLines } from '../../text';
 import { findLanguage, type LanguageEntry } from '../language-map';
 

@@ -9,7 +9,14 @@ import {
 	type BarDependencies,
 } from './features/block-ui';
 import { registerBlockCommands } from './features/commands';
+import { createErrorExtension } from './features/editor-help';
 import { askFirstRun, createAskOnce } from './features/first-run';
+import {
+	checkConfiguredJava,
+	createJavaEngineHost,
+	createJavaErrors,
+	type JavaErrors,
+} from './features/java-help';
 import { findLanguage } from './features/language-map';
 import { startRun } from './features/runner';
 import { SavedOutputStore } from './features/saved-output';
@@ -17,6 +24,7 @@ import { SessionRegistry } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
 import { holdAppKeys } from './obsidian-adapter/key-scope';
+import { notePathOf } from './obsidian-adapter/note-path';
 import { windowScheduler } from './obsidian-adapter/scheduler';
 import { setHoverTooltip } from './obsidian-adapter/tooltip';
 import { loadHighlighter } from './obsidian-adapter/highlighter';
@@ -26,6 +34,7 @@ export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
+	private javaErrors: JavaErrors | null = null;
 	private readonly directory = new BarDirectory(
 		() => this.releaseClosedNotes(false),
 		(run) => this.runAfterRedraw(run),
@@ -111,6 +120,7 @@ export default class TinkerPlugin extends Plugin {
 				dependencies.requestRun(path, index, language, code),
 			notify: (message) => void new Notice(message),
 		});
+		this.addJavaErrors();
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
 		this.registerEvent(
@@ -135,6 +145,29 @@ export default class TinkerPlugin extends Plugin {
 		if (stored && !this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
 		void this.registry?.disposeAll();
+	}
+
+	/** Why there is no editor help for this language, or null. */
+	editorHelpStatus(language: string): string | null {
+		return language.toLowerCase() === 'java' ? (this.javaErrors?.status() ?? null) : null;
+	}
+
+	/** Underlines errors in Java blocks. Java starts on the first edit in one, not before. */
+	private addJavaErrors(): void {
+		const javaErrors = createJavaErrors({
+			command: () => findLanguage(this.settings.languages, 'java')?.command,
+			check: checkConfiguredJava,
+			createHost: (java) =>
+				createJavaEngineHost({ java, tempRoot: join(tmpdir(), 'tinker') }),
+		});
+		this.javaErrors = javaErrors;
+		this.register(() => javaErrors.dispose());
+		const help = createErrorExtension({
+			language: 'java',
+			errors: javaErrors,
+			notePath: notePathOf,
+		});
+		this.registerEditorExtension(help.extension);
 	}
 
 	/**
