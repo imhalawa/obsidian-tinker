@@ -107,6 +107,8 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 	const pending = new Map<number, PendingRequest>();
 	const notificationHandlers = new Map<string, Set<(params: unknown) => void>>();
 	const documents = new Map<string, { version: number; languageId: string }>();
+	/** Opens whose write failed. The next didChange retries each one with the latest text. */
+	const pendingOpens = new Map<string, string>();
 	let nextId = 1;
 	let closed = false;
 	let shuttingDown = false;
@@ -243,12 +245,17 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 	}
 
 	function didClose(uri: string) {
+		pendingOpens.delete(uri);
 		closeDocument(uri);
 	}
 
 	function didChange(uri: string, text: string) {
 		const current = documents.get(uri);
-		if (!current) return;
+		if (!current) {
+			const languageId = pendingOpens.get(uri);
+			if (languageId !== undefined) openDocument(uri, languageId, text);
+			return;
+		}
 		const version = current.version + 1;
 		const written = trySend('textDocument/didChange', {
 			textDocument: { uri, version },
@@ -264,10 +271,20 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 			return;
 		}
 		if (current && !closeDocument(uri)) return;
+		openDocument(uri, languageId, text);
+	}
+
+	/** State changes only after a successful write. A failed open stays pending for a retry. */
+	function openDocument(uri: string, languageId: string, text: string) {
 		const written = trySend('textDocument/didOpen', {
 			textDocument: { uri, languageId, version: 1, text },
 		});
-		if (written) documents.set(uri, { version: 1, languageId });
+		if (written) {
+			pendingOpens.delete(uri);
+			documents.set(uri, { version: 1, languageId });
+		} else {
+			pendingOpens.set(uri, languageId);
+		}
 	}
 
 	return {
