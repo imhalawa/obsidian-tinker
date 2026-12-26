@@ -23,7 +23,7 @@ beforeAll(async () => {
 	tempRoot = await mkdtemp(join(tmpdir(), 'tinker-stop-test-'));
 });
 afterAll(async () => {
-	await rm(tempRoot, { recursive: true, force: true });
+	await rm(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 beforeEach(() => {
 	killTree.mockReset();
