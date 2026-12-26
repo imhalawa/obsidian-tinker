@@ -1,5 +1,5 @@
 import type { OutputSurface } from './output-surface';
-import { normalizeNewlines, splitUnfinishedEscape, stripAnsi } from '../../text';
+import { normalizeNewlines, skipEscapeRest, splitUnfinishedEscape, stripAnsi } from '../../text';
 
 export interface DomSurfaceOptions {
 	maxLines: number;
@@ -23,9 +23,6 @@ const compactAfter = 1000;
 /** A color or cursor code is short. A longer unfinished one is noise, not worth keeping. */
 const longestUnfinishedEscape = 64;
 const cutMarker = '…';
-/** The rest of an escape code: parameters, intermediates, then one final character. */
-const escapeRest = /^[0-?]*[ -/]*/;
-const escapeFinal = /^[@-~]/;
 
 /** True when cutting the text at `index` would split a surrogate pair. */
 function splitsPair(text: string, index: number): boolean {
@@ -61,11 +58,9 @@ export function createDomSurface(
 	/** Drops the end of a discarded escape code from the start of a chunk. */
 	const withoutEscapeRest = (stream: Stream, text: string): string => {
 		if (!skippingEscape[stream]) return text;
-		const rest = escapeRest.exec(text)?.[0] ?? '';
-		const after = text.slice(rest.length);
-		if (after === '') return '';
-		skippingEscape[stream] = false;
-		return escapeFinal.test(after) ? after.slice(1) : after;
+		const { rest, finished } = skipEscapeRest(text);
+		skippingEscape[stream] = !finished;
+		return rest;
 	};
 
 	const newLine = (): HTMLElement => {

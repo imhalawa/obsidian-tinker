@@ -1,4 +1,5 @@
 import {
+	escapeCodeRest,
 	fileExtension,
 	fenceBreakingCharacter,
 	languageSettingKey,
@@ -41,6 +42,17 @@ export function splitUnfinishedEscape(text: string): { complete: string; unfinis
 	const match = unfinishedEscapeCode.exec(text);
 	if (!match) return { complete: text, unfinished: '' };
 	return { complete: text.slice(0, match.index), unfinished: match[0] };
+}
+
+/**
+ * Drops the end of an escape code from the start of a text, for a code whose start was discarded.
+ * `finished` is false when the text ends before the code does.
+ */
+export function skipEscapeRest(text: string): { rest: string; finished: boolean } {
+	const end = escapeCodeRest.exec(text)?.[0] ?? '';
+	const rest = text.slice(end.length);
+	const lastIsFinal = end.length > 0 && end.charCodeAt(end.length - 1) >= 0x40;
+	return { rest, finished: rest !== '' || lastIsFinal };
 }
 
 export interface OpeningFence {

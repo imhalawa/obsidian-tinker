@@ -12,6 +12,9 @@ export const terminalEscapeCode = new RegExp(
 /** The start of a color or cursor code that is cut off at the end of a chunk. */
 export const unfinishedEscapeCode = new RegExp(`${escapeCharacter}(?:\\[[0-?]*[ -/]*)?$`);
 
+/** The rest of a color or cursor code: parameters and intermediates, then a final character if it is there. */
+export const escapeCodeRest = /^[0-?]*[ -/]*[@-~]?/;
+
 /** The opening line of a fenced block: indent or quote markers, three or more fence characters, the rest. */
 export const openingFenceLine = /^((?:[ \t]|>[ \t]?)*)(`{3,}|~{3,})([^\r]*)$/;
 
