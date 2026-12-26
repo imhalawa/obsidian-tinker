@@ -5,6 +5,8 @@ const headerSeparator = '\r\n\r\n';
 const lengthHeaderName = 'content-length';
 const maxContentLength = 64 * 1024 * 1024;
 const maxHeaderBytes = 8 * 1024;
+// Up to three separator bytes can already be buffered when the header is at its limit.
+const maxPendingSeparatorBytes = headerSeparator.length - 1;
 const maxQueuedOutputBytes = 64 * 1024 * 1024;
 
 /** Returns the body length from a header block, or undefined when it has none. */
@@ -13,8 +15,12 @@ function readContentLength(headerBlock: string): number | undefined {
 		const colon = line.indexOf(':');
 		if (colon < 0) continue;
 		if (line.slice(0, colon).trim().toLowerCase() !== lengthHeaderName) continue;
-		const length = Number(line.slice(colon + 1).trim());
-		return Number.isInteger(length) && length >= 0 ? length : undefined;
+		// One optional space after the colon, then decimal digits only.
+		const raw = line.slice(colon + 1);
+		const value = raw.startsWith(' ') ? raw.slice(1) : raw;
+		if (value === '' || [...value].some((char) => char < '0' || char > '9')) return undefined;
+		const length = Number(value);
+		return Number.isSafeInteger(length) ? length : undefined;
 	}
 	return undefined;
 }
@@ -28,14 +34,11 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 	let bodyChunks: Buffer[] = [];
 	let bodyBytes = 0;
 	let queuedOutputBytes = 0;
-	const unhandled: string[] = [];
 	let closed = false;
 	let closeReported = false;
 
 	const reportClose = () => {
 		if (closeReported || !closeHandler) return;
-		// Messages that arrived before the handler was set go out first.
-		if (!messageHandler && unhandled.length > 0) return;
 		closeReported = true;
 		closeHandler();
 	};
@@ -46,14 +49,13 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 	};
 	const onOutputClose = () => signalClose();
 	const ignoreError = () => undefined;
-	const signalClose = (discardUnhandled = false) => {
+	const signalClose = () => {
 		if (closed) return;
 		closed = true;
 		header = Buffer.alloc(0);
 		bodyLength = undefined;
 		bodyChunks = [];
 		bodyBytes = 0;
-		if (discardUnhandled === true) unhandled.length = 0;
 		input.off('data', onData);
 		input.off('end', onInputGone);
 		input.off('close', onInputGone);
@@ -65,14 +67,10 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 	const onInputGone = () => signalClose();
 
 	/** A protocol error or a dead stream. Stop reading and let the other side go. */
-	const fail = () => {
-		output.end();
+	const fail = (stalledOutput = false) => {
+		if (stalledOutput) output.destroy();
+		else output.end();
 		signalClose();
-	};
-
-	const deliver = (message: string) => {
-		if (messageHandler) messageHandler(message);
-		else unhandled.push(message);
 	};
 
 	/** Reads the header block from the front of data. Returns the rest of data, or undefined on error. */
@@ -80,7 +78,7 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 		const joined = header.length === 0 ? data : Buffer.concat([header, data]);
 		const headerEnd = joined.indexOf(headerSeparator);
 		if (headerEnd < 0) {
-			if (joined.length > maxHeaderBytes) return undefined;
+			if (joined.length > maxHeaderBytes + maxPendingSeparatorBytes) return undefined;
 			header = joined === data ? Buffer.from(data) : joined;
 			return Buffer.alloc(0);
 		}
@@ -119,7 +117,7 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 			bodyChunks = [];
 			bodyBytes = 0;
 			data = data.subarray(missing);
-			deliver(body);
+			messageHandler?.(body);
 		}
 	}
 
@@ -129,6 +127,8 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 	input.on('error', onInputGone);
 	// Late errors after close must not become uncaught exceptions.
 	input.on('error', ignoreError);
+	// Nothing is read until a message handler is set, so nothing queues without a bound.
+	input.pause();
 	output.on('error', onOutputClose);
 	output.on('close', onOutputClose);
 	output.on('error', ignoreError);
@@ -142,12 +142,12 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 			output.write(frame, () => {
 				queuedOutputBytes -= size;
 			});
-			if (queuedOutputBytes > maxQueuedOutputBytes) fail();
+			if (queuedOutputBytes > maxQueuedOutputBytes) fail(true);
 		},
 		onMessage(handler) {
 			messageHandler = handler;
-			for (const message of unhandled.splice(0)) handler(message);
 			if (closed) reportClose();
+			else input.resume();
 		},
 		onClose(handler) {
 			closeHandler = handler;
@@ -155,7 +155,7 @@ export function createStdioTransport(input: Readable, output: Writable): Transpo
 		},
 		close() {
 			output.end();
-			signalClose(true);
+			signalClose();
 		},
 	};
 }

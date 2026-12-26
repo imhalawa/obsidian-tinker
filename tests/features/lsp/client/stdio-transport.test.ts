@@ -108,14 +108,62 @@ describe('createStdioTransport', () => {
 		expect(incoming.listenerCount('close')).toBe(0);
 	});
 
-	it('holds messages until a message handler is set', () => {
+	it('pauses the input until a message handler is set', async () => {
 		const incoming = new PassThrough();
 		const transport = createStdioTransport(incoming, new PassThrough());
 		incoming.write(Buffer.concat([frame('{"a":1}'), frame('{"b":2}')]));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(incoming.isPaused()).toBe(true);
 		const received: string[] = [];
 		transport.onMessage((message) => received.push(message));
+		await new Promise((resolve) => setImmediate(resolve));
 		expect(received).toEqual(['{"a":1}', '{"b":2}']);
 	});
+
+	it('discards unread messages on close() after the input ended, and reports closed once', async () => {
+		const incoming = new PassThrough();
+		const transport = createStdioTransport(incoming, new PassThrough());
+		incoming.write(frame('{"a":1}'));
+		incoming.end();
+		await new Promise((resolve) => setImmediate(resolve));
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		transport.close();
+		const received: string[] = [];
+		transport.onMessage((message) => received.push(message));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(received).toEqual([]);
+		expect(closes).toBe(1);
+	});
+
+	it.each([
+		'Content-Length: ',
+		'Content-Length: 0x2',
+		'Content-Length: 2e0',
+		'Content-Length:  2',
+	])('closes on the length value %j', (header) => {
+		const { incoming, received, transport } = setup();
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		incoming.write(Buffer.concat([Buffer.from(`${header}\r\n\r\n`), Buffer.from('{}')]));
+		expect(closes).toBe(1);
+		expect(received).toEqual([]);
+	});
+
+	it.each([0, 1, 2, 3])(
+		'accepts an 8192-byte header whose separator is split after %i bytes',
+		(splitAt) => {
+			const { incoming, received } = setup();
+			const line = 'Content-Length: 2\r\n';
+			const header = `${line}X-Pad: ${'x'.repeat(8192 - line.length - 7)}`;
+			expect(header.length).toBe(8192);
+			const bytes = Buffer.from(`${header}\r\n\r\n{}`);
+			const cut = 8192 + splitAt;
+			incoming.write(bytes.subarray(0, cut));
+			incoming.write(bytes.subarray(cut));
+			expect(received).toEqual(['{}']);
+		},
+	);
 
 	it('reports closed when the close handler is set after close', () => {
 		const { transport } = setup();
@@ -148,9 +196,8 @@ describe('createStdioTransport', () => {
 	});
 
 	it('closes when the header block has no terminator within 8 KiB', () => {
-		const { incoming, outgoing } = setup();
+		const { incoming, transport } = setup();
 		let closes = 0;
-		const transport = createStdioTransport(incoming, outgoing);
 		transport.onClose(() => (closes += 1));
 		incoming.write('X'.repeat(9000));
 		expect(closes).toBe(1);
@@ -165,6 +212,7 @@ describe('createStdioTransport', () => {
 		expect(closes).toBe(0);
 		transport.send('a'.repeat(40 * 1024 * 1024));
 		expect(closes).toBe(1);
+		expect(stalled.destroyed).toBe(true);
 	});
 
 	it('delivers messages received before the handler was set, then reports closed', async () => {
@@ -176,6 +224,7 @@ describe('createStdioTransport', () => {
 		const events: string[] = [];
 		transport.onClose(() => events.push('closed'));
 		transport.onMessage((message) => events.push(message));
+		await new Promise((resolve) => setImmediate(resolve));
 		expect(events).toEqual(['{"a":1}', 'closed']);
 	});
 

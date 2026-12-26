@@ -423,6 +423,33 @@ describe('LspClient hardening', () => {
 		]);
 	});
 
+	it('rejects initialize while shutting down, without sending', async () => {
+		const { transport, sent, serverSays } = manualTransport();
+		const client = createLspClient(transport);
+		const shutdown = client.shutdown();
+		await expect(client.initialize()).rejects.toThrow('shut');
+		serverSays({ jsonrpc: '2.0', id: 1, result: null });
+		await shutdown;
+		expect(sent.some((m) => (m as { method?: string }).method === 'initialize')).toBe(false);
+	});
+
+	it.each([
+		['request', { id: 3, method: 'workspace/configuration', params: { items: [{}] } }],
+		['notification', { method: 'note', params: 1 }],
+		[
+			'request with a wrong version',
+			{ jsonrpc: '1.0', id: 3, method: 'client/registerCapability' },
+		],
+	])('ignores a %s without jsonrpc 2.0', (_name, message) => {
+		const { transport, sent, serverSays } = manualTransport();
+		const client = createLspClient(transport);
+		const seen: unknown[] = [];
+		client.onNotification('note', (params) => seen.push(params));
+		serverSays(message);
+		expect(sent).toEqual([]);
+		expect(seen).toEqual([]);
+	});
+
 	it('works when didOpen, didChange and didClose are destructured', () => {
 		const { transport, sent } = manualTransport();
 		const { didOpen, didChange, didClose } = createLspClient(transport);

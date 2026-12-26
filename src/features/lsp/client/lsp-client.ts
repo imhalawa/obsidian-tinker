@@ -87,7 +87,7 @@ function toLspError(error: unknown): LspError {
 }
 
 function isResponse(message: JsonObject): boolean {
-	return message.jsonrpc === '2.0' && 'result' in message !== 'error' in message;
+	return 'result' in message !== 'error' in message;
 }
 
 function configurationItems(params: unknown): ConfigurationItem[] {
@@ -165,7 +165,7 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 		} catch {
 			return;
 		}
-		if (!isObject(message)) return;
+		if (!isObject(message) || message.jsonrpc !== '2.0') return;
 		if (typeof message.method === 'string') {
 			if (isId(message.id)) replyToServer(message.id, message.method, message.params);
 			else
@@ -260,6 +260,7 @@ export function createLspClient(transport: Transport, options: LspClientOptions 
 			};
 		},
 		async initialize() {
+			if (shuttingDown) throw new Error('client is shutting down');
 			const result = await requestWithin(initializeTimeoutMs, 'initialize', {
 				processId: null,
 				rootUri: null,
