@@ -74,7 +74,9 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 	it('leaves the note alone while the output box has the focus', async () => {
 		const note = await startEcho('keys.md');
 		await page.focusOutput();
-		await page.pressKeys(
+		// Keys that do not move the focus: after each one the note must be as it was, and the
+		// focus must still be in the box, so an edit that a later key undoes cannot hide.
+		const keep = [
 			'ArrowLeft',
 			'ArrowRight',
 			'ArrowUp',
@@ -98,7 +100,6 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 			'Ctrl+]',
 			'Ctrl+/',
 			'Ctrl+Enter',
-			'Shift+Enter',
 			'Ctrl+Shift+K',
 			'Ctrl+Shift+ArrowUp',
 			'Ctrl+Shift+ArrowDown',
@@ -108,11 +109,14 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 			'Ctrl+Z',
 			'Ctrl+Y',
 			'Ctrl+Shift+Z',
-			// Typing moves the focus into the input field, so these come last.
-			'a',
-			'Backspace',
-			'Enter',
-		);
+		];
+		for (const key of keep) {
+			await page.pressKeys(key);
+			expect(await page.noteText(), `after ${key}`).toBe(note);
+			expect(await page.focusInTerminal(), `after ${key}`).toBe(true);
+		}
+		// Typing moves the focus into the input field, so these come last.
+		await page.pressKeys('a', 'Backspace', 'Enter', 'Shift+Enter');
 		expect(await page.noteText()).toBe(note);
 		expect(await page.focusInTerminal()).toBe(true);
 		expect(app.consoleErrors()).toEqual([]);

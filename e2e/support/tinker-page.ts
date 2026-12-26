@@ -228,10 +228,12 @@ export class TinkerPage {
 		}
 	}
 
-	/** Sends a paste event with this text to the focused element, as a real paste would. */
+	/** Sends a paste event with this text to the focused output box, as a real paste would. */
 	async paste(text: string): Promise<void> {
 		await this.app.evaluate(`(() => {
 			const target = activeDocument.activeElement;
+			// A synthetic paste does not type into a text field, so only the output box can take it.
+			if (!target || !target.classList.contains("tinker-output")) throw new Error("Focus the output box before pasting.");
 			const data = new DataTransfer();
 			data.setData("text/plain", ${JSON.stringify(text)});
 			target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
