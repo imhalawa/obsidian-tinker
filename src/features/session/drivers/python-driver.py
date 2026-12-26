@@ -602,6 +602,8 @@ class Session:
         if not isinstance(run_id, str) or not isinstance(code, str):
             self.protocol.note("ignored a run message without an id and code")
             return
+        # A clear that waited in an earlier run must not wipe this run's first output.
+        self.output.clear_waiting = False
         self.runs += 1
         number = self.runs
         started = time.perf_counter()
