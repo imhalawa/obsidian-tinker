@@ -1,9 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import {
-	checkJava,
-	clearJavaCheckCache,
-	type JavaCheckOptions,
-} from '../../../src/features/java-help';
+import { describe, expect, it } from 'vitest';
+import { checkJava, type JavaCheckOptions } from '../../../src/features/java-help';
 
 const modules = 'java.base@25\njdk.compiler@25\njdk.jshell@25\n';
 
@@ -19,22 +15,16 @@ function fakeExec(versionText: string, moduleText: string | Error = modules) {
 }
 
 const found = (program: string) => `/usr/bin/${program}`;
-const stat = () => Promise.resolve({ size: 1, mtimeMs: 1 });
 
 function options(overrides: Partial<JavaCheckOptions> & Pick<JavaCheckOptions, 'exec'>) {
 	return {
 		command: 'java {file}',
 		minimum: 25,
 		findProgram: found,
-		stat,
 		platform: 'linux',
 		...overrides,
 	} satisfies JavaCheckOptions;
 }
-
-beforeEach(() => {
-	clearJavaCheckCache();
-});
 
 describe('checkJava', () => {
 	it('is ok for a full JDK', async () => {
@@ -108,7 +98,10 @@ describe('checkJava', () => {
 
 	it('has no compiler for a runtime without jdk.compiler', async () => {
 		const { exec } = fakeExec('openjdk version "25.0.1"', 'java.base@25\n');
-		expect(await checkJava(options({ exec }))).toEqual({ status: 'noCompiler' });
+		expect(await checkJava(options({ exec }))).toEqual({
+			status: 'noCompiler',
+			missingModules: ['jdk.compiler', 'jdk.jshell'],
+		});
 	});
 
 	it('ignores JAVA_TOOL_OPTIONS notices', async () => {
@@ -180,30 +173,26 @@ describe('checkJava', () => {
 		expect(result.status).toBe('ok');
 	});
 
-	it('asks a path only once until the cache is cleared', async () => {
+	it('runs the program again once the first check has settled', async () => {
 		const { exec, calls } = fakeExec('openjdk version "25.0.1"');
 		await checkJava(options({ exec }));
-		await checkJava(options({ exec }));
-		expect(calls).toHaveLength(2);
-		clearJavaCheckCache();
 		await checkJava(options({ exec }));
 		expect(calls).toHaveLength(4);
 	});
 
-	it('asks again when the file size or modified time changed', async () => {
-		const { exec, calls } = fakeExec('openjdk version "25.0.1"');
-		await checkJava(options({ exec }));
-		await checkJava(options({ exec, stat: () => Promise.resolve({ size: 2, mtimeMs: 1 }) }));
-		await checkJava(options({ exec, stat: () => Promise.resolve({ size: 2, mtimeMs: 9 }) }));
-		expect(calls).toHaveLength(6);
+	it('runs again after a settled check even if the first one failed', async () => {
+		const failing = fakeExec('garbage');
+		await checkJava(options({ exec: failing.exec }));
+		await checkJava(options({ exec: failing.exec }));
+		expect(failing.calls).toHaveLength(2);
 	});
 
-	it('does not cache when the file cannot be inspected', async () => {
-		const { exec, calls } = fakeExec('openjdk version "25.0.1"');
-		const noStat = () => Promise.resolve(null);
-		await checkJava(options({ exec, stat: noStat }));
-		await checkJava(options({ exec, stat: noStat }));
-		expect(calls).toHaveLength(4);
+	it('names only the module that is missing', async () => {
+		const { exec } = fakeExec('openjdk version "25.0.1"', 'java.base@25\njdk.compiler@25\n');
+		expect(await checkJava(options({ exec }))).toEqual({
+			status: 'noCompiler',
+			missingModules: ['jdk.jshell'],
+		});
 	});
 
 	it('shares one run between concurrent checks', async () => {
@@ -217,12 +206,12 @@ describe('checkJava', () => {
 		expect(results.map((result) => result.status)).toEqual(['ok', 'ok', 'ok']);
 	});
 
-	it('applies a different minimum to cached facts', async () => {
-		const { exec } = fakeExec('openjdk version "25.0.1"');
-		expect((await checkJava(options({ exec, minimum: 25 }))).status).toBe('ok');
-		expect(await checkJava(options({ exec, minimum: 26 }))).toEqual({
-			status: 'tooOld',
-			major: 25,
-		});
+	it('shares one run between concurrent checks of the same path only', async () => {
+		const { exec, calls } = fakeExec('openjdk version "25.0.1"');
+		await Promise.all([
+			checkJava(options({ exec, findProgram: () => '/a/java' })),
+			checkJava(options({ exec, findProgram: () => '/b/java' })),
+		]);
+		expect(calls).toHaveLength(4);
 	});
 });

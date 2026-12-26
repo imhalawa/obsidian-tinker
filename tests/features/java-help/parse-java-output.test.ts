@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasCompilerModules, parseJavaVersion } from '../../../src/features/java-help';
+import { missingModules, parseJavaVersion } from '../../../src/features/java-help';
 
 describe('parseJavaVersion', () => {
 	it.each([
@@ -36,18 +36,18 @@ describe('parseJavaVersion', () => {
 	);
 });
 
-describe('hasCompilerModules', () => {
-	it('is true when jdk.compiler and jdk.jshell are listed', () => {
-		expect(hasCompilerModules('java.base@25\njdk.compiler@25\njdk.jshell@25\n')).toBe(true);
+describe('missingModules', () => {
+	it('is empty when jdk.compiler and jdk.jshell are listed', () => {
+		expect(missingModules('java.base@25\njdk.compiler@25\njdk.jshell@25\n')).toEqual([]);
 	});
 
 	it.each([
-		['java.base@25\njava.logging@25\n'],
-		['java.base@25\njdk.compiler@25\n'],
-		['java.base@25\njdk.jshell@25\n'],
-		['java.base@25\nxjdk.compiler.extra@25\njdk.jshell@25\n'],
-		[''],
-	])('is false for %j', (output) => {
-		expect(hasCompilerModules(output)).toBe(false);
+		['java.base@25\njava.logging@25\n', ['jdk.compiler', 'jdk.jshell']],
+		['java.base@25\njdk.compiler@25\n', ['jdk.jshell']],
+		['java.base@25\njdk.jshell@25\n', ['jdk.compiler']],
+		['java.base@25\nxjdk.compiler.extra@25\njdk.jshell@25\n', ['jdk.compiler']],
+		['', ['jdk.compiler', 'jdk.jshell']],
+	])('for %j names %j', (output, expected) => {
+		expect(missingModules(output)).toEqual(expected);
 	});
 });

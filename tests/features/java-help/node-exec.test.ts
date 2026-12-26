@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { checkJava, clearJavaCheckCache, nodeExec } from '../../../src/features/java-help';
+import { describe, expect, it } from 'vitest';
+import { checkJava, nodeExec } from '../../../src/features/java-help';
 
 // A stand-in for java: node prints a java-like banner on stderr, as java does.
 const standIn = `
@@ -7,10 +7,6 @@ const modules = process.argv.includes('--list-modules');
 if (modules) console.log('java.base@25\\njdk.compiler@25\\njdk.jshell@25');
 else console.error('Picked up JAVA_TOOL_OPTIONS: -Xmx1g\\nopenjdk version "25.0.1" 2026-01-20');
 `;
-
-beforeEach(() => {
-	clearJavaCheckCache();
-});
 
 describe('nodeExec', () => {
 	it('returns what the program printed on stdout and stderr', async () => {
@@ -43,7 +39,6 @@ describe('nodeExec', () => {
 			exec: (_program, args) => nodeExec(process.execPath, ['-e', standIn, '--', ...args]),
 			minimum: 25,
 			findProgram: () => process.execPath,
-			stat: () => Promise.resolve({ size: 1, mtimeMs: 1 }),
 			platform: process.platform,
 		});
 		expect(result).toEqual({ status: 'ok', path: process.execPath, major: 25 });

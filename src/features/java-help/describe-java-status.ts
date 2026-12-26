@@ -24,7 +24,7 @@ export function describeJavaStatus(
 		case 'tooOld':
 			return `Tinker needs Java ${minimum} or newer. This computer has Java ${result.major}. ${changeCommand}`;
 		case 'noCompiler':
-			return `This Java can run programs but has no compiler. Install a full JDK, version ${minimum} or newer.`;
+			return `This Java is missing ${result.missingModules.join(', ')}. Install a full JDK, version ${minimum} or newer, and set the Java command in Tinker settings. Command: ${context.command}.`;
 		case 'cannotStart':
 			return `${result.message} ${changeCommand}`;
 		case 'unknown':

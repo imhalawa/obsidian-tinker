@@ -32,8 +32,12 @@ export function parseJavaVersion(output: string): number | null {
 	return Number.isNaN(second) ? null : second;
 }
 
-/** True only when `java --list-modules` lists both the compiler and jshell. */
-export function hasCompilerModules(listModulesOutput: string): boolean {
+const requiredModules = ['jdk.compiler', 'jdk.jshell'] as const;
+
+export type RequiredModule = (typeof requiredModules)[number];
+
+/** The required modules that `java --list-modules` does not list. Empty when all are there. */
+export function missingModules(listModulesOutput: string): RequiredModule[] {
 	const names = splitLines(listModulesOutput).map((line) => line.trim().split('@')[0]);
-	return names.includes('jdk.compiler') && names.includes('jdk.jshell');
+	return requiredModules.filter((name) => !names.includes(name));
 }

@@ -1,20 +1,15 @@
 import { splitCommand } from '../language-map';
-import { hasCompilerModules, parseJavaVersion } from './parse-java-output';
+import { missingModules, parseJavaVersion, type RequiredModule } from './parse-java-output';
 
 export type JavaCheckResult =
 	| { status: 'ok'; path: string; major: number; hasSources?: boolean }
 	| { status: 'missing'; command: string }
 	| { status: 'tooOld'; major: number }
-	| { status: 'noCompiler' }
+	| { status: 'noCompiler'; missingModules: RequiredModule[] }
 	/** Java is a script that cannot start without a shell. */
 	| { status: 'cannotStart'; command: string; path: string; message: string }
-	/** Java was found but a check did not run or gave no answer. Never cached. */
+	/** Java was found but a check did not run or gave no answer. */
 	| { status: 'unknown'; command: string; path: string };
-
-export interface FileStamp {
-	size: number;
-	mtimeMs: number;
-}
 
 export interface JavaCheckOptions {
 	/** The user's Java run command. Its first word is the program. */
@@ -24,25 +19,18 @@ export interface JavaCheckOptions {
 	minimum: number;
 	/** Looks the program up on PATH. Returns its full path or null. */
 	findProgram: (program: string) => string | null;
-	/** Reads size and modified time of a file, or null when it cannot. */
-	stat: (path: string) => Promise<FileStamp | null>;
 	platform: NodeJS.Platform;
 }
 
 interface JavaFacts {
 	major: number;
-	hasCompiler: boolean;
+	missing: RequiredModule[];
 }
 
 /** Facts, or null when Java could not be asked. */
 type Answer = JavaFacts | null;
 
-const answersByKey = new Map<string, Promise<Answer>>();
-
-/** Forgets what was learned about each Java, so the next check asks again. */
-export function clearJavaCheckCache(): void {
-	answersByKey.clear();
-}
+const inFlight = new Map<string, Promise<Answer>>();
 
 function programOf(command: string): string {
 	try {
@@ -62,24 +50,21 @@ async function askJava(path: string, exec: JavaCheckOptions['exec']): Promise<An
 		const major = parseJavaVersion(await exec(path, ['-version']));
 		if (major === null) return null;
 		// Before Java 9 there are no modules and no `--list-modules`.
-		if (major < 9) return { major, hasCompiler: false };
-		return { major, hasCompiler: hasCompilerModules(await exec(path, ['--list-modules'])) };
+		if (major < 9) return { major, missing: missingModules('') };
+		return { major, missing: missingModules(await exec(path, ['--list-modules'])) };
 	} catch {
 		return null;
 	}
 }
 
-async function readAnswer(path: string, options: JavaCheckOptions): Promise<Answer> {
-	const stamp = await options.stat(path);
-	if (stamp === null) return askJava(path, options.exec);
-	const key = `${path}\n${stamp.size}\n${stamp.mtimeMs}`;
-	const existing = answersByKey.get(key);
+/** Runs one check per path at a time. The result is forgotten as soon as it settles. */
+function readAnswer(path: string, exec: JavaCheckOptions['exec']): Promise<Answer> {
+	const existing = inFlight.get(path);
 	if (existing) return existing;
-	const pending = askJava(path, options.exec).then((answer) => {
-		if (answer === null) answersByKey.delete(key);
-		return answer;
+	const pending = askJava(path, exec).finally(() => {
+		inFlight.delete(path);
 	});
-	answersByKey.set(key, pending);
+	inFlight.set(path, pending);
 	return pending;
 }
 
@@ -100,9 +85,9 @@ export async function checkJava(options: JavaCheckOptions): Promise<JavaCheckRes
 			message: `Tinker cannot start ${path} because it is a script. Point the Java command at java.exe.`,
 		};
 	}
-	const facts = await readAnswer(path, options);
+	const facts = await readAnswer(path, options.exec);
 	if (facts === null) return { status: 'unknown', command, path };
 	if (facts.major < options.minimum) return { status: 'tooOld', major: facts.major };
-	if (!facts.hasCompiler) return { status: 'noCompiler' };
+	if (facts.missing.length > 0) return { status: 'noCompiler', missingModules: facts.missing };
 	return { status: 'ok', path, major: facts.major };
 }

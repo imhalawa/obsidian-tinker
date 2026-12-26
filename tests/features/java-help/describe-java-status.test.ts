@@ -18,8 +18,13 @@ describe('describeJavaStatus', () => {
 	});
 
 	it('uses the minimum it is given', () => {
-		expect(describeJavaStatus({ status: 'noCompiler' }, { ...context, minimum: 21 })).toBe(
-			'This Java can run programs but has no compiler. Install a full JDK, version 21 or newer.',
+		expect(
+			describeJavaStatus(
+				{ status: 'noCompiler', missingModules: ['jdk.compiler'] },
+				{ ...context, minimum: 21 },
+			),
+		).toBe(
+			`This Java is missing jdk.compiler. Install a full JDK, version 21 or newer, and set the Java command in Tinker settings. Command: ${context.command}.`,
 		);
 	});
 
@@ -29,9 +34,14 @@ describe('describeJavaStatus', () => {
 		);
 	});
 
-	it('says there is no compiler', () => {
-		expect(describeJavaStatus({ status: 'noCompiler' }, context)).toBe(
-			'This Java can run programs but has no compiler. Install a full JDK, version 25 or newer.',
+	it('names every missing module', () => {
+		expect(
+			describeJavaStatus(
+				{ status: 'noCompiler', missingModules: ['jdk.compiler', 'jdk.jshell'] },
+				context,
+			),
+		).toBe(
+			`This Java is missing jdk.compiler, jdk.jshell. Install a full JDK, version 25 or newer, and set the Java command in Tinker settings. Command: ${context.command}.`,
 		);
 	});
 
