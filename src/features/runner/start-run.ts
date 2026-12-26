@@ -19,8 +19,15 @@ function failedToStart(
 	return { kind: 'failed-to-start', reason, message, program };
 }
 
-/** Starts a program for one block. It never uses a shell and never reads anything from the note except the code. */
-export function startRun(request: RunRequest, listeners: RunListeners): RunHandle {
+/**
+ * Starts a program for one block. It never uses a shell and never reads anything from the note except the code.
+ * `platform` is only for tests. It defaults to the host platform.
+ */
+export function startRun(
+	request: RunRequest,
+	listeners: RunListeners,
+	platform: NodeJS.Platform = process.platform,
+): RunHandle {
 	let workDirectory = '';
 	const removeWorkDirectory = () => {
 		if (workDirectory === '') return;
@@ -74,7 +81,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 			cwd: request.workingDirectory,
 			env: { ...process.env, ...request.entry.env },
 			stdio: ['pipe', 'pipe', 'pipe'],
-			detached: process.platform !== 'win32',
+			detached: platform !== 'win32',
 			windowsHide: true,
 		});
 	} catch (error) {
@@ -134,15 +141,14 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 	child.once('exit', (exitCode, signal) => {
 		const durationMs = Date.now() - startedAt;
 		const settle = () => {
-			killLeftovers(child);
+			killLeftovers(child, platform);
 			// Give the pipes a moment to hand over what is left, now that nothing holds them open.
 			const drained = () =>
 				void (stopping ?? Promise.resolve(false)).then((killed) => {
 					// A Stop that came after the program had already exited on its own keeps the real
 					// exit code. Only a kill that really happened, or our own kill signal, counts.
 					const wasStopped =
-						stopRequested &&
-						(signal === 'SIGKILL' || (process.platform === 'win32' && killed));
+						stopRequested && (signal === 'SIGKILL' || (platform === 'win32' && killed));
 					finish(
 						wasStopped
 							? { kind: 'stopped', durationMs }
@@ -180,7 +186,7 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 			if (finished || child.exitCode !== null || child.signalCode !== null) return;
 			stopRequested = true;
 			// Overlapping Stops share one kill. A failed kill counts as not killed.
-			const attempt = (stopping ??= killTree(child).catch(() => false));
+			const attempt = (stopping ??= killTree(child, platform).catch(() => false));
 			const killed = await attempt;
 			// If the program is still alive after a failed kill, let the next Stop try again.
 			const alive = child.exitCode === null && child.signalCode === null;

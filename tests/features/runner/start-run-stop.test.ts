@@ -29,10 +29,11 @@ beforeEach(() => {
 	killTree.mockReset();
 });
 
-function begin() {
+function begin(platform?: NodeJS.Platform, code = 'setInterval(() => {}, 1000)') {
 	return startRun(
-		{ entry: node, code: 'setInterval(() => {}, 1000)', workingDirectory: tempRoot, tempRoot },
+		{ entry: node, code, workingDirectory: tempRoot, tempRoot },
 		{ onOutput: () => undefined },
+		platform,
 	);
 }
 
@@ -77,5 +78,57 @@ describe('startRun stop', () => {
 		await run.stop();
 		const result = await Promise.race([run.result, pause(5000).then(() => 'hung' as const)]);
 		expect(result).not.toBe('hung');
+	});
+
+	describe('stop classification by platform', () => {
+		// Exits with code 3 when it gets SIGUSR1, so a test can end it without SIGKILL.
+		const exitOnSignal =
+			"process.on('SIGUSR1', () => process.exit(3)); setInterval(() => {}, 1000)";
+
+		it('reports stopped on win32 when the kill happened and the exit was not SIGKILL', async () => {
+			killTree.mockImplementation((child) => {
+				child.kill('SIGTERM');
+				return Promise.resolve(true);
+			});
+			const run = begin('win32');
+			await pause(300);
+			await run.stop();
+			expect((await run.result).kind).toBe('stopped');
+			expect(killTree).toHaveBeenCalledWith(expect.anything(), 'win32');
+		});
+
+		it('keeps the real exit code on win32 when nothing was killed', async () => {
+			killTree.mockImplementation((child) => {
+				child.kill('SIGUSR1');
+				return Promise.resolve(false);
+			});
+			const run = begin('win32', exitOnSignal);
+			await pause(300);
+			await run.stop();
+			const result = await run.result;
+			expect(result).toMatchObject({ kind: 'exited', exitCode: 3 });
+		});
+
+		it('keeps the real exit code on linux when the kill was not SIGKILL', async () => {
+			killTree.mockImplementation((child) => {
+				child.kill('SIGUSR1');
+				return Promise.resolve(true);
+			});
+			const run = begin('linux', exitOnSignal);
+			await pause(300);
+			await run.stop();
+			expect(await run.result).toMatchObject({ kind: 'exited', exitCode: 3 });
+		});
+
+		it('reports stopped on linux when the program dies from SIGKILL', async () => {
+			killTree.mockImplementation((child) => {
+				child.kill('SIGKILL');
+				return Promise.resolve(true);
+			});
+			const run = begin('linux');
+			await pause(300);
+			await run.stop();
+			expect((await run.result).kind).toBe('stopped');
+		});
 	});
 });
