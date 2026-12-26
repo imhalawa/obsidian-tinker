@@ -80,6 +80,20 @@ RICH_METHODS = [
 ]
 
 
+# A bundle keeps only these types, and at most this many. Anything else a
+# value offers is dropped without a word.
+MIME_ALLOWLIST = (
+    "text/plain",
+    "text/html",
+    "text/markdown",
+    "text/latex",
+    "application/json",
+    "image/png",
+    "image/jpeg",
+    "image/svg+xml",
+)
+MAX_BUNDLE_KEYS = 10
+
 # A clear that waits (clear_output(wait=True)) goes out before one of these.
 CLEARED_BY = ("value", "show", "error")
 
@@ -134,11 +148,11 @@ def rich_text(value):
         return None
     bundle = {}
     for mime, data in mime_bundle_of(value).items():
-        item = rich_item(mime, data) if isinstance(mime, str) else None
+        item = rich_item(mime, data) if mime in MIME_ALLOWLIST else None
         if item is not None:
             bundle[mime] = item
     for name, mime in RICH_METHODS:
-        if mime not in bundle:
+        if mime not in bundle and mime in MIME_ALLOWLIST:
             item = rich_item(mime, call_rich_method(value, name))
             if item is not None:
                 bundle[mime] = item
@@ -148,7 +162,8 @@ def rich_text(value):
         bundle["text/plain"] = clip(bundle["text/plain"])
     else:
         bundle.update(plain_text(value))
-    return bundle
+    others = [mime for mime in bundle if mime != "text/plain"]
+    return {mime: bundle[mime] for mime in others[: MAX_BUNDLE_KEYS - 1] + ["text/plain"]}
 
 
 # Turn a value into a bundle. The first formatter that returns a bundle wins.
