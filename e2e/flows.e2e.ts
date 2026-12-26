@@ -26,7 +26,7 @@ describe('flows in the editing view', () => {
 		await page.shoot('idle', 'light');
 		await page.press('Run');
 		await page.waitForOutput('hello from tinker');
-		await page.waitForStatus(' s');
+		await page.waitForSuccess();
 		await page.shoot('finished', 'light');
 		await page.shoot('finished', 'dark');
 	});
@@ -45,7 +45,7 @@ describe('flows in the editing view', () => {
 		await page.shoot('waiting', 'light');
 		await page.type('Mo');
 		await page.waitForOutput('hi Mo');
-		await page.waitForStatus(' s');
+		await page.waitForSuccess();
 	});
 
 	it('stops an endless loop', async () => {
@@ -87,7 +87,7 @@ describe('flows in the editing view', () => {
 		);
 		await page.waitForBars(1);
 		await page.press('Run');
-		await page.waitForStatus(' s');
+		await page.waitForSuccess();
 		expect(await page.output()).toBe('safe');
 		expect(await page.fileExists('/tmp/tinker-pwned')).toBe(false);
 	});
@@ -97,7 +97,7 @@ describe('flows in the editing view', () => {
 		await page.waitForBars(1);
 		await page.press('Run');
 		await page.waitForOutput('remember me');
-		await page.waitForStatus(' s');
+		await page.waitForSuccess();
 		await page.closeNotes();
 		// Turning the plugin off and on drops every session, so the output can only come from the
 		// saved data.

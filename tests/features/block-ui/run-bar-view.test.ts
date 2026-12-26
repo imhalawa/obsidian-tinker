@@ -238,7 +238,7 @@ describe('run bar', () => {
 		const { button, status, input, end } = setup();
 		button('Run')?.click();
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400 });
-		expect(status()).toBe('0.4 s');
+		expect(status()).toBe('Finished in 0.4 s');
 		expect(button('Run again')).not.toBeNull();
 		expect(input()).toBeNull();
 	});
