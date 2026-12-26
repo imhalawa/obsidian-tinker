@@ -59,10 +59,10 @@ export function createRunBar(context: RunBarContext): RunBar {
 		rename(name);
 		return { button, rename };
 	};
-	const run = iconButton('play', 'Run');
+	const run = iconButton('play', 'Run', 'tinker-run');
 	const runButton = run.button;
 	const stopButton = iconButton('stop', 'Stop', 'tinker-stop').button;
-	const clearButton = iconButton('clear', 'Clear output').button;
+	const clearButton = iconButton('clear', 'Clear output', 'tinker-clear').button;
 	const result = create(controls, 'span', 'tinker-result');
 	const statusMark = create(result, 'span', 'tinker-mark');
 	statusMark.setAttribute('aria-hidden', 'true');

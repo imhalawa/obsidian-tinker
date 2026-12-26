@@ -5,11 +5,13 @@ const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s
 function describeBare(state: BlockState): string {
 	switch (state.kind) {
 		case 'idle':
-			return 'Ready';
+			// Nothing has happened yet, so there is nothing to say.
+			return '';
 		case 'running':
 			return state.waitingForInput ? 'Waiting for input' : 'Running';
 		case 'finished':
-			return `Exit ${state.exitCode} · ${seconds(state.durationMs)}`;
+			// The tick says it worked. Only the time is left to tell.
+			return seconds(state.durationMs);
 		case 'failed':
 			return state.exitCode === null
 				? `Crashed (${state.signal}) · ${seconds(state.durationMs)}`

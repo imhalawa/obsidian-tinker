@@ -39,7 +39,7 @@ Idle (never run)                     Idle (run before, output saved)
 ┌ java ─────────────────────┐        ┌ java ─────────────────────┐
 │ public class Hi { … }     │        │ public class Hi { … }     │
 └───────────────────────────┘        └───────────────────────────┘
- [▶]  java Hi.java                [▶] [⌫]  Last run 2 days ago · Exit 0 · 0.4 s
+ [▶]  java Hi.java                [▶] [⌫]  Last run 2 days ago · 0.4 s
                                       ┌ output ───────────────────┐
                                       │ hello                     │
                                       └───────────────────────────┘
@@ -50,7 +50,7 @@ Running                              Waiting for input
  └──────────────────────────┘         └──────────────────────────┘
                                        input: [ type here, Enter to send ]
 Finished ok                          Failed
- [▶] [⌫]  ✓ Exit 0 · 0.4 s       [▶] [⌫]  ✕ Failed · exit 1 · 0.4 s
+ [▶] [⌫]  ✓ 0.4 s            [▶] [⌫]  ✕ Failed · exit 1 · 0.4 s
                                        ┌ output ─(red text from stderr)┐
 Stopped                               │ Hi.java:3: error: ';' expected │
  [▶] [⌫]  Stopped · 5.0 s   └───────────────────────────────┘
@@ -90,7 +90,7 @@ Missing command                      Too much output
 ## Accessibility
 
 - Run bar and terminal are keyboard reachable. Visible focus ring uses `--background-modifier-border-focus`.
-- Buttons are small icons. Each has an `aria-label` and a tooltip with the same words ("Run", "Run again", "Stop", "Clear output"), and stays a real button in tab order. `aria-label` on the terminal region: "Output of block N, java"; status text uses `role="status"` with `aria-live="polite"` ("Running", "Exit 0 · 2.7 s", "Waiting for input").
+- Buttons are small icons. Each has an `aria-label` and a tooltip with the same words ("Run", "Run again", "Stop", "Clear output"), and stays a real button in tab order. `aria-label` on the terminal region: "Output of block N, java"; status text uses `role="status"` with `aria-live="polite"` ("Running", "2.7 s", "Waiting for input"; empty before the first run).
 - The output is plain DOM with `role="log"` so a screen reader announces new lines. Colors come from Obsidian variables; error text also has a prefix word, not color alone ("error:" label in the state line).
 - Contrast: only theme variables (`--text-normal`, `--text-error`, `--background-secondary`). Checked in light and dark in e2e screenshots.
 - Reduced motion: no animations except a cursor blink and the pulse of the waiting dot, both off with the system setting.
