@@ -427,4 +427,9 @@ describe('findFences', () => {
 		const note = '> > ```python\n>> print(1)\n>> ```';
 		expect(findFences(note).map((fence) => fence.body)).toEqual(['print(1)']);
 	});
+
+	it('treats a quote after five spaces of list padding as indented code', () => {
+		const note = '-     > ~~~python\n      > print(1)\n      > ~~~';
+		expect(findFences(note)).toEqual([]);
+	});
 });

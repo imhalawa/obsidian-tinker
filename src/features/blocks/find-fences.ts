@@ -183,21 +183,10 @@ function isIndentedCode(item: ListItem, indent: number): boolean {
 	return indent - item.contentIndent > maxFenceIndent;
 }
 
-/** True when a list marker in the prefix has five or more spaces after it, which makes code. */
-function hasWidePadding(prefix: Remainder): boolean {
-	let text = prefix.text;
-	let column = prefix.column;
-	for (let marker = parseListMarkerLine(text); marker; marker = parseListMarkerLine(text)) {
-		const length = marker.indent.length + marker.marker.length + marker.spaces.length;
-		const spaces = columnsOf(
-			marker.spaces,
-			column + columnsOf(marker.indent + marker.marker, column),
-		);
-		if (spaces > maxListGap) return true;
-		column += columnsOf(text.slice(0, length), column);
-		text = text.slice(length);
-	}
-	return false;
+/** True when a list marker has five or more columns of white space after it, which makes code. */
+function hasWidePadding(from: Remainder, marker: ListMarker): boolean {
+	const start = from.column + columnsOf(marker.indent + marker.marker, from.column);
+	return columnsOf(marker.spaces, start) > maxListGap;
 }
 
 /** The part of an opening prefix after its last quote marker. List markers before it are skipped. */
@@ -242,6 +231,7 @@ function quoteOffsetsOf(prefix: string, list: ListItem | null): number[] | null 
 		if (rest.text.trimStart().startsWith('>')) return null;
 		const marker = parseListMarkerLine(rest.text);
 		if (!marker) return offsets;
+		if (hasWidePadding(rest, marker)) return null;
 		rest = afterMarker(rest, marker);
 		fixed = rest.column;
 	}
@@ -259,7 +249,6 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const afterQuotes = afterLastQuote(prefix);
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
 	const hasListMarker = parseListMarkerLine(afterQuotes.text) !== null;
-	if (hasListMarker && hasWidePadding(afterQuotes)) return null;
 	const inList = list !== null && list.quoteDepth === quoteDepth;
 	const column = hasListMarker ? leadingColumns(afterQuotes) : indent;
 	const container = inList ? enclosing(list, column) : null;
