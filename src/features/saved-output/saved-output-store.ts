@@ -33,11 +33,28 @@ function isStream(value: unknown): value is LogStream {
 	return value === 'stdout' || value === 'stderr' || value === 'input';
 }
 
-/** The last characters of a text that fit in `maxBytes` once written as JSON. */
+/** Bytes one character takes inside a JSON string. */
+const jsonCharacterSize = (character: string): number =>
+	Buffer.byteLength(JSON.stringify(character)) - 2;
+
+/** The last characters of a text that fit in `maxBytes` once written as JSON. Cuts between whole characters. */
 function lastCharactersThatFit(line: LogLine, maxBytes: number): LogLine {
-	let text = line.text;
-	while (text !== '' && lineSize({ stream: line.stream, text }) > maxBytes) text = text.slice(1);
-	return { stream: line.stream, text };
+	const text = line.text;
+	let bytes = lineSize({ stream: line.stream, text: '' });
+	let start = text.length;
+	while (start > 0) {
+		const pairStart = start > 1 && isPairEnd(text, start - 1) ? start - 2 : start - 1;
+		bytes += jsonCharacterSize(text.slice(pairStart, start));
+		if (bytes > maxBytes) break;
+		start = pairStart;
+	}
+	return { stream: line.stream, text: text.slice(start) };
+}
+
+function isPairEnd(text: string, index: number): boolean {
+	const low = text.charCodeAt(index);
+	const high = text.charCodeAt(index - 1);
+	return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
 }
 
 /** Block numbers are whole numbers written the usual way: "0", "1", "12". */
@@ -149,6 +166,7 @@ export class SavedOutputStore {
 		for (const [path] of moved) this.notes.delete(path);
 		for (const [path, blocks] of moved)
 			this.notes.set(newPath + path.slice(oldPath.length), blocks);
+		this.enforceTotalLimit();
 	}
 
 	/** Removes the output of a note, or of every note inside a deleted folder. */
@@ -171,20 +189,22 @@ export class SavedOutputStore {
 	}
 
 	private fitted(entry: SavedEntry): SavedEntry {
-		return { ...entry, lines: this.tail(entry.lines) };
+		const overhead = Buffer.byteLength(JSON.stringify({ ...entry, lines: [] }));
+		return { ...entry, lines: this.tail(entry.lines, this.limits.maxBytesPerBlock - overhead) };
 	}
 
-	/** The last lines that fit the block limit. A last line that alone is too big is cut from the front. */
-	private tail(lines: readonly LogLine[]): LogLine[] {
+	/** The last lines that fit the block budget, which is the block limit without the entry's own fields. A last line that alone is too big is cut from the front. */
+	private tail(lines: readonly LogLine[], budget: number): LogLine[] {
 		const kept: LogLine[] = [];
 		let bytes = 0;
 		for (let index = lines.length - 1; index >= 0; index--) {
 			const line = lines[index];
 			if (!line) continue;
 			const size = lineSize(line);
-			if (bytes + size > this.limits.maxBytesPerBlock) {
+			if (bytes + size > budget) {
 				if (kept.length === 0) {
-					kept.push(lastCharactersThatFit(line, this.limits.maxBytesPerBlock));
+					const cut = lastCharactersThatFit(line, budget);
+					if (cut.text !== '') kept.push(cut);
 				}
 				break;
 			}
@@ -194,18 +214,33 @@ export class SavedOutputStore {
 		return kept;
 	}
 
-	/** Drops the oldest saved blocks until the total fits. Never drops `keep`, the one just saved. */
+	/** Drops the oldest saved blocks until the saved json fits. Never drops `keep`, the one just saved. */
 	private enforceTotalLimit(keep?: { path: string; blockNumber: number }): void {
-		const all = [...this.notes].flatMap(([path, blocks]) =>
-			[...blocks].map(([number, entry]) => ({ path, number, entry, size: entrySize(entry) })),
-		);
-		let total = all.reduce((sum, item) => sum + item.size, 0);
-		const oldestFirst = all.sort((a, b) => a.entry.savedAt - b.entry.savedAt);
+		const oldestFirst = [...this.notes]
+			.flatMap(([path, blocks]) =>
+				[...blocks].map(([number, entry]) => ({ path, number, entry })),
+			)
+			.sort((a, b) => a.entry.savedAt - b.entry.savedAt);
+		let total = this.persistedSize();
 		for (const item of oldestFirst) {
 			if (total <= this.limits.maxBytesTotal) return;
 			if (item.path === keep?.path && item.number === keep.blockNumber) continue;
-			total -= item.size;
+			total -= this.removalSize(item);
 			this.forget(item.path, item.number);
+			// The estimate ignores a few separators, so measure again before trusting it.
+			if (total <= this.limits.maxBytesTotal) total = this.persistedSize();
 		}
+	}
+
+	private persistedSize(): number {
+		return Buffer.byteLength(JSON.stringify(this.toData()));
+	}
+
+	/** About how many bytes of the saved json go away with this block. */
+	private removalSize(item: { path: string; number: number; entry: SavedEntry }): number {
+		const key = Buffer.byteLength(JSON.stringify(String(item.number)));
+		const alone = this.notes.get(item.path)?.size === 1;
+		const note = alone ? Buffer.byteLength(JSON.stringify(item.path)) + 3 : 0;
+		return entrySize(item.entry) + key + 2 + note;
 	}
 }
