@@ -75,7 +75,7 @@ describe('killTree', () => {
 	it('does nothing for a process that never started', async () => {
 		const child = spawn('tinker-no-such-command', [], { stdio: 'ignore' });
 		child.once('error', () => undefined);
-		await expect(killTree(child, 'linux')).resolves.toBeUndefined();
+		await expect(killTree(child, 'linux')).resolves.toBe(false);
 	});
 });
 
@@ -118,8 +118,14 @@ describe('killTree on Windows', () => {
 	it('leaves the child alone when taskkill says the process is gone', async () => {
 		const child = sleeper();
 		const kill = vi.spyOn(child, 'kill');
-		await killTree(child, 'win32', fakeKiller(128).spawnKiller);
+		await expect(killTree(child, 'win32', fakeKiller(128).spawnKiller)).resolves.toBe(false);
 		expect(kill).not.toHaveBeenCalled();
+		child.kill('SIGKILL');
+	});
+
+	it('says whether the program was killed', async () => {
+		const child = sleeper();
+		await expect(killTree(child, 'win32', fakeKiller(0).spawnKiller)).resolves.toBe(true);
 		child.kill('SIGKILL');
 	});
 });
