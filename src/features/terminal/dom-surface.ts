@@ -184,6 +184,20 @@ export function createDomSurface(
 		return `…${tail}`;
 	};
 
+	/**
+	 * Without wrapping, a long draft can run past the right edge. Only this box moves.
+	 * scrollIntoView would also scroll the note around it.
+	 */
+	const keepCaretInView = () => {
+		const caretBox = caret.getBoundingClientRect();
+		const rootBox = root.getBoundingClientRect();
+		// The visible part excludes the border and a vertical scrollbar.
+		const visibleLeft = rootBox.left + root.clientLeft;
+		const visibleRight = visibleLeft + root.clientWidth;
+		if (caretBox.right > visibleRight) root.scrollLeft += caretBox.right - visibleRight;
+		else if (caretBox.left < visibleLeft) root.scrollLeft -= visibleLeft - caretBox.left;
+	};
+
 	const placeDraft = () => {
 		detachDraft();
 		if (draftText === null) return;
@@ -232,7 +246,10 @@ export function createDomSurface(
 			});
 			trim();
 			placeDraft();
-			if (follow) root.scrollTop = root.scrollHeight;
+			if (follow) {
+				root.scrollTop = root.scrollHeight;
+				if (draftText !== null) keepCaretInView();
+			}
 		},
 		setDraft(text) {
 			draftText = text;
@@ -240,16 +257,7 @@ export function createDomSurface(
 			// Typing must always be seen, even when the output was scrolled up.
 			if (text !== null) {
 				root.scrollTop = root.scrollHeight;
-				// Without wrapping, a long draft can run past the right edge.
-				// Only this box moves. scrollIntoView would also scroll the note around it.
-				const caretBox = caret.getBoundingClientRect();
-				const rootBox = root.getBoundingClientRect();
-				// The visible part excludes the border and a vertical scrollbar.
-				const visibleLeft = rootBox.left + root.clientLeft;
-				const visibleRight = visibleLeft + root.clientWidth;
-				if (caretBox.right > visibleRight) root.scrollLeft += caretBox.right - visibleRight;
-				else if (caretBox.left < visibleLeft)
-					root.scrollLeft -= visibleLeft - caretBox.left;
+				keepCaretInView();
 			}
 		},
 		clear() {
