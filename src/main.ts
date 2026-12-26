@@ -13,7 +13,15 @@ import { askFirstRun, createAskOnce } from './features/first-run';
 import { findLanguage } from './features/language-map';
 import { startRun } from './features/runner';
 import { SavedOutputStore } from './features/saved-output';
-import { SessionRegistry } from './features/sessions';
+import { createSessionManager, type SessionManager } from './features/session';
+import {
+	createSessionRunner,
+	endSessionsInside,
+	restartJavaSession,
+	runsInSession,
+	SessionRegistry,
+	stopSessionsOnUnload,
+} from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
 import { holdAppKeys } from './obsidian-adapter/key-scope';
@@ -22,10 +30,14 @@ import { setHoverTooltip } from './obsidian-adapter/tooltip';
 import { loadHighlighter } from './obsidian-adapter/highlighter';
 import { vaultFolder } from './obsidian-adapter/vault-folder';
 
+/** The folder of the temporary run folders and driver files, for single runs and sessions alike. */
+const tempRoot = join(tmpdir(), 'tinker');
+
 export default class TinkerPlugin extends Plugin {
 	settings: TinkerSettings = parseSettings(null, process.platform);
 	private store = new SavedOutputStore();
 	private registry: SessionRegistry | null = null;
+	private sessions: SessionManager | null = null;
 	private readonly directory = new BarDirectory(
 		() => this.releaseClosedNotes(false),
 		(run) => this.runAfterRedraw(run),
@@ -62,9 +74,21 @@ export default class TinkerPlugin extends Plugin {
 			process.platform,
 		);
 		this.store = SavedOutputStore.fromData('saved' in saved ? saved.saved : null);
+		const sessionRunner = createSessionRunner({
+			manager: () => manager,
+			scheduler: windowScheduler,
+		});
+		const manager = createSessionManager({
+			languages: () => this.settings.languages,
+			workingDirectory: () => vaultFolder(this.app),
+			scheduler: windowScheduler,
+			listener: sessionRunner.listener,
+			tempRoot,
+		});
+		this.sessions = manager;
 		const registry = new SessionRegistry({
 			getSettings: () => this.settings,
-			tempRoot: join(tmpdir(), 'tinker'),
+			tempRoot,
 			workingDirectory: () => vaultFolder(this.app),
 			store: this.store,
 			// After unload the new instance owns the data file; a late write would overwrite it.
@@ -76,6 +100,14 @@ export default class TinkerPlugin extends Plugin {
 			now: () => Date.now(),
 			scheduler: windowScheduler,
 			start: startRun,
+			shared: {
+				accepts: (languageKey, code) =>
+					runsInSession(languageKey, code, this.settings.shareJavaDefinitions),
+				start: sessionRunner.start,
+				endSessionsInside: (path) => endSessionsInside(manager, path),
+				endIdleSessionsOutside: (open) =>
+					void manager.stopIdleOutside(open).catch(() => undefined),
+			},
 		});
 		this.registry = registry;
 
@@ -110,6 +142,10 @@ export default class TinkerPlugin extends Plugin {
 			requestRun: (path, index, language, code) =>
 				dependencies.requestRun(path, index, language, code),
 			notify: (message) => void new Notice(message),
+			hasJavaSession: (note) =>
+				manager.sessions().some((open) => open.note === note && open.language === 'java'),
+			restartJavaSession: (note) =>
+				void restartJavaSession(manager, note, (message) => void new Notice(message)),
 		});
 		this.addSettingTab(new TinkerSettingTab(this.app, this));
 
@@ -134,7 +170,7 @@ export default class TinkerPlugin extends Plugin {
 		const stored = this.registry?.snapshotRunning() ?? false;
 		if (stored && !this.dataUnreadable) void this.saveAll().catch(() => this.warnNotSaved());
 		this.unloaded = true;
-		void this.registry?.disposeAll();
+		stopSessionsOnUnload(this.registry, this.sessions);
 	}
 
 	/**

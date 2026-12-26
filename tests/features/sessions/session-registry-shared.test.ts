@@ -19,6 +19,7 @@ function setup() {
 	const store = new SavedOutputStore();
 	const started: Started[] = [];
 	const ended: string[] = [];
+	const idleEnded: string[][] = [];
 	const open = new Set<string>();
 	const handle = (
 		via: Started['via'],
@@ -58,9 +59,10 @@ function setup() {
 			accepts: (key, code) => key === 'java' && !code.startsWith('package'),
 			start: (target, request, listeners) => handle('session', request, listeners, target),
 			endSessionsInside: (path) => void ended.push(path),
+			endIdleSessionsOutside: (open) => void idleEnded.push([...open]),
 		},
 	});
-	return { registry, store, started, ended, open };
+	return { registry, store, started, ended, idleEnded, open };
 }
 
 describe('SessionRegistry with shared runs', () => {
@@ -125,6 +127,18 @@ describe('SessionRegistry with shared runs', () => {
 		expect(store.find('a.md', 0, hashCode('int x;'))).not.toBeNull();
 	});
 
+	it('ends the idle sessions of notes that are closed', () => {
+		const { registry, idleEnded } = setup();
+		registry.stopClosedNotes(new Set(['open.md']));
+		expect(idleEnded).toEqual([['open.md']]);
+	});
+
+	it('leaves idle sessions alone when only the bars went away', () => {
+		const { registry, idleEnded } = setup();
+		registry.stopClosedNotes(new Set(['open.md']), false);
+		expect(idleEnded).toEqual([]);
+	});
+
 	it('interrupts a running block of a session, and says whether it can', () => {
 		const { registry, started } = setup();
 		registry.run('a.md', 0, 'java', 'int x;');
@@ -144,6 +158,15 @@ describe('SessionRegistry with shared runs', () => {
 		registry.run('a.md', 1, 'java', 'int y;');
 		started[1]?.listeners.onWaitingForTurn?.(true);
 		registry.stopAll();
+		expect(started.map((entry) => entry.calls)).toEqual([['stop'], ['stop']]);
+	});
+
+	it('stops running and waiting blocks when the plugin is unloaded', async () => {
+		const { registry, started } = setup();
+		registry.run('a.md', 0, 'java', 'int x;');
+		registry.run('a.md', 1, 'java', 'int y;');
+		started[1]?.listeners.onWaitingForTurn?.(true);
+		await registry.disposeAll();
 		expect(started.map((entry) => entry.calls)).toEqual([['stop'], ['stop']]);
 	});
 

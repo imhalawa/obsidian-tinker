@@ -14,6 +14,7 @@ function setup(notes: string[]) {
 		},
 		stopAll: () => Promise.resolve(),
 		cancelStart: () => undefined,
+		stopIdleOutside: () => Promise.resolve(),
 		sessions: () => notes.map((note) => ({ note, language: 'java' as const })),
 	};
 	return { manager, stopped };

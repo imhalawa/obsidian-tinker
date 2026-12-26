@@ -48,6 +48,8 @@ export interface SessionManager {
 	/** Ends the session of one language of a note, with its variables. Does nothing when there is none. */
 	stopSession(note: string, languageKey: string): Promise<void>;
 	stopNote(note: string): Promise<void>;
+	/** Ends every session that has no block running or waiting and whose note is not in `open`. */
+	stopIdleOutside(open: ReadonlySet<string>): Promise<void>;
 	stopAll(): Promise<void>;
 	/**
 	 * A block that waits for a session to start gave up. The session that is starting is ended
@@ -235,9 +237,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
 	async function endWhere(matches: (slot: Slot) => boolean): Promise<void> {
 		// Marked at once, so a block that comes meanwhile gets a new session.
-		for (const slot of slots.values()) if (matches(slot)) slot.endReason ??= 'stopped';
+		const now = [...slots.values()].filter(matches);
+		for (const slot of now) slot.endReason ??= 'stopped';
+		// Ended before anything is awaited: an unload cannot count on a later turn.
+		const ending = now.map((slot) => end(slot, 'stopped'));
 		await Promise.allSettled([...starting.values()].map((pending) => pending.promise));
-		await Promise.all([...slots.values()].filter(matches).map((slot) => end(slot, 'stopped')));
+		const later = [...slots.values()].filter((slot) => matches(slot) && !now.includes(slot));
+		await Promise.all([...ending, ...later.map((slot) => end(slot, 'stopped'))]);
 	}
 
 	return {
@@ -251,6 +257,17 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 		},
 		stopNote: (note) => endWhere((slot) => slot.managed.note === note),
 		stopAll: () => endWhere(() => true),
+		async stopIdleOutside(open) {
+			// Only the sessions that exist now. One that starts meanwhile is for a block about to run.
+			const idle = [...slots.values()].filter(
+				(slot) =>
+					slot.endReason === undefined &&
+					!open.has(slot.managed.note) &&
+					!slot.managed.queue.busy(),
+			);
+			for (const slot of idle) slot.endReason ??= 'stopped';
+			await Promise.all(idle.map((slot) => end(slot, 'stopped')));
+		},
 		cancelStart(note, languageKey) {
 			const language = sessionLanguageOf(languageKey);
 			const pending =

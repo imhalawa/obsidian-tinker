@@ -29,7 +29,11 @@ export interface SessionRunner {
 	/** Gives the manager's news to the blocks it concerns. Pass it to `createSessionManager`. */
 	readonly listener: ManagerListener;
 	/** Runs a block in the Java session of its note. Never throws: trouble becomes the result. */
-	start(target: SessionRunTarget, request: RunRequest, listeners: RunListeners): RunHandle;
+	readonly start: (
+		target: SessionRunTarget,
+		request: RunRequest,
+		listeners: RunListeners,
+	) => RunHandle;
 }
 
 const language = 'java';
