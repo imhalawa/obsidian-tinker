@@ -1517,6 +1517,9 @@ public final class TinkerShell {
                 }
                 text.append("\n  ").append(detail.replaceFirst(":\\s+", ": "));
             }
+            if (String.join("\n", message).contains("access privileges; was public")) {
+                text.append("\n  Hint: the types of a block are public here, so write public before it.");
+            }
             return line;
         }
 
