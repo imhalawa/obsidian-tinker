@@ -19,7 +19,7 @@ Never skip, weaken or delete a test to get a green build.
 ## Small changes and commits
 
 - One purpose per change. Split bigger work into steps that each work alone.
-- Commit each step when its check passes. Push the task branch freely. Merge only when the pull request meets the merge rules in the Copilot review rule: CI is green, Copilot's review has finished and you have fixed what is serious, and every conversation is answered.
+- Commit each step when its check passes. Push the task branch freely. Merge only when the pull request meets the merge rules in the Copilot review rule: CI is green, Copilot's review has finished and you have fixed what is serious, and every conversation is answered and resolved.
 - Conventional Commits: `fix(runner): kill the whole process tree (TNKR-9)`. No Claude attribution lines.
 - Commit a test with its code. Commit refactoring separately.
 - Start each task on a branch from the latest default branch.
