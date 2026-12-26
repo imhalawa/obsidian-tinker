@@ -82,6 +82,14 @@ final class Documents {
 		return Hover.find(text, starts, offset(text, line, character), docs);
 	}
 
+	/** What a call around a position of an open document can mean, or null. */
+	Signatures.Found signatures(String uri, int line, int character) {
+		String text = texts.get(uri);
+		if (text == null) return null;
+		var starts = blockStarts(text, startLines.getOrDefault(uri, List.of()));
+		return Signatures.find(text, starts, offset(text, line, character), docs);
+	}
+
 	/** The text of an open document, or null. */
 	String text(String uri) {
 		return texts.get(uri);

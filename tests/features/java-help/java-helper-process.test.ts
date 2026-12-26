@@ -82,6 +82,7 @@ describe('the real Java helper', () => {
 				textDocumentSync: 1,
 				completionProvider: { triggerCharacters: ['.'] },
 				hoverProvider: true,
+				signatureHelpProvider: { triggerCharacters: ['(', ','] },
 			},
 		});
 		await client.shutdown();
@@ -185,6 +186,36 @@ describe('the real Java helper', () => {
 		await client.shutdown();
 	}, 90_000);
 
+	it('lists what a call can mean, with where each parameter stands', async () => {
+		const { client } = await startClient();
+		client.notify('tinker/blocks', { uri, startLines: [0, 2] });
+		client.didOpen(
+			uri,
+			'java',
+			'/** Adds two. */\nint add(int a, int b) { return a + b; }\nadd(1, ',
+		);
+		const ask = (params: unknown) => client.request('textDocument/signatureHelp', params);
+
+		await expect(
+			ask({ textDocument: { uri }, position: { line: 2, character: 7 } }),
+		).resolves.toEqual({
+			signatures: [
+				{
+					label: 'int add(int a, int b)',
+					parameters: [{ label: [8, 13] }, { label: [15, 20] }],
+					documentation: 'Adds two.',
+				},
+			],
+			activeSignature: 0,
+			activeParameter: 1,
+		});
+		await expect(
+			ask({ textDocument: { uri }, position: { line: 2, character: 0 } }),
+		).resolves.toBeNull();
+		await expect(ask({})).resolves.toBeNull();
+		await client.shutdown();
+	}, 90_000);
+
 	it('checks once, after typing pauses, and checks the latest text', async () => {
 		const { client, published } = await startClient();
 		client.didOpen(uri, 'java', 'int a = 1;');
@@ -241,7 +272,7 @@ describe('the real Java helper', () => {
 		client.didOpen(uri, 'java', [...earlier, ...current].join('\n'));
 
 		await until(() => published.length === 1);
-		// Completion and hover read the same code, at every word and at the end of every line.
+		// Completion, hover and signature help read the same code, all along every line of it.
 		for (const [line, text] of [...earlier, ...current].entries()) {
 			const at = (character: number) => ({
 				textDocument: { uri },
@@ -250,6 +281,7 @@ describe('the real Java helper', () => {
 			await client.request('textDocument/completion', at(text.length));
 			for (let character = 0; character < text.length; character += 3) {
 				await client.request('textDocument/hover', at(character));
+				await client.request('textDocument/signatureHelp', at(character));
 			}
 		}
 		server.close();

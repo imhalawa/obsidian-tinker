@@ -119,6 +119,8 @@ public class TinkerJava {
 			reply(id, completion(message.get("params")));
 		} else if ("textDocument/hover".equals(method)) {
 			reply(id, hover(message.get("params")));
+		} else if ("textDocument/signatureHelp".equals(method)) {
+			reply(id, signatureHelp(message.get("params")));
 		} else if ("shutdown".equals(method)) {
 			shutdownRequested = true;
 			reply(id, null);
@@ -182,6 +184,33 @@ public class TinkerJava {
 		}
 	}
 
+	/** What the call around a place can mean, or null. A parameter is given by its offsets in the label. */
+	static Map<String, Object> signatureHelp(Object params) {
+		try {
+			var place = Place.of(params);
+			if (place == null) return null;
+			var found = documents.signatures(place.uri(), place.line(), place.character());
+			if (found == null) return null;
+			var signatures = found.signatures().stream().map(signature -> {
+				var one = new LinkedHashMap<String, Object>();
+				one.put("label", signature.label());
+				one.put("parameters", signature.parameters().stream()
+						.map(range -> Map.of("label", List.of(range.from(), range.to())))
+						.toList());
+				if (!signature.doc().isEmpty()) one.put("documentation", signature.doc());
+				return one;
+			}).toList();
+			var result = new LinkedHashMap<String, Object>();
+			result.put("signatures", signatures);
+			result.put("activeSignature", found.active());
+			result.put("activeParameter", found.parameter());
+			return result;
+		} catch (RuntimeException | StackOverflowError | AssertionError failure) {
+			System.err.println("Signature help failed: " + failure);
+			return null;
+		}
+	}
+
 	private static Map<String, Object> position(String text, int offset) {
 		var position = Documents.position(text, offset);
 		return Map.of("line", position.get(0), "character", position.get(1));
@@ -213,6 +242,7 @@ public class TinkerJava {
 		capabilities.put("textDocumentSync", 1);
 		capabilities.put("completionProvider", Map.of("triggerCharacters", List.of(".")));
 		capabilities.put("hoverProvider", true);
+		capabilities.put("signatureHelpProvider", Map.of("triggerCharacters", List.of("(", ",")));
 		var result = new LinkedHashMap<String, Object>();
 		result.put("capabilities", capabilities);
 		return result;
