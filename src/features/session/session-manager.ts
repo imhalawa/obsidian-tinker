@@ -45,6 +45,8 @@ export interface SessionManager {
 	sessionFor(note: string, languageKey: string): Promise<ManagedSession>;
 	/** Ends the session, with its variables, and starts a new one. */
 	restart(note: string, languageKey: string): Promise<ManagedSession>;
+	/** Ends the session of one language of a note, with its variables. Does nothing when there is none. */
+	stopSession(note: string, languageKey: string): Promise<void>;
 	stopNote(note: string): Promise<void>;
 	stopAll(): Promise<void>;
 	/** Every session that runs now. */
@@ -211,6 +213,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 	return {
 		sessionFor,
 		restart,
+		stopSession(note, languageKey) {
+			const language = sessionLanguageOf(languageKey);
+			return endWhere(
+				(slot) => slot.managed.note === note && slot.managed.language === language,
+			);
+		},
 		stopNote: (note) => endWhere((slot) => slot.managed.note === note),
 		stopAll: () => endWhere(() => true),
 		sessions: () =>

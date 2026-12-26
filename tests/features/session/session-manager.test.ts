@@ -181,6 +181,26 @@ describe.each(['python', 'java'] as const)('session manager: %s', (language: Ses
 		expect(ended).toEqual([`a.md:${language}:stopped`]);
 	});
 
+	it('stops the session of one language of a note and leaves the other language', async () => {
+		const { manager, ended } = setup();
+		const otherLanguage = language === 'python' ? 'java' : 'python';
+		const mine = await manager.sessionFor('a.md', language);
+		const other = await manager.sessionFor('a.md', otherLanguage);
+		await manager.stopSession('a.md', language);
+		expect(mine.session.state).toBe('ended');
+		expect(other.session.state).toBe('idle');
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language: otherLanguage }]);
+		expect(ended).toEqual([`a.md:${language}:stopped`]);
+	});
+
+	it('stops nothing for a language that has no session', async () => {
+		const { manager } = setup();
+		const mine = await manager.sessionFor('a.md', language);
+		await manager.stopSession('a.md', 'go');
+		await manager.stopSession('b.md', language);
+		expect(mine.session.state).toBe('idle');
+	});
+
 	it('stops every session, and leaves no process and no folder', async () => {
 		const before = readdirSync(tempRoot);
 		const { manager } = setup();
