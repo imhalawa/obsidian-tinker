@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ObsidianApp } from './support/obsidian-app';
+import { ObsidianApp, waitFor } from './support/obsidian-app';
 import { TinkerPage } from './support/tinker-page';
 
 /**
@@ -35,6 +35,15 @@ describe.skipIf(!pdftotext)('the reading view cell in a PDF', () => {
 		await page.openNote('print.md', '# Print\n\n```java\n' + lines.join('\n') + '\n```\n');
 		await page.setReadingView(true);
 		await page.waitForBars(1);
+		// On screen the line scrolls sideways, so only the print rules can wrap it in the PDF.
+		await page.setWrapLines(false);
+		await waitFor('the code to stop wrapping on screen', async () =>
+			(await page.inView<boolean>(
+				'area.querySelector(".tinker-code.tinker-nowrap") !== null',
+			))
+				? true
+				: null,
+		);
 		mkdirSync('docs/screenshots', { recursive: true });
 		const file = 'docs/screenshots/java-reading-print.pdf';
 		await app.printToPdf(file);
@@ -43,7 +52,8 @@ describe.skipIf(!pdftotext)('the reading view cell in a PDF', () => {
 			expect(text).toContain(line);
 		// Every word of the wide line is there, and it wrapped: its end is not on its first text line.
 		expect(text.match(/\bwide\b/g)).toHaveLength(40);
-		const first = text.split('\n').find((row) => row.includes('// wide')) ?? '';
+		const first = text.split('\n').find((row) => row.includes('wide'));
+		expect(first).toBeDefined();
 		expect(first).not.toContain('END');
 	});
 });
