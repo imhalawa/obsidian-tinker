@@ -772,14 +772,19 @@ class Session:
         self.protocol.start_reader()
         self.send({"type": "ready"})
         while True:
-            message = self.protocol.receive()
-            if message is None:
-                self.finish()
-                return
-            if message["type"] == "run":
-                self.handle_run(message)
-            else:
-                self.protocol.note("ignored a %r message outside a run" % message["type"])
+            try:
+                message = self.protocol.receive()
+                if message is None:
+                    self.finish()
+                    return
+                if message["type"] == "run":
+                    self.handle_run(message)
+                else:
+                    self.protocol.note("ignored a %r message outside a run" % message["type"])
+            except KeyboardInterrupt:
+                # A late signal must never end the driver.
+                self.shut_gate()
+                self.protocol.note("ignored an interrupt outside a block")
 
     def finish(self):
         """Sends all text that is still waiting."""
@@ -801,22 +806,43 @@ class Session:
         received_before = self.capture.received if self.capture is not None else 0
         filename = "%s%d>" % (BLOCK_PREFIX, number)
         try:
-            # An interrupt may raise anywhere between start and stop, so both are inside this try.
-            self.gate.start(number)
-            try:
-                self.execute(code, filename)
-            finally:
-                self.gate.stop()
-            ok = True
-        except BaseException as error:  # SystemExit and KeyboardInterrupt too
+            error = self.run_block(code, filename, number)
+        except KeyboardInterrupt as late:
+            # It landed after the block ended, before the gate was shut.
+            error = late
+        finally:
+            self.shut_gate()
+        ok = error is None
+        if error is not None:
             self.send(describe_error(error, filename))
-            ok = False
         self.show_figures()
         if self.capture is not None:
             # Output of a child that just ended must come before `done`.
             self.capture.settle(received_before)
         elapsed = int((time.perf_counter() - started) * 1000)
         self.send({"type": "done", "id": run_id, "ok": ok, "n": number, "ms": elapsed})
+
+    def run_block(self, code, filename, number):
+        """Runs a block. Returns what ended it, or None. The gate is shut when this returns."""
+        error = None
+        try:
+            # An interrupt may raise anywhere between start and stop, so both are inside this try.
+            self.gate.start(number)
+            self.execute(code, filename)
+        except BaseException as caught:  # SystemExit and KeyboardInterrupt too
+            error = caught
+        finally:
+            self.gate.stop()
+        return error
+
+    def shut_gate(self):
+        """Makes sure the gate is shut, even if one more interrupt lands while it closes."""
+        while True:
+            try:
+                self.gate.stop()
+                return
+            except KeyboardInterrupt:
+                continue
 
     def execute(self, code, filename):
         # Tracebacks and inspect.getsource read the block from here.
@@ -1200,8 +1226,8 @@ def main():
             if thread is not threading.current_thread() and not thread.daemon:
                 thread.join(max(0.0, deadline - time.monotonic()))
         session.finish()
-    except BrokenPipeError:
-        # Tinker went away. There is nobody left to tell.
+    except (BrokenPipeError, KeyboardInterrupt):
+        # Tinker went away, or a late signal came. There is nobody left to tell.
         pass
     # A thread a block started would keep the process alive after Tinker left.
     for stream in (sys.__stdout__, sys.__stderr__):

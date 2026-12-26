@@ -266,3 +266,45 @@ describe('Python driver: two interrupts in a row', () => {
 		expect(errorOf(next)).toEqual([expect.objectContaining({ kind: 'KeyboardInterrupt' })]);
 	});
 });
+
+describe('Python driver: an interrupt that lands as a block ends', () => {
+	it('survives an interrupt that lands before the end of the run is recorded', async () => {
+		const driver = await startReady();
+		// Makes the first look at `gate.stop` raise, as a signal arriving at that very point would.
+		const done = await driver.run(
+			'import gc, threading\n' +
+				"gate = next(o for o in gc.get_objects() if type(o).__name__ == 'InterruptGate')\n" +
+				'gate_type = type(gate)\n' +
+				'real_stop = gate_type.stop\n' +
+				'armed = [True]\n' +
+				'def late_stop(self):\n' +
+				'    if armed[0]:\n' +
+				'        armed[0] = False\n' +
+				'        raise KeyboardInterrupt\n' +
+				'    return real_stop.__get__(self)\n' +
+				'gate_type.stop = property(late_stop)\n',
+		);
+		expect(doneOf(done)).toHaveLength(1);
+		// A signal that comes afterwards must find the gate shut.
+		driver.send({ type: 'interrupt' });
+		driver.send({ type: 'interrupt' });
+		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+		await driver.run('gate_type.stop = real_stop');
+		expect(driver.stderr()).toBe('');
+	});
+
+	it('survives 50 interrupts that race with tiny blocks', async () => {
+		const driver = await startReady();
+		for (let round = 0; round < 50; round += 1) {
+			const since = driver.messages.length;
+			const id = `race-${String(round)}`;
+			driver.send({ type: 'run', id, code: 'x = 1' });
+			// Spread the interrupts over the span of a tiny block.
+			await new Promise((resolve) => setTimeout(resolve, (round % 5) * 0.4));
+			driver.send({ type: 'interrupt' });
+			await driver.waitFor((message) => message.type === 'done' && message.id === id, since);
+		}
+		expect(valuesOf(await driver.run('1 + 1'))).toEqual([{ 'text/plain': '2' }]);
+		expect(driver.stderr()).toBe('');
+	}, 30000);
+});
