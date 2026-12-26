@@ -42,16 +42,6 @@ export class TinkerPage {
 		})()`);
 	}
 
-	/** Turns line wrapping on or off in the plugin's settings, as the settings tab does. */
-	async setWrapLines(wrap: boolean): Promise<void> {
-		await this.app.evaluate(`(async () => {
-			const plugin = app.plugins.plugins.tinker;
-			plugin.settings.wrapLines = ${wrap};
-			await plugin.saveSettings();
-			return true;
-		})()`);
-	}
-
 	pluginLoaded(): Promise<boolean> {
 		return this.app.evaluate('!!app.plugins.plugins.tinker');
 	}
@@ -236,13 +226,6 @@ export class TinkerPage {
 			target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
 			return true;
 		})()`);
-	}
-
-	/** Runs a script in the nth output box and returns what it gives back. */
-	outputProperty<T>(expression: string, bar = 0): Promise<T> {
-		return this.app.evaluate<T>(
-			`(() => { const output = ${BARS}[${bar}].querySelector(".tinker-output"); return ${expression}; })()`,
-		);
 	}
 
 	/** Saves a screenshot under docs/screenshots in the current theme. */

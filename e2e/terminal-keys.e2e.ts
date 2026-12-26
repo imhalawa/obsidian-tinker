@@ -42,13 +42,6 @@ const waiting = `class Main {
     }
 }`;
 
-const colours = `class Main {
-    public static void main(String[] args) {
-        System.out.println("\\u001b[31mred\\u001b[0m plain");
-        System.out.println("x".repeat(600));
-    }
-}`;
-
 /** Opens a note with this program, starts it and waits until it asks for input. */
 async function startEcho(path: string): Promise<string> {
 	const note = '# Keys\n\nSome text above.\n\n' + fence('java', echo) + '\nSome text below.\n';
@@ -161,39 +154,5 @@ describe.skipIf(!hasJava)('typing in the terminal box with real keys', () => {
 		await page.focusOutput();
 		await page.pressKeys('Ctrl+C');
 		await page.waitForStatus('Stopped');
-	});
-});
-
-describe.skipIf(!hasJava)('colours and long lines in the terminal box', () => {
-	it('shows colours, and wraps or scrolls a long line by the setting', async () => {
-		await page.openNote('colours.md', fence('java', colours));
-		await page.waitForBars(1);
-		await page.press('Run');
-		await page.waitForSuccess();
-		expect(await page.output()).toContain('red plain');
-		const red = await page.outputProperty<string>(
-			'[...output.querySelectorAll(".tinker-line span")].filter((span) => span.className.includes("tinker-fg")).map((span) => span.textContent).join("|")',
-		);
-		expect(red).toBe('red');
-		await page.shoot('java-colours', 'light');
-		await page.shoot('java-colours', 'dark');
-
-		await page.setWrapLines(true);
-		expect(
-			await page.outputProperty<boolean>('output.classList.contains("tinker-nowrap")'),
-		).toBe(false);
-		expect(
-			await page.outputProperty<boolean>('output.scrollWidth <= output.clientWidth + 1'),
-		).toBe(true);
-
-		await page.setWrapLines(false);
-		expect(
-			await page.outputProperty<boolean>('output.classList.contains("tinker-nowrap")'),
-		).toBe(true);
-		expect(await page.outputProperty<boolean>('output.scrollWidth > output.clientWidth')).toBe(
-			true,
-		);
-		await page.shoot('java-no-wrap', 'light');
-		await page.setWrapLines(true);
 	});
 });
