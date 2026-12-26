@@ -137,7 +137,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 			field.value = '';
 			sendLine(line);
 			showDraft();
-		} else if (event.key === 'd' && event.ctrlKey) {
+		} else if (event.key.toLowerCase() === 'd' && event.ctrlKey) {
 			event.preventDefault();
 			session.endInput();
 			render();
@@ -147,7 +147,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 			event.preventDefault();
 			field.blur();
 		} else if (
-			event.key === 'c' &&
+			event.key.toLowerCase() === 'c' &&
 			event.ctrlKey &&
 			field.selectionStart === field.selectionEnd
 		) {
@@ -192,12 +192,12 @@ export function createRunBar(context: RunBarContext): RunBar {
 			return;
 		}
 		const selecting = context.document.getSelection()?.isCollapsed === false;
-		if (event.ctrlKey && event.key === 'c') {
+		if (event.ctrlKey && event.key.toLowerCase() === 'c') {
 			if (session.state.kind === 'running' && !selecting) {
 				event.preventDefault();
 				void stop();
 			}
-		} else if (event.ctrlKey && event.key === 'd') {
+		} else if (event.ctrlKey && event.key.toLowerCase() === 'd') {
 			if (session.inputOpen) {
 				event.preventDefault();
 				session.endInput();
