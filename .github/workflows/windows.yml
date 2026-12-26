@@ -1,0 +1,40 @@
+name: Windows
+
+# Windows minutes cost double and the repository is private, so this runs on main, on release
+# tags and by hand. A pull request runs it only when it changes this file.
+on:
+    pull_request:
+        paths: ['.github/workflows/windows.yml']
+    push:
+        branches: [main]
+        tags: ['*.*.*']
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    tests:
+        runs-on: windows-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22.x
+                  cache: 'npm'
+            - uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '25'
+            - uses: actions/setup-go@v6
+              with:
+                  go-version: '1.25'
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.13'
+            - run: npm ci --ignore-scripts
+            - run: npm run build
+            # Unit tests plus the real Java, Python and Go runs: stop, exit codes and input.
+            - run: npm run test
