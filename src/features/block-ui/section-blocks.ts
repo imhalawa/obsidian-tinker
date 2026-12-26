@@ -87,6 +87,9 @@ export function codeInSection(
 	before = '',
 ): string | undefined {
 	const { text, offset } = withContext(section, before);
-	const fence = findFences(text).filter((found) => found.openLine >= offset)[position];
+	const lineEnd = offset + (section.lineEnd - section.lineStart);
+	const fence = findFences(text).filter(
+		(found) => found.openLine >= offset && found.openLine <= lineEnd,
+	)[position];
 	return fence?.language.toLowerCase() === language.toLowerCase() ? fence.body : undefined;
 }

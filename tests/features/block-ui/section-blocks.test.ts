@@ -86,6 +86,11 @@ describe('codeInSection', () => {
 		const whole = { text: note, lineStart: 6, lineEnd: 8 };
 		expect(codeInSection(whole, 0, 'text')).toBe('x');
 	});
+
+	it('does not return a later section fence when the text holds the whole note', () => {
+		const first = { text: note, lineStart: 0, lineEnd: 1 };
+		expect(codeInSection(first, 0, 'python')).toBeUndefined();
+	});
 });
 
 describe('blocksInSection with a whole note as the section text', () => {
