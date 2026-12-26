@@ -437,4 +437,14 @@ describe('findFences', () => {
 		const note = '-   item\n    # Head\ntext\n    ~~~js\n    x\n    ~~~';
 		expect(findFences(note)).toEqual([]);
 	});
+
+	it('keeps both items when two list markers share one line', () => {
+		const note = '- - item\n\n      ~~~python\n      x\n      ~~~';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
+
+	it('keeps the outer item when a fence opens behind two list markers', () => {
+		const note = '-   - ```js\n      x\n      ```\n\n    ~~~python\n    y\n    ~~~';
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'python']);
+	});
 });

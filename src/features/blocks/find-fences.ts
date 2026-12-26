@@ -153,6 +153,47 @@ function startsHeadingOrBreak(rest: Remainder, container: ListItem | null): bool
 	return relative <= maxFenceIndent && isHeadingOrBreak(rest.text.trimStart());
 }
 
+interface OpenedItems {
+	/** The innermost item the line starts. Its parent chain holds the others. */
+	item: ListItem;
+	/** True when text follows the last marker, so the item has an open paragraph. */
+	paragraph: boolean;
+}
+
+/**
+ * Starts one list item for every list marker in a row on a line, such as `- - item`. Null when
+ * the line starts no item, or its first marker is indented four columns past its container.
+ */
+function openItems(rest: Remainder, depth: number, container: ListItem | null): OpenedItems | null {
+	let current = rest;
+	let parent = container;
+	let opened: OpenedItems | null = null;
+	for (;;) {
+		const marker = parseListMarkerLine(current.text);
+		if (!marker) return opened;
+		const markerColumn = current.column + columnsOf(marker.indent, current.column);
+		const outer = opened === null ? (container?.contentIndent ?? 0) : 0;
+		const start = opened === null ? rest.column : current.column;
+		if (markerColumn - start - outer > maxFenceIndent) return null;
+		const afterBullet = markerColumn + marker.marker.length;
+		const spaces = columnsOf(marker.spaces, afterBullet);
+		const content = current.text.slice(marker.indent.length + marker.marker.length).trim();
+		// An item that starts with a blank line gets one column of padding, whatever follows the marker.
+		const gap = content !== '' && spaces >= 1 && spaces <= maxListGap ? spaces : 1;
+		const item: ListItem = {
+			quoteDepth: depth,
+			contentIndent: afterBullet + gap - rest.column,
+			lazy: false,
+			parent,
+		};
+		const plain = content !== '' && gap === spaces && !isHeadingOrBreak(content);
+		opened = { item, paragraph: plain };
+		if (!plain) return opened;
+		current = afterMarker(current, marker);
+		parent = item;
+	}
+}
+
 /** The list item that is open after a line that is not part of a fence. */
 function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const { depth, rest } = withoutAllQuotes(line, list);
@@ -164,17 +205,8 @@ function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const inItem = list !== null && list.quoteDepth === depth;
 	const container = inItem ? enclosing(list, indent) : null;
 	if (startsHeadingOrBreak(rest, container)) return container && { ...container, lazy: false };
-	const marker = parseListMarkerLine(rest.text);
-	// A marker indented four columns past its container is indented code.
-	if (marker && indent - (container?.contentIndent ?? 0) <= maxFenceIndent) {
-		const spaces = columnsOf(marker.spaces, rest.column + indent + marker.marker.length);
-		const content = rest.text.slice(marker.indent.length + marker.marker.length).trim();
-		// An item that starts with a blank line gets one column of padding, whatever follows the marker.
-		const gap = content !== '' && spaces >= 1 && spaces <= 4 ? spaces : 1;
-		const contentIndent = indent + marker.marker.length + gap;
-		const paragraph = content !== '' && gap === spaces && !isHeadingOrBreak(content);
-		return { quoteDepth: depth, contentIndent, lazy: paragraph, parent: container };
-	}
+	const opened = openItems(rest, depth, container);
+	if (opened) return { ...opened.item, lazy: opened.paragraph };
 	if (!inItem) return null;
 	// A less indented line right after item text continues its paragraph.
 	if (container)
@@ -254,13 +286,10 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const quoteDepth = offsets.length;
 	const afterQuotes = afterLastQuote(prefix);
 	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
-	const hasListMarker = parseListMarkerLine(afterQuotes.text) !== null;
 	const inList = list !== null && list.quoteDepth === quoteDepth;
-	const column = hasListMarker ? leadingColumns(afterQuotes) : indent;
-	const container = inList ? enclosing(list, column) : null;
-	const item = hasListMarker
-		? { quoteDepth, contentIndent: indent, lazy: false, parent: container }
-		: container;
+	const container = inList ? enclosing(list, leadingColumns(afterQuotes)) : null;
+	const withFence = { text: afterQuotes.text + marker, column: afterQuotes.column };
+	const item = openItems(withFence, quoteDepth, container)?.item ?? container;
 	const containerIndent = item?.contentIndent ?? 0;
 	return {
 		marker,
