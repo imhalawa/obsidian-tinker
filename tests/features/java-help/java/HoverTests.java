@@ -76,6 +76,8 @@ public class HoverTests {
 						+ " * <pre>\n *   int a = 1;\n *   a++;\n * </pre>\n */\nvoid sh|ow() {}");
 		doc("writes a named character", "Twice π, and 2 > 1 © A.",
 				"/** Twice &pi;, and 2 &gt; 1 &copy; &#65;. */\nvoid sh|ow() {}");
+		doc("writes a power with a caret", "Up to 2^31 and 2^n.",
+				"/** Up to 2<sup>31</sup> and {@code 2^n}. */\nvoid sh|ow() {}");
 		doc("takes the description of the method it overrides", "Says who this is.",
 				"class A {\n  /** Says who this is. */\n  String who() { return \"a\"; }\n}",
 				"class B extends A {\n  @Override String who() { return \"b\"; }\n}", "new B().wh|o();");

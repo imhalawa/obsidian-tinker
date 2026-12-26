@@ -146,6 +146,8 @@ final class Comment {
 				lineBreaks(1);
 				out.append("- ");
 			}
+			// A power, such as 2^31.
+			case "sup" -> words("^");
 			case "br", "tr", "dt", "dd", "ul", "ol" -> lineBreaks(1);
 			case "p", "h1", "h2", "h3", "h4", "h5", "h6", "table", "dl", "blockquote" -> lineBreaks(2);
 			default -> {}
