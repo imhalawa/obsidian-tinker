@@ -50,7 +50,9 @@ export default class TinkerPlugin extends Plugin {
 	async onload(): Promise<void> {
 		const raw: unknown = await this.loadData().catch(() => {
 			this.dataUnreadable = true;
-			new Notice('Tinker could not read its saved data. Starting with the defaults.');
+			new Notice(
+				'Tinker could not read its saved data. It starts with the defaults and will not save output. Restart Obsidian to try again. Changing a setting replaces the unread data.',
+			);
 			return null;
 		});
 		const saved = typeof raw === 'object' && raw !== null ? raw : {};
