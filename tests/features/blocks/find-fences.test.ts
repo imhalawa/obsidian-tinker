@@ -447,4 +447,25 @@ describe('findFences', () => {
 		const note = '-   - ```js\n      x\n      ```\n\n    ~~~python\n    y\n    ~~~';
 		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'python']);
 	});
+
+	it('keeps the list item after a quote nested in it ends', () => {
+		const note = '-   item\n    > quoted paragraph\n\n    ~~~python\n    x\n    ~~~';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
+
+	it('keeps the list item when text continues a quoted paragraph inside it', () => {
+		const note = '-   item\n    > quoted\ntext\n    ~~~python\n    x\n    ~~~';
+		expect(findFences(note).map((fence) => fence.body)).toEqual(['x']);
+	});
+
+	it('keeps the outer item when a quoted fence starts an inner list item', () => {
+		const note =
+			'-   item\n    > - ~~~js\n    >   x\n    >   ~~~\n\n    ~~~python\n    y\n    ~~~';
+		expect(findFences(note).map((fence) => fence.language)).toEqual(['js', 'python']);
+	});
+
+	it('drops the list item when a quote starts left of its content', () => {
+		const note = '- item\n> quoted\n\n    ~~~python\n    x\n    ~~~';
+		expect(findFences(note)).toEqual([]);
+	});
 });

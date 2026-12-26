@@ -34,7 +34,7 @@ interface OpenFence {
 	indent: number;
 	/** Columns the list item content starts at, or 0 outside a list. The closing fence is measured from here. */
 	containerIndent: number;
-	/** The list item the fence is in, or null outside a list. */
+	/** The innermost list item around the fence, in this quote or a shallower one, or null. */
 	item: ListItem | null;
 }
 
@@ -45,7 +45,7 @@ interface ListItem {
 	contentIndent: number;
 	/** True when the item has an open paragraph, so a less indented line may continue it. */
 	lazy: boolean;
-	/** The item this one is nested in, at the same quote depth. */
+	/** The item this one is nested in. It may sit in a shallower quote. */
 	parent: ListItem | null;
 }
 
@@ -122,29 +122,45 @@ function leadingColumns(from: Remainder): number {
 	return columnsOf(whitespace, from.column);
 }
 
-/** The innermost item in the chain whose content starts at or before the column. */
-function enclosing(list: ListItem | null, column: number): ListItem | null {
-	for (let item = list; item; item = item.parent) {
-		if (item.contentIndent <= column) return item;
+/** The innermost item at this quote depth whose content starts at or before the column. */
+function enclosing(list: ListItem | null, column: number, depth: number): ListItem | null {
+	for (let item = list; item && item.quoteDepth >= depth; item = item.parent) {
+		if (item.quoteDepth === depth && item.contentIndent <= column) return item;
 	}
 	return null;
 }
 
 /** The column where the container of the next token starts: the item content, else the quote. */
 function containerStart(rest: Remainder, depth: number, list: ListItem | null): number {
-	if (list === null || list.quoteDepth !== depth) return rest.column;
-	return rest.column + (enclosing(list, leadingColumns(rest))?.contentIndent ?? 0);
+	const item = enclosing(list, leadingColumns(rest), depth);
+	return rest.column + (item?.contentIndent ?? 0);
 }
 
-function withoutAllQuotes(line: string, list: ListItem | null): { depth: number; rest: Remainder } {
+interface QuotedLine {
+	depth: number;
+	rest: Remainder;
+	/** The innermost item the line sits in, at its own quote depth or in a shallower one. */
+	holder: ListItem | null;
+}
+
+function withoutAllQuotes(line: string, list: ListItem | null): QuotedLine {
 	let depth = 0;
 	let rest: Remainder = { text: line, column: 0 };
-	for (let next = withoutQuote(rest, containerStart(rest, 0, list)); next;) {
+	let holder: ListItem | null = null;
+	for (;;) {
+		holder = enclosing(list, leadingColumns(rest), depth) ?? holder;
+		const next = withoutQuote(rest, containerStart(rest, depth, list));
+		if (!next) return { depth, rest, holder };
 		rest = next;
 		depth++;
-		next = withoutQuote(rest, containerStart(rest, depth, list));
 	}
-	return { depth, rest };
+}
+
+/** The items that are still open in a quote of this depth, which drops those in deeper quotes. */
+function withinDepth(list: ListItem | null, depth: number): ListItem | null {
+	let item = list;
+	while (item && item.quoteDepth > depth) item = item.parent;
+	return item;
 }
 
 /** True when a line is a heading or a thematic break, measured from the content of its item. */
@@ -164,15 +180,15 @@ interface OpenedItems {
  * Starts one list item for every list marker in a row on a line, such as `- - item`. Null when
  * the line starts no item, or its first marker is indented four columns past its container.
  */
-function openItems(rest: Remainder, depth: number, container: ListItem | null): OpenedItems | null {
+function openItems(rest: Remainder, depth: number, holder: ListItem | null): OpenedItems | null {
 	let current = rest;
-	let parent = container;
+	let parent = holder;
 	let opened: OpenedItems | null = null;
 	for (;;) {
 		const marker = parseListMarkerLine(current.text);
 		if (!marker) return opened;
 		const markerColumn = current.column + columnsOf(marker.indent, current.column);
-		const outer = opened === null ? (container?.contentIndent ?? 0) : 0;
+		const outer = opened === null && holder?.quoteDepth === depth ? holder.contentIndent : 0;
 		const start = opened === null ? rest.column : current.column;
 		if (markerColumn - start - outer > maxFenceIndent) return null;
 		const afterBullet = markerColumn + marker.marker.length;
@@ -196,22 +212,20 @@ function openItems(rest: Remainder, depth: number, container: ListItem | null): 
 
 /** The list item that is open after a line that is not part of a fence. */
 function listAfter(list: ListItem | null, line: string): ListItem | null {
-	const { depth, rest } = withoutAllQuotes(line, list);
+	const { depth, rest, holder } = withoutAllQuotes(line, list);
 	if (rest.text.trim() === '') {
-		// A blank line without the quote marker leaves the quote, and the list in it.
-		return list === null || depth < list.quoteDepth ? null : { ...list, lazy: false };
+		// A blank line without the quote marker leaves the quote, and the items in it.
+		const open = withinDepth(list, depth);
+		return open && { ...open, lazy: false };
 	}
-	const indent = leadingColumns(rest);
-	const inItem = list !== null && list.quoteDepth === depth;
-	const container = inItem ? enclosing(list, indent) : null;
-	if (startsHeadingOrBreak(rest, container)) return container && { ...container, lazy: false };
-	const opened = openItems(rest, depth, container);
+	const container = holder?.quoteDepth === depth ? holder : null;
+	if (startsHeadingOrBreak(rest, container)) return holder && { ...holder, lazy: false };
+	const opened = openItems(rest, depth, holder);
 	if (opened) return { ...opened.item, lazy: opened.paragraph };
-	if (!inItem) return null;
 	// A less indented line right after item text continues its paragraph.
-	if (container)
-		return { ...container, lazy: container.lazy || !isIndentedCode(container, indent) };
-	return list.lazy ? { ...list, lazy: true } : null;
+	if (list?.lazy && depth <= list.quoteDepth) return { ...list, lazy: true };
+	if (container) return { ...container, lazy: !isIndentedCode(container, leadingColumns(rest)) };
+	return holder && { ...holder, lazy: true };
 }
 
 const maxListGap = 4;
@@ -243,19 +257,29 @@ function afterMarker(from: Remainder, marker: ListMarker): Remainder {
 	return { text: from.text.slice(length), column };
 }
 
+interface Walked {
+	/** For each quote marker in the prefix, columns from the end of the quote before it to where its container starts. */
+	offsets: number[];
+	/** The innermost list item around the fence, or null. */
+	item: ListItem | null;
+}
+
 /**
- * For each quote marker in an opening prefix, how far its container starts after the end of the
- * quote before it. Null when a quote marker, a list marker or the fence is indented four columns
- * past its container, so the line is code.
+ * Reads the quote and list markers of an opening prefix. Null when a quote marker, a list marker
+ * or the fence is indented four columns past its container, so the line is code.
  */
-function quoteOffsetsOf(prefix: string, list: ListItem | null): number[] | null {
+function walkPrefix(prefix: string, list: ListItem | null): Walked | null {
 	const offsets: number[] = [];
 	let quoteEnd = 0;
 	let rest: Remainder = { text: prefix, column: 0 };
-	// A marker fixes the container start for what follows it. Null means the list from earlier lines.
+	// A marker fixes the container start for what follows it. Null means the items from earlier lines.
 	let fixed: number | null = null;
+	let chain = list;
+	let item: ListItem | null = null;
 	for (;;) {
-		const base = fixed ?? containerStart(rest, offsets.length, list);
+		const depth = offsets.length;
+		if (fixed === null) item = enclosing(chain, leadingColumns(rest), depth) ?? item;
+		const base = fixed ?? containerStart(rest, depth, chain);
 		const quote = withoutQuote(rest, base);
 		if (quote) {
 			offsets.push(base - quoteEnd);
@@ -268,10 +292,17 @@ function quoteOffsetsOf(prefix: string, list: ListItem | null): number[] | null 
 		if (rest.column + leadingColumns(rest) - base > maxFenceIndent) return null;
 		if (rest.text.trimStart().startsWith('>')) return null;
 		const marker = parseListMarkerLine(rest.text);
-		if (!marker) return offsets;
+		if (!marker) return { offsets, item };
 		if (hasWidePadding(rest, marker)) return null;
 		rest = afterMarker(rest, marker);
 		fixed = rest.column;
+		item = {
+			quoteDepth: depth,
+			contentIndent: rest.column - quoteEnd,
+			lazy: false,
+			parent: item,
+		};
+		chain = item;
 	}
 }
 
@@ -281,23 +312,19 @@ function parseOpening(line: string, list: ListItem | null): OpenFence | null {
 	const { prefix, marker, rest } = opening;
 	const infoString = rest.trim();
 	if (marker.startsWith('`') && infoString.includes('`')) return null;
-	const offsets = quoteOffsetsOf(prefix, list);
-	if (!offsets) return null;
+	const walked = walkPrefix(prefix, list);
+	if (!walked) return null;
+	const { offsets, item } = walked;
 	const quoteDepth = offsets.length;
 	const afterQuotes = afterLastQuote(prefix);
-	const indent = columnsOf(afterQuotes.text, afterQuotes.column);
-	const inList = list !== null && list.quoteDepth === quoteDepth;
-	const container = inList ? enclosing(list, leadingColumns(afterQuotes)) : null;
-	const withFence = { text: afterQuotes.text + marker, column: afterQuotes.column };
-	const item = openItems(withFence, quoteDepth, container)?.item ?? container;
-	const containerIndent = item?.contentIndent ?? 0;
+	const containerIndent = item?.quoteDepth === quoteDepth ? item.contentIndent : 0;
 	return {
 		marker,
 		prefix,
 		infoString,
 		quoteDepth,
 		quoteOffsets: offsets,
-		indent,
+		indent: columnsOf(afterQuotes.text, afterQuotes.column),
 		containerIndent,
 		item,
 	};
@@ -338,11 +365,9 @@ function findClose(
 	return { closeIndex: null, next: lines.length };
 }
 
-/** The list that is open after a fence. A fence in a deeper quote keeps the list it is nested in. */
-function listAfterFence(list: ListItem | null, opening: OpenFence): ListItem | null {
-	if (opening.item) return { ...opening.item, lazy: false };
-	const nested = list !== null && opening.quoteDepth > list.quoteDepth;
-	return nested ? { ...list, lazy: false } : null;
+/** The list item that is open after a fence. */
+function listAfterFence(opening: OpenFence): ListItem | null {
+	return opening.item && { ...opening.item, lazy: false };
 }
 
 /** Finds every closed fenced block in a note. Pure: reads text only. */
@@ -359,7 +384,7 @@ export function findFences(note: string): Fence[] {
 			index++;
 			continue;
 		}
-		list = listAfterFence(list, opening);
+		list = listAfterFence(opening);
 		const { closeIndex, next } = findClose(lines, index + 1, opening);
 		if (closeIndex === null) {
 			index = next;
