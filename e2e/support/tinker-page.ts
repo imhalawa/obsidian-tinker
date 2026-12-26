@@ -111,11 +111,11 @@ export class TinkerPage {
 		return `View: ${view}\nConsole errors: ${JSON.stringify(this.app.consoleErrors())}`;
 	}
 
-	/** Clicks the button with this text in the nth bar. */
+	/** Clicks the button with this name in the nth bar. */
 	async press(label: string, bar = 0): Promise<void> {
 		await this.app.evaluate(`(() => {
 			const bars = ${BARS};
-			const button = [...bars[${bar}].querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(label)} && !b.hidden);
+			const button = [...bars[${bar}].querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === ${JSON.stringify(label)} && !b.hidden);
 			if (!button) throw new Error("No visible button " + ${JSON.stringify(label)});
 			button.click();
 			return true;

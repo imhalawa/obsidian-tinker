@@ -26,7 +26,7 @@ describe('flows in the editing view', () => {
 		await page.shoot('idle', 'light');
 		await page.press('Run');
 		await page.waitForOutput('hello from tinker');
-		await page.waitForStatus('Finished, exit 0');
+		await page.waitForStatus('Exit 0');
 		await page.shoot('finished', 'light');
 		await page.shoot('finished', 'dark');
 	});
@@ -41,11 +41,11 @@ describe('flows in the editing view', () => {
 		);
 		await page.waitForBars(1);
 		await page.press('Run');
-		await page.waitForStatus('waiting for input');
+		await page.waitForStatus('Waiting for input');
 		await page.shoot('waiting', 'light');
 		await page.type('Mo');
 		await page.waitForOutput('hi Mo');
-		await page.waitForStatus('Finished, exit 0');
+		await page.waitForStatus('Exit 0');
 	});
 
 	it('stops an endless loop', async () => {
@@ -54,14 +54,14 @@ describe('flows in the editing view', () => {
 		await page.press('Run');
 		await page.waitForStatus('Running');
 		await page.press('Stop');
-		await page.waitForStatus('Stopped by you');
+		await page.waitForStatus('Stopped');
 	});
 
 	it('shows a compile error as a failed run', async () => {
 		await page.openNote('bad.md', fence('node', 'let = ;'));
 		await page.waitForBars(1);
 		await page.press('Run');
-		await page.waitForStatus('Failed, exit 1');
+		await page.waitForStatus('Exit 1');
 		expect(await page.output()).toContain('SyntaxError');
 		await page.shoot('failed', 'light');
 	});
@@ -87,7 +87,7 @@ describe('flows in the editing view', () => {
 		);
 		await page.waitForBars(1);
 		await page.press('Run');
-		await page.waitForStatus('Finished, exit 0');
+		await page.waitForStatus('Exit 0');
 		expect(await page.output()).toBe('safe');
 		expect(await page.fileExists('/tmp/tinker-pwned')).toBe(false);
 	});
@@ -97,7 +97,7 @@ describe('flows in the editing view', () => {
 		await page.waitForBars(1);
 		await page.press('Run');
 		await page.waitForOutput('remember me');
-		await page.waitForStatus('Finished, exit 0');
+		await page.waitForStatus('Exit 0');
 		await page.closeNotes();
 		// Turning the plugin off and on drops every session, so the output can only come from the
 		// saved data.

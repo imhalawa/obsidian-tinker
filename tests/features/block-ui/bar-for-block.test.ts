@@ -112,7 +112,7 @@ describe('createBarForBlock', () => {
 		});
 		const bar = createBarForBlock(dependencies, block('x'), document);
 		const clear = [...bar.element.querySelectorAll('button')].find(
-			(button) => button.textContent === 'Clear',
+			(button) => button.getAttribute('aria-label') === 'Clear output',
 		);
 		clear?.click();
 		expect(store.find('a.md', 1, hashCode('x'))).toBeNull();

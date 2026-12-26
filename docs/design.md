@@ -44,7 +44,7 @@ Idle (never run)                     Idle (run before, output saved)
                                       │ hello                     │
                                       └───────────────────────────┘
 Running                              Waiting for input
- [■ Stop]  Running 3.2 s              [■ Stop]  Running · waiting for input?
+ [■]  ● Running              [■]  ● Waiting for input
  ┌ output ──────────────────┐         ┌ output ──────────────────┐
  │ counting 1…              │         │ name? ▌                  │
  └──────────────────────────┘         └──────────────────────────┘
@@ -80,7 +80,7 @@ Missing command                      Too much output
 
 1. **First run.** Install, enable. Open a note with a `java` block. Under it: `▶ Run`. Press. First-run notice, Run anyway. Terminal opens. Output appears. State Finished.
 2. **Study loop (threads in Java).** Write a block with threads. Run. Many threads print at once: lines stay whole (we split on newlines, not on chunks). Output is capped, Stop works on a deadlock (process tree killed). Edit, rerun: output is replaced. Close the note. Weeks later, open: saved output and "Last run" are shown; if the code changed, dimmed.
-3. **Interactive program.** Run a Scanner program. Prompt appears, state "waiting for input?". Type in the input line, Enter. Output continues. `Ctrl+D` ends input.
+3. **Interactive program.** Run a Scanner program. Prompt appears, state "Waiting for input". Type in the input line, Enter. Output continues. `Ctrl+D` ends input.
 4. **Keyboard only.** Command "Tinker: run block at cursor" (suggested key `Mod+Enter`, user binds it in Obsidian hotkeys; no default key is forced). "Stop block" (`Mod+.` suggested). "Rerun" is the same as run. "Focus output" moves focus into the terminal; `Tab` goes to the input line; `Esc` returns to the editor at the block. The Run bar buttons are real buttons in tab order.
 5. **Add a language.** Settings, Add language, fill four fields, Test, done. Back in a note, a block with that fence word shows the Run bar.
 6. **Missing tool.** Run a `go` block without Go: message with the command and the words "Settings, Tinker".
@@ -90,7 +90,7 @@ Missing command                      Too much output
 ## Accessibility
 
 - Run bar and terminal are keyboard reachable. Visible focus ring uses `--background-modifier-border-focus`.
-- Buttons have text labels, not icon-only; `aria-label` on the terminal region: "Output of block N, java"; status text uses `role="status"` with `aria-live="polite"` ("Running", "Finished, exit 0", "Waiting for input").
+- Buttons are small icons. Each has an `aria-label` and a tooltip with the same words ("Run", "Run again", "Stop", "Clear output"), and stays a real button in tab order. `aria-label` on the terminal region: "Output of block N, java"; status text uses `role="status"` with `aria-live="polite"` ("Running", "Exit 0 · 2.7 s", "Waiting for input").
 - The output is plain DOM with `role="log"` so a screen reader announces new lines. Colors come from Obsidian variables; error text also has a prefix word, not color alone ("error:" label in the state line).
 - Contrast: only theme variables (`--text-normal`, `--text-error`, `--background-secondary`). Checked in light and dark in e2e screenshots.
 - Reduced motion: no animations except a cursor blink that follows the system setting.

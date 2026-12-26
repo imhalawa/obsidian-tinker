@@ -77,7 +77,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	document.body.append(bar.element);
 	const button = (name: string) =>
 		[...bar.element.querySelectorAll('button')].find(
-			(candidate) => candidate.textContent === name && !candidate.hidden,
+			(candidate) => candidate.getAttribute('aria-label') === name && !candidate.hidden,
 		) ?? null;
 	const input = () => {
 		const field = bar.element.querySelector<HTMLInputElement>('input');
@@ -86,6 +86,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	const status = () => bar.element.querySelector('[role="status"]')?.textContent;
 	return {
 		bar,
+		context,
 		session,
 		written,
 		calls,
@@ -116,6 +117,25 @@ describe('run bar', () => {
 		expect(button('Stop')).toBeNull();
 		expect(status()).toBe('Ready');
 		expect(bar.element.getAttribute('aria-label')).toBe('Run bar for block 2, java');
+	});
+
+	it('uses icon buttons with a name and a tooltip, and no text', () => {
+		const { bar, button } = setup();
+		const run = button('Run');
+		expect(run?.textContent).toBe('');
+		expect(run?.title).toBe('Run');
+		expect(run?.querySelector('svg')).not.toBeNull();
+		for (const candidate of bar.element.querySelectorAll('button'))
+			expect(candidate.getAttribute('aria-label')).toBeTruthy();
+	});
+
+	it('shows the terminal for a session that is already running', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		const second = createRunBar({ ...first.context, session: first.session });
+		expect(second.element.querySelector('.tinker-terminal')?.hasAttribute('hidden')).toBe(
+			false,
+		);
 	});
 
 	it('does not create the terminal before there is output', () => {
@@ -155,7 +175,7 @@ describe('run bar', () => {
 		const { button, status, input, end } = setup();
 		button('Run')?.click();
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 400 });
-		expect(status()).toBe('Finished, exit 0, 0.4 s');
+		expect(status()).toBe('Exit 0 · 0.4 s');
 		expect(button('Run again')).not.toBeNull();
 		expect(input()).toBeNull();
 	});
@@ -167,7 +187,7 @@ describe('run bar', () => {
 			exitCode: 0,
 			durationMs: 100,
 		});
-		expect(bar.status()).toBe('Output is from older code. Finished, exit 0, 0.1 s');
+		expect(bar.status()).toBe('Output is from older code. Exit 0 · 0.1 s');
 	});
 
 	it('shows saved output in the terminal when the bar is created over a restored session', () => {
@@ -207,12 +227,12 @@ describe('run bar', () => {
 
 	it('offers Clear when there is output and not while running', async () => {
 		const { button, print, end, calls, cleared } = setup();
-		expect(button('Clear')).toBeNull();
+		expect(button('Clear output')).toBeNull();
 		button('Run')?.click();
 		print('x\n');
-		expect(button('Clear')).toBeNull();
+		expect(button('Clear output')).toBeNull();
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
-		button('Clear')?.click();
+		button('Clear output')?.click();
 		expect(calls.clear).toBe(1);
 		expect(cleared()).toBeGreaterThan(0);
 	});
@@ -307,7 +327,7 @@ describe('run bar', () => {
 		button('Run')?.click();
 		print('x\n');
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
-		button('Clear')?.click();
+		button('Clear output')?.click();
 		expect(bar.element.querySelector<HTMLElement>('.tinker-terminal')?.hidden).toBe(true);
 	});
 

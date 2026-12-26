@@ -1,6 +1,7 @@
 import type { BlockEvent, BlockSession } from '../block-session';
 import type { OutputSurface } from '../terminal';
 import { describeState } from './describe-state';
+import { createIcon, type IconName } from './icons';
 
 export interface RunBarContext {
 	/** The document that will hold the bar. Popout windows have their own. */
@@ -41,10 +42,25 @@ export function createRunBar(context: RunBarContext): RunBar {
 	root.setAttribute('aria-label', `Run bar for ${context.blockLabel}`);
 
 	const controls = create(root, 'div', 'tinker-controls');
-	const runButton = create(controls, 'button', 'tinker-button mod-cta');
-	const stopButton = create(controls, 'button', 'tinker-button', 'Stop');
-	const clearButton = create(controls, 'button', 'tinker-button', 'Clear');
-	const status = create(controls, 'span', 'tinker-status');
+	const iconButton = (icon: IconName, name: string, extra = '') => {
+		const button = create(controls, 'button', `tinker-button clickable-icon ${extra}`.trim());
+		button.type = 'button';
+		button.append(createIcon(context.document, icon));
+		const rename = (label: string) => {
+			button.setAttribute('aria-label', label);
+			button.title = label;
+		};
+		rename(name);
+		return { button, rename };
+	};
+	const run = iconButton('play', 'Run');
+	const runButton = run.button;
+	const stopButton = iconButton('stop', 'Stop', 'tinker-stop').button;
+	const clearButton = iconButton('clear', 'Clear output').button;
+	const result = create(controls, 'span', 'tinker-result');
+	const statusMark = create(result, 'span', 'tinker-mark');
+	statusMark.setAttribute('aria-hidden', 'true');
+	const status = create(result, 'span', 'tinker-status');
 	status.setAttribute('role', 'status');
 	status.setAttribute('aria-live', 'polite');
 
@@ -105,8 +121,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const render = () => {
 		const { state } = session;
 		const running = state.kind === 'running';
-		runButton.textContent =
-			state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again';
+		run.rename(state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again');
 		runButton.hidden = running;
 		stopButton.hidden = !running;
 		clearButton.hidden = running || !hasOutput;
@@ -117,9 +132,25 @@ export function createRunBar(context: RunBarContext): RunBar {
 		);
 		const text = describeState(state, context.isOlderCode());
 		if (status.textContent !== text) status.textContent = text;
-		status.classList.toggle(
-			'tinker-error',
-			state.kind === 'failed' || state.kind === 'failed-to-start',
+		const failed = state.kind === 'failed' || state.kind === 'failed-to-start';
+		status.classList.toggle('tinker-error', failed);
+		const mark =
+			state.kind === 'running'
+				? state.waitingForInput
+					? 'waiting'
+					: 'running'
+				: state.kind === 'finished'
+					? 'ok'
+					: failed
+						? 'error'
+						: 'none';
+		statusMark.className = `tinker-mark tinker-mark-${mark}`;
+		statusMark.replaceChildren(
+			...(mark === 'ok'
+				? [createIcon(context.document, 'check')]
+				: mark === 'error'
+					? [createIcon(context.document, 'x')]
+					: []),
 		);
 	};
 
@@ -144,6 +175,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 
 	const unsubscribe = session.subscribe(onEvent);
 
+	if (session.state.kind === 'running') ensureSurface();
 	const replayed = session.log.lines();
 	replayed.forEach((line, position) => {
 		const open = position === replayed.length - 1 && session.log.endsWithPartialLine();

@@ -7,15 +7,15 @@ function describeBare(state: BlockState): string {
 		case 'idle':
 			return 'Ready';
 		case 'running':
-			return state.waitingForInput ? 'Running, waiting for input?' : 'Running';
+			return state.waitingForInput ? 'Waiting for input' : 'Running';
 		case 'finished':
-			return `Finished, exit ${state.exitCode}, ${seconds(state.durationMs)}`;
+			return `Exit ${state.exitCode} · ${seconds(state.durationMs)}`;
 		case 'failed':
 			return state.exitCode === null
-				? `Crashed, signal ${state.signal}, ${seconds(state.durationMs)}`
-				: `Failed, exit ${state.exitCode}, ${seconds(state.durationMs)}`;
+				? `Crashed (${state.signal}) · ${seconds(state.durationMs)}`
+				: `Exit ${state.exitCode} · ${seconds(state.durationMs)}`;
 		case 'stopped':
-			return `Stopped by you, ${seconds(state.durationMs)}`;
+			return `Stopped · ${seconds(state.durationMs)}`;
 		case 'failed-to-start':
 			if (state.reason === 'command-not-found')
 				return `"${state.program}" was not found. Check the command in Settings, Tinker.`;
