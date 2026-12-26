@@ -97,3 +97,9 @@ export const outOf = (messages: readonly FromDriverMessage[], stream?: 'stdout' 
 				: [],
 		)
 		.join('');
+
+/** The notes the driver wrote on stderr, one string per note. */
+export const notesOf = (messages: readonly FromDriverMessage[]) =>
+	outOf(messages, 'stderr')
+		.split('\n')
+		.filter((line) => line.startsWith('Note: '));
