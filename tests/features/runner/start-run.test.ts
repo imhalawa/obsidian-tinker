@@ -163,22 +163,27 @@ describe('startRun', () => {
 	it('keeps the real exit code when Stop comes just after the program exited', async () => {
 		// The observer is in its own process group, so the cleanup after the exit cannot kill it. It holds
 		// the output open and prints only after its parent is gone, so Stop comes after the exit.
-		const child = `
-			const parent = Number(process.argv[1]);
-			const timer = setInterval(() => {
-				try { process.kill(parent, 0); } catch { console.log('parent gone'); clearInterval(timer); }
-			}, 10);
-			setTimeout(() => process.exit(0), 1500);
-		`;
+		const observer = join(tempRoot, 'observer.js');
+		await writeFile(
+			observer,
+			`const parent = Number(process.argv[2]);
+const timer = setInterval(() => {
+	try { process.kill(parent, 0); } catch { console.log('parent gone'); clearInterval(timer); }
+}, 10);
+setTimeout(() => process.exit(0), 1500);
+`,
+		);
 		const { run, text } = begin(`
 			const { spawn } = require('node:child_process');
-			spawn(process.execPath, ['-e', ${JSON.stringify(child)}, String(process.pid)], {
+			spawn(process.execPath, [${JSON.stringify(observer)}, String(process.pid)], {
 				stdio: 'inherit',
 				detached: process.platform !== 'win32',
 			}).unref();
 			process.exit(5);
 		`);
-		await vi.waitFor(() => expect(text('stdout')).toContain('parent gone'), { timeout: 10000 });
+		await vi.waitFor(() => expect(text('stdout') + text('stderr')).toContain('parent gone'), {
+			timeout: 10000,
+		});
 		await run.stop();
 		expect(exited(await run.result).exitCode).toBe(5);
 	});
