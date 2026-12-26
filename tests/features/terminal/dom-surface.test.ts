@@ -340,18 +340,18 @@ describe('DOM output surface', () => {
 		it('keeps the caret in view sideways while typing, moving only the output box', () => {
 			const { surface, container } = setup(100, false);
 			const output = container.querySelector('.tinker-output') as HTMLElement;
-			output.getBoundingClientRect = () => ({ left: 0, right: 100 }) as DOMRect;
-			const original = HTMLElement.prototype.getBoundingClientRect;
-			HTMLElement.prototype.getBoundingClientRect = function () {
-				return this.classList.contains('tinker-caret')
-					? ({ left: 180, right: 190 } as DOMRect)
-					: ({ left: 0, right: 100 } as DOMRect);
-			};
+			const rects = vi
+				.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+				.mockImplementation(function (this: HTMLElement) {
+					return this.classList.contains('tinker-caret')
+						? ({ left: 180, right: 190 } as DOMRect)
+						: ({ left: 0, right: 100 } as DOMRect);
+				});
 			const scroll = vi.fn();
 			HTMLElement.prototype.scrollIntoView = scroll;
 			surface.write('stdout', 'prompt ');
 			surface.setDraft('a very long answer');
-			HTMLElement.prototype.getBoundingClientRect = original;
+			rects.mockRestore();
 			expect(output.scrollLeft).toBe(90);
 			expect(scroll).not.toHaveBeenCalled();
 		});
