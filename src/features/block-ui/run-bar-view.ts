@@ -138,6 +138,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 			event.preventDefault();
 			session.endInput();
 			render();
+			// A disabled field drops focus. The output keeps it, so Ctrl+C still reaches the bar.
+			surface?.focus();
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			field.blur();
@@ -157,7 +159,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		}
 	});
 
-	field.addEventListener('input', () => {
+	const takeInput = () => {
 		if (field.disabled) return;
 		// Pasted text can hold several lines. Every complete line is sent, the rest stays typed.
 		const parts = splitLines(field.value);
@@ -166,11 +168,26 @@ export function createRunBar(context: RunBarContext): RunBar {
 			parts.slice(0, -1).forEach(sendLine);
 		}
 		showDraft();
+	};
+	field.addEventListener('input', takeInput);
+
+	// Pasting while the output holds focus goes the same way as pasting into the field.
+	terminalRegion.addEventListener('paste', (event) => {
+		if (event.target === field || field.disabled) return;
+		const text = event.clipboardData?.getData('text/plain') ?? '';
+		event.preventDefault();
+		field.value += text;
+		takeInput();
 	});
 
 	// After a drag, or a Tab, the output holds focus. The program's keys still reach it from there.
 	terminalRegion.addEventListener('keydown', (event) => {
 		if (event.target === field) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			(event.target as HTMLElement).blur();
+			return;
+		}
 		const selecting = context.document.getSelection()?.isCollapsed === false;
 		if (event.ctrlKey && event.key === 'c') {
 			if (session.state.kind === 'running' && !selecting) {

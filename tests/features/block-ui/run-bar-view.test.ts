@@ -8,13 +8,14 @@ import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../sr
 function setup(options: { olderCode?: boolean } = {}) {
 	const written: string[] = [];
 	let cleared = 0;
+	let focused = 0;
 	let surfaceCount = 0;
 	const drafts: (string | null)[] = [];
 	const surface: OutputSurface = {
 		setDraft: (text) => void drafts.push(text),
 		write: (stream, text) => written.push(`${stream}:${text}`),
 		clear: () => void cleared++,
-		focus: () => undefined,
+		focus: () => void focused++,
 		dispose: () => undefined,
 	};
 	const tooltips = new Map<Element, string>();
@@ -100,6 +101,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		drafts,
 		tooltips,
 		tooltipCalls: () => tooltipCalls,
+		focused: () => focused,
 		calls,
 		inputs,
 		button,
@@ -463,6 +465,39 @@ describe('run bar', () => {
 			}),
 		);
 		expect(calls.end).toBe(1);
+	});
+
+	it('moves focus to the output after Ctrl+D so Ctrl+C still works', () => {
+		const { button, input, focused } = setup();
+		button('Run')?.click();
+		const before = focused();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(focused()).toBe(before + 1);
+	});
+
+	it('sends pasted text from the output like typed text', () => {
+		const { button, bar, inputs } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		const paste = new Event('paste', { bubbles: true, cancelable: true });
+		Object.defineProperty(paste, 'clipboardData', {
+			value: { getData: () => 'one\ntwo\n' },
+		});
+		output.dispatchEvent(paste);
+		expect(inputs).toEqual(['one\n', 'two\n']);
+		expect(paste.defaultPrevented).toBe(true);
+	});
+
+	it('leaves the output on Escape', () => {
+		const { button, bar } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		output.tabIndex = 0;
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.focus();
+		output.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(document.activeElement).not.toBe(output);
 	});
 
 	it('does not render the bar again for each pasted line', () => {
