@@ -271,6 +271,11 @@ export class TinkerPage {
 		);
 	}
 
+	/** Whether long lines wrap, as saved in the plugin's settings. */
+	wrapLines(): Promise<boolean> {
+		return this.app.evaluate('app.plugins.plugins.tinker.settings.wrapLines');
+	}
+
 	/** Clicks the switch of the settings row with this name, as a person would. */
 	async clickSettingsToggle(name: string): Promise<void> {
 		await this.app.evaluate(`(() => {

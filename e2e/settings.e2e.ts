@@ -27,6 +27,8 @@ describe('the settings tab in real Obsidian', () => {
 			'Terminal height in lines',
 		])
 			expect(names).toContain(name);
+		await page.shoot('settings', 'light');
+		await page.shoot('settings', 'dark');
 		expect(app.consoleErrors()).toEqual([]);
 	});
 
@@ -35,13 +37,10 @@ describe('the settings tab in real Obsidian', () => {
 		await waitFor('the Tinker settings', async () =>
 			(await page.settingsRowNames()).includes('Wrap long lines') ? true : null,
 		);
-		const before = await app.evaluate<boolean>('app.plugins.plugins.tinker.settings.wrapLines');
+		const before = await page.wrapLines();
 		await page.clickSettingsToggle('Wrap long lines');
 		await waitFor('the setting to change', async () =>
-			(await app.evaluate<boolean>('app.plugins.plugins.tinker.settings.wrapLines')) !==
-			before
-				? true
-				: null,
+			(await page.wrapLines()) !== before ? true : null,
 		);
 	});
 });
