@@ -91,16 +91,42 @@ final class Joiner {
 			return -1;
 		}
 
-		/** The offset in `source` for a note offset, or -1 when that place was left out. */
+		/**
+		 * The offset in `source` for a note offset, or -1 when that place was left out. White space of
+		 * the current block that no piece holds, such as a blank line, gets a place next to the code.
+		 */
 		int toJoined(int offset) {
+			int copied = copied(offset);
+			return copied >= 0 || offset < currentStart || !isBlank(offset) ? copied : besideCode(offset);
+		}
+
+		private int copied(int offset) {
 			int end = -1;
 			for (Span span : spans) {
-				if (!span.copied()) continue;
+				// An earlier block may end where the current one starts.
+				if (!span.copied() || offset >= currentStart && span.source() < currentStart) continue;
 				int within = offset - span.source();
 				if (within >= 0 && within < span.length()) return span.at() + within;
 				if (within == span.length()) end = span.at() + within;
 			}
 			return end;
+		}
+
+		private boolean isBlank(int offset) {
+			return offset == note.length() || offset < note.length() && Character.isWhitespace(note.charAt(offset));
+		}
+
+		/** The code later on the same line, else the end of the code before, else the code after. */
+		private int besideCode(int offset) {
+			int next = offset;
+			while (next < note.length() && isBlank(next) && note.charAt(next) != '\n') next++;
+			if (next < note.length() && !isBlank(next) && copied(next) >= 0) return copied(next);
+			int before = offset - 1;
+			while (before >= currentStart && isBlank(before)) before--;
+			if (before >= currentStart) return copied(before) < 0 ? -1 : copied(before) + 1;
+			while (next < note.length() && isBlank(next)) next++;
+			// An empty block gets the place where the hidden class closes.
+			return next < note.length() ? copied(next) : source.length() - "}\n".length();
 		}
 
 		/** The piece at a note offset, or null. */

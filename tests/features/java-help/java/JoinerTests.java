@@ -216,6 +216,34 @@ public class JoinerTests {
 		compiles("keeps overloads for types of two packages with one name",
 				"void f(java.util.Date d) {}", "void f(java.sql.Date d) {}", "f(new java.util.Date());");
 
+		Check.that("gives a blank line the place after the statement before it", () -> {
+			var note = Note.of("int a;", "a++;\n\n    \na--;");
+			var joined = note.join();
+			for (int blank : List.of(note.text().indexOf("\n\n") + 1, note.text().indexOf("    ") + 2)) {
+				int there = joined.toJoined(blank);
+				Check.equal("a++;", there < 4 ? there : joined.source().substring(there - 4, there));
+			}
+		});
+
+		Check.that("gives an indent the place of the code on its line", () -> {
+			var note = Note.of("int a;", "a++;\n    a--;");
+			var joined = note.join();
+			Check.equal(joined.toJoined(note.text().indexOf("a--")), joined.toJoined(note.text().indexOf("    ")));
+		});
+
+		Check.that("gives a blank first line the place of the first code", () -> {
+			var note = Note.of("int a;", "\n\na++;");
+			var joined = note.join();
+			Check.equal(joined.toJoined(note.text().indexOf("a++")), joined.toJoined(7));
+		});
+
+		Check.that("gives an empty current block a place in the class", () -> {
+			var note = Note.of("int a;", "");
+			var joined = note.join();
+			int there = joined.toJoined(note.text().length());
+			Check.equal("}", there < 0 ? there : joined.source().substring(there, there + 1));
+		});
+
 		Check.that("runs none of the code it joins and checks", () -> {
 			var file = Path.of("ran-by-joiner").toAbsolutePath();
 			var touch = "java.nio.file.Files.createFile(java.nio.file.Path.of(\""
