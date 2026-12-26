@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { wordsSource, wordStartBefore } from '../../../src/features/editor-help';
+
+async function labels(
+	language: string,
+	blockText: string,
+	offsetInBlock: number,
+	earlierBlocks: string[] = [],
+): Promise<string[] | null> {
+	const answer = await wordsSource.complete({
+		language,
+		blockText,
+		offsetInBlock,
+		earlierBlocks,
+	});
+	return answer ? answer.items.map((item) => item.label) : null;
+}
+
+describe('wordsSource', () => {
+	it('is labelled honestly', async () => {
+		const answer = await wordsSource.complete({
+			language: 'python',
+			blockText: 'pas',
+			offsetInBlock: 3,
+			earlierBlocks: [],
+		});
+		expect(answer?.label).toBe('Words in this block');
+	});
+
+	it.each([
+		['java', 'pub', ['public']],
+		['python', 'whi', ['while']],
+		['go', 'fun', ['func']],
+	])('offers %s keywords', async (language, text, expected) => {
+		expect(await labels(language, text, text.length)).toEqual(expected);
+	});
+
+	it('offers identifiers from this block', async () => {
+		expect(await labels('python', 'total_count = 1\ntot', 19)).toEqual(['total_count']);
+	});
+
+	it('offers identifiers from earlier blocks', async () => {
+		expect(await labels('python', 'cou', 3, ['counter = 0'])).toEqual(['counter']);
+	});
+
+	it('does not offer the word under the cursor', async () => {
+		expect(await labels('python', 'helper', 3)).toBeNull();
+	});
+
+	it('does offer the same word when it appears somewhere else', async () => {
+		expect(await labels('python', 'helper = 1\nhel', 14)).toEqual(['helper']);
+	});
+
+	it('does not offer the typed prefix itself', async () => {
+		expect(await labels('python', 'x = 1\nx', 7)).toBeNull();
+	});
+
+	it('gives null for an empty prefix', async () => {
+		expect(await labels('python', 'x = 1\n', 6)).toBeNull();
+	});
+
+	it('gives null when nothing matches', async () => {
+		expect(await labels('python', 'qqq', 3)).toBeNull();
+	});
+
+	it('works for a language without keywords', async () => {
+		expect(await labels('ruby', 'name = 1\nna', 11)).toEqual(['name']);
+	});
+
+	it('puts the matching letter case first', async () => {
+		expect(await labels('ruby', 'Print\nprint\npr', 14)).toEqual(['print', 'Print']);
+	});
+
+	it('puts words of this block before words of earlier blocks, then keywords', async () => {
+		expect(await labels('python', 'pa_here = 1\npa', 14, ['pa_earlier = 2'])).toEqual([
+			'pa_here',
+			'pa_earlier',
+			'pass',
+		]);
+	});
+
+	it('lists each word once', async () => {
+		expect(await labels('python', 'abc = abc + abc\nab', 18)).toEqual(['abc']);
+	});
+
+	it('ignores words inside a longer name only at the start of a name', async () => {
+		expect(await labels('python', 'my_total = 1\ntot', 16)).toBeNull();
+	});
+
+	it('caps the list', async () => {
+		const names = Array.from(
+			{ length: 80 },
+			(_, index) => `item${String(index).padStart(2, '0')}`,
+		);
+		const list = await labels(
+			'python',
+			`${names.join('\n')}\nite`,
+			names.join('\n').length + 4,
+		);
+		expect(list).toHaveLength(30);
+	});
+
+	it('treats $ and non-ASCII letters as part of a name', async () => {
+		expect(await labels('java', '$count = 1;\n$co', 15)).toEqual(['$count']);
+	});
+});
+
+describe('wordStartBefore', () => {
+	it.each([
+		['print(tot', 9, 6],
+		['abc', 3, 0],
+		['abc ', 4, 4],
+		['a.b', 3, 2],
+		['', 0, 0],
+	])('in %j at %i the word starts at %i', (text, offset, start) => {
+		expect(wordStartBefore(text, offset)).toBe(start);
+	});
+});

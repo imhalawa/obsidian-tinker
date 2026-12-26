@@ -1,0 +1,29 @@
+export interface CompletionRequest {
+	/** The language key from the settings, such as `python`. */
+	language: string;
+	/** Code of the block the cursor is in. */
+	blockText: string;
+	/** Cursor position in `blockText`. */
+	offsetInBlock: number;
+	/** Code of the earlier blocks of the same language in the note, in order. */
+	earlierBlocks: string[];
+}
+
+export interface CompletionItem {
+	label: string;
+	detail?: string;
+	kind?: string;
+	/** Text to put in the note when it differs from the label. */
+	insertText?: string;
+}
+
+export interface CompletionAnswer {
+	/** Name of the source, shown above the list. */
+	label: string;
+	items: CompletionItem[];
+}
+
+/** One way to find completions. It must never run the user's program. */
+export interface CompletionSource {
+	complete(request: CompletionRequest): Promise<CompletionAnswer | null>;
+}
