@@ -32,6 +32,7 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 	const queued: Queued[] = [];
 	const refusals = options.refuseFirst ? [options.refuseFirst] : [];
 	let startError: unknown;
+	let startGate: Promise<void> | undefined;
 	let sessionRequests = 0;
 	let clock = 100;
 	const waitingIds = new Set<string>();
@@ -81,11 +82,12 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 		sessionFor: (note, language) => {
 			sessionRequests++;
 			log.push(`session ${note} ${language}`);
-			return startError === undefined
-				? Promise.resolve(managed)
-				: Promise.resolve().then(() => {
-						throw startError;
-					});
+			return (startGate ?? Promise.resolve()).then(() => {
+				if (startError === undefined) return managed;
+				return Promise.resolve().then(() => {
+					throw startError;
+				});
+			});
 		},
 		restart: () => Promise.resolve(managed),
 		stopSession: (note, language) => {
@@ -95,6 +97,7 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 		},
 		stopNote: () => Promise.resolve(),
 		stopAll: () => Promise.resolve(),
+		cancelStart: (note, language) => void log.push(`cancel start ${note} ${language}`),
 		sessions: () => [],
 	};
 	const runner = createSessionRunner({
@@ -121,6 +124,12 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 		waitingIds,
 		sessionRequests: () => sessionRequests,
 		failToStart: (error: unknown) => (startError = error),
+		/** The session takes its time to start. Call the result to let it up. */
+		holdStart: (): (() => void) => {
+			let release: () => void = () => undefined;
+			startGate = new Promise<void>((resolve) => (release = resolve));
+			return release;
+		},
 		refuseNext: (outcome: RunOutcome) => refusals.push(outcome),
 		tick: (milliseconds: number) => (clock += milliseconds),
 		/** Lets the handle reach the queue. */
@@ -509,5 +518,132 @@ describe('session runner: a session that ended just before the block came', () =
 			kind: 'stopped',
 			variablesLost: true,
 		});
+	});
+});
+
+describe('session runner: stop while the session starts', () => {
+	it('stops the block at once and asks the manager to drop the start', async () => {
+		const { begin, holdStart, log } = setup();
+		const release = holdStart();
+		const handle = begin();
+		await handle.stop();
+		expect(await finishedResult(handle)).toMatchObject({ kind: 'stopped' });
+		expect(await finishedResult(handle)).not.toHaveProperty('variablesLost');
+		expect(log).toContain('cancel start a.md java');
+		release();
+	});
+
+	it('does not send the block when the session comes up later', async () => {
+		const { begin, holdStart, reached, log } = setup();
+		const release = holdStart();
+		const handle = begin();
+		await handle.stop();
+		release();
+		await reached();
+		expect(log.some((line) => line.startsWith('enqueue'))).toBe(false);
+	});
+
+	it('does not ask the manager to drop a session that is up', async () => {
+		const { begin, reached, queueState, log } = setup();
+		const handle = begin();
+		await reached();
+		queueState('running');
+		await handle.stop();
+		expect(log.some((line) => line.startsWith('cancel start'))).toBe(false);
+	});
+});
+
+describe('session runner: news from the session', () => {
+	it('adds output that came after the block to the block that runs', async () => {
+		const { begin, reached, queueState, runner, output } = setup();
+		begin();
+		await reached();
+		queueState('running');
+		runner.listener.onNotice('a.md', 'java', {
+			type: 'late-output',
+			stream: 'stderr',
+			text: 'from a thread\n',
+		});
+		expect(output).toEqual(['stderr:from a thread\n']);
+	});
+
+	it('does not show late output in a block of another note, or one that waits', async () => {
+		const { begin, reached, queueState, runner, output } = setup();
+		begin();
+		await reached();
+		queueState('waiting');
+		const late = { type: 'late-output', stream: 'stdout', text: 'x\n' } as const;
+		runner.listener.onNotice('a.md', 'java', late);
+		queueState('running');
+		runner.listener.onNotice('b.md', 'java', late);
+		expect(output).toEqual([]);
+	});
+
+	it('ignores late output when no block runs', () => {
+		const { runner, output } = setup();
+		runner.listener.onNotice('a.md', 'java', {
+			type: 'late-output',
+			stream: 'stdout',
+			text: 'x\n',
+		});
+		expect(output).toEqual([]);
+	});
+
+	const died = {
+		type: 'session-died',
+		cause: 'exited',
+		message: 'The Java session ended.',
+		stderrLines: [],
+	} as const;
+
+	it('tells the next block that the session ended on its own while no block ran', async () => {
+		const { begin, runner, output, reached } = setup();
+		runner.listener.onNotice('a.md', 'java', died);
+		begin();
+		await reached();
+		expect(output).toEqual([
+			'stderr:The Java session ended on its own. Variables were lost.\n',
+		]);
+	});
+
+	it('does not tell a block of another note', async () => {
+		const { begin, runner, output, reached } = setup();
+		runner.listener.onNotice('b.md', 'java', died);
+		begin();
+		await reached();
+		expect(output).toEqual([]);
+	});
+
+	it('tells only the first block that comes after', async () => {
+		const { begin, runner, output, reached } = setup();
+		runner.listener.onNotice('a.md', 'java', died);
+		begin();
+		begin({ note: 'a.md', blockId: 'block-1' });
+		await reached();
+		expect(output).toEqual([
+			'stderr:The Java session ended on its own. Variables were lost.\n',
+		]);
+	});
+
+	it('does not add the note when the session died during a block', async () => {
+		const { begin, reached, queueState, runner, output, finish } = setup();
+		const first = begin();
+		await reached();
+		queueState('running');
+		runner.listener.onNotice('a.md', 'java', died);
+		finish({ kind: 'session-ended', cause: 'died' });
+		await finishedResult(first);
+		begin({ note: 'a.md', blockId: 'block-1' });
+		await reached();
+		expect(output).toEqual([]);
+	});
+
+	it('forgets that the session died once the session was restarted', async () => {
+		const { begin, reached, runner, output } = setup();
+		runner.listener.onNotice('a.md', 'java', died);
+		runner.listener.onSessionEnded('a.md', 'java', 'restarted');
+		begin();
+		await reached();
+		expect(output).toEqual([]);
 	});
 });

@@ -34,12 +34,16 @@ export interface SessionRunner {
 
 const language = 'java';
 
+export const sessionDiedText = 'The Java session ended on its own. Variables were lost.';
+
 type Phase = 'starting' | 'waiting' | 'running' | 'ended';
 
 interface ActiveRun {
 	readonly target: SessionRunTarget;
 	readonly listeners: RunListeners;
 	phase: Phase;
+	/** Shows output that came from the session itself, apart from the events of the block. */
+	late(stream: 'stdout' | 'stderr', text: string): void;
 }
 
 const keyOf = (note: string, blockId: string) => `${note}\u0000${blockId}`;
@@ -60,14 +64,31 @@ const describeError = (error: unknown) => (error instanceof Error ? error.messag
  */
 export function createSessionRunner(options: SessionRunnerOptions): SessionRunner {
 	const runs = new Map<string, ActiveRun>();
+	/** Notes whose session died while no block ran. The next block says so. */
+	const diedIdle = new Set<string>();
+	const runsOf = (note: string) =>
+		[...runs.values()].filter((run) => run.target.note === note && run.phase !== 'ended');
 
 	const listener: ManagerListener = {
-		onSessionEnded: () => undefined,
+		onSessionEnded(note, endedLanguage, reason) {
+			// A restart or a stop was meant, so the next block has nothing to be told.
+			if (endedLanguage === language && reason !== 'died') diedIdle.delete(note);
+		},
 		onNotice(note: string, noticeLanguage, notice: SessionNotice) {
-			if (noticeLanguage !== language || notice.type !== 'interrupt-ignored') return;
-			for (const run of runs.values())
-				if (run.target.note === note && run.phase === 'running')
-					run.listeners.onInterruptIgnored?.();
+			if (noticeLanguage !== language) return;
+			if (notice.type === 'interrupt-ignored') {
+				for (const run of runs.values())
+					if (run.target.note === note && run.phase === 'running')
+						run.listeners.onInterruptIgnored?.();
+			} else if (notice.type === 'late-output') {
+				// Nothing is kept for a block that is not there, so memory does not grow.
+				for (const run of runs.values())
+					if (run.target.note === note && run.phase === 'running')
+						run.late(notice.stream, notice.text);
+			} else if (notice.type === 'session-died') {
+				// A block that runs or waits learns it from its own result.
+				if (runsOf(note).length === 0) diedIdle.add(note);
+			}
 		},
 		onQueueStateChange(note, queueLanguage, blockId, state: QueueState) {
 			if (queueLanguage !== language) return;
@@ -93,7 +114,12 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 		const program = programOf(request.entry.command);
 		const startedAt = options.scheduler.now();
 		const elapsed = () => options.scheduler.now() - startedAt;
-		const run: ActiveRun = { target, listeners, phase: 'starting' };
+		const run: ActiveRun = {
+			target,
+			listeners,
+			phase: 'starting',
+			late: (stream, text) => print(stream, text, false),
+		};
 		runs.set(keyOf(note, blockId), run);
 		let managed: ManagedSession | undefined;
 		let stopRequested = false;
@@ -190,6 +216,8 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 			run.phase === 'starting' &&
 			queued.state() === 'cancelled';
 
+		if (diedIdle.delete(note)) print('stderr', sessionDiedText, true);
+
 		const go = async () => {
 			for (let attempt = 0; attempt < 2; attempt++) {
 				try {
@@ -197,7 +225,7 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 				} catch (error) {
 					return finish(failedToStart(error));
 				}
-				if (stopRequested) return finish({ kind: 'stopped', durationMs: elapsed() });
+				if (stopRequested) return;
 				const queued = managed.queue.enqueue({ id: blockId, code: request.code, onEvent });
 				const outcome = await queued.outcome;
 				if (attempt === 0 && !stopRequested && refusedBeforeQueueing(outcome, queued)) {
@@ -227,8 +255,11 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 			async stop() {
 				if (run.phase === 'ended') return;
 				if (run.phase === 'starting') {
-					// The block has not reached the queue. When it does, it is dropped.
+					// The block has not reached the queue. It stops at once, and when the session
+					// is up the block is dropped. A session that only this block waited for ends.
 					stopRequested = true;
+					finish({ kind: 'stopped', durationMs: elapsed() });
+					options.manager().cancelStart(note, language);
 				} else if (run.phase === 'waiting') {
 					cancelledByUser = true;
 					managed?.queue.cancelWaiting(blockId);

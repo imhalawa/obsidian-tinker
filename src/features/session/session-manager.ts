@@ -49,7 +49,12 @@ export interface SessionManager {
 	stopSession(note: string, languageKey: string): Promise<void>;
 	stopNote(note: string): Promise<void>;
 	stopAll(): Promise<void>;
-	/** Every session that runs now. */
+	/**
+	 * A block that waits for a session to start gave up. The session that is starting is ended
+	 * when it is up, unless a block used it meanwhile. Does nothing when no session is starting.
+	 */
+	cancelStart(note: string, languageKey: string): void;
+	/** Every session that runs now, and every one that is starting. */
 	sessions(): { note: string; language: SessionLanguage }[];
 }
 
@@ -61,6 +66,14 @@ interface Slot {
 	idleTimer: unknown;
 	/** Resolves when the session is gone and the manager has forgotten it. */
 	readonly gone: Promise<void>;
+}
+
+interface Starting {
+	readonly note: string;
+	readonly language: SessionLanguage;
+	readonly promise: Promise<ManagedSession>;
+	/** True when a block that waited for this session gave up. */
+	cancelled: boolean;
 }
 
 const noListener: ManagerListener = {
@@ -98,7 +111,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 	};
 	const { scheduler } = options;
 	const slots = new Map<string, Slot>();
-	const starting = new Map<string, Promise<ManagedSession>>();
+	const starting = new Map<string, Starting>();
 	const checked = new Set<string>();
 
 	function unsupported(languageKey: string): SessionStartError {
@@ -187,17 +200,34 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			return existing.gone.then(() => sessionFor(note, languageKey));
 		if (existing !== undefined) return Promise.resolve(existing.managed);
 		const pending = starting.get(key);
-		if (pending !== undefined) return pending;
-		const created = create(note, language, entry).finally(() => starting.delete(key));
-		starting.set(key, created);
-		return created;
+		if (pending !== undefined) return pending.promise;
+		const entryStarting: Starting = {
+			note,
+			language,
+			cancelled: false,
+			promise: create(note, language, entry)
+				.then((managed) => {
+					// A block that waited gave up. Unless another block took the session, it is no use.
+					const slot = slots.get(key);
+					if (
+						entryStarting.cancelled &&
+						slot?.managed === managed &&
+						!managed.queue.busy()
+					)
+						end(slot, 'stopped').catch(() => undefined);
+					return managed;
+				})
+				.finally(() => starting.delete(key)),
+		};
+		starting.set(key, entryStarting);
+		return entryStarting.promise;
 	}
 
 	async function restart(note: string, languageKey: string): Promise<ManagedSession> {
 		const language = sessionLanguageOf(languageKey);
 		if (language === undefined) throw unsupported(languageKey);
 		const key = keyOf(note, language);
-		await starting.get(key)?.catch(() => undefined);
+		await starting.get(key)?.promise.catch(() => undefined);
 		const old = slots.get(key);
 		if (old !== undefined) await end(old, 'restarted');
 		return sessionFor(note, languageKey);
@@ -206,7 +236,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 	async function endWhere(matches: (slot: Slot) => boolean): Promise<void> {
 		// Marked at once, so a block that comes meanwhile gets a new session.
 		for (const slot of slots.values()) if (matches(slot)) slot.endReason ??= 'stopped';
-		await Promise.allSettled([...starting.values()]);
+		await Promise.allSettled([...starting.values()].map((pending) => pending.promise));
 		await Promise.all([...slots.values()].filter(matches).map((slot) => end(slot, 'stopped')));
 	}
 
@@ -221,10 +251,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 		},
 		stopNote: (note) => endWhere((slot) => slot.managed.note === note),
 		stopAll: () => endWhere(() => true),
-		sessions: () =>
-			[...slots.values()].map(({ managed }) => ({
+		cancelStart(note, languageKey) {
+			const language = sessionLanguageOf(languageKey);
+			const pending =
+				language === undefined ? undefined : starting.get(keyOf(note, language));
+			if (pending) pending.cancelled = true;
+		},
+		sessions: () => [
+			...[...slots.values()].map(({ managed }) => ({
 				note: managed.note,
 				language: managed.language,
 			})),
+			...[...starting.values()]
+				.filter(({ note, language }) => !slots.has(keyOf(note, language)))
+				.map(({ note, language }) => ({ note, language })),
+		],
 	};
 }

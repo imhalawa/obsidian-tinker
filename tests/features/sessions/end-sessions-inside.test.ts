@@ -13,6 +13,7 @@ function setup(notes: string[]) {
 			return Promise.resolve();
 		},
 		stopAll: () => Promise.resolve(),
+		cancelStart: () => undefined,
 		sessions: () => notes.map((note) => ({ note, language: 'java' as const })),
 	};
 	return { manager, stopped };

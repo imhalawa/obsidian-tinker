@@ -380,6 +380,73 @@ describe('session manager: refusals', () => {
 	});
 });
 
+describe('session manager: a session that is starting', () => {
+	/** A Python check that answers when the test lets it. */
+	function slowStart() {
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const checkPython = async (): Promise<PythonCheckResult> => {
+			await gate;
+			return { status: 'ok', path: pythonCommand(), major: 3, minor: 13 };
+		};
+		return { checkPython, release };
+	}
+
+	it('lists the session while it starts', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager } = setup({ checkPython });
+		const pending = manager.sessionFor('a.md', 'python');
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language: 'python' }]);
+		release();
+		await pending;
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language: 'python' }]);
+	});
+
+	it('ends the session of a block that gave up, once it is up', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager, ended } = setup({ checkPython });
+		const pending = manager.sessionFor('a.md', 'python');
+		manager.cancelStart('a.md', 'python');
+		release();
+		const managed = await pending;
+		await managed.session.ended;
+		expect(managed.session.state).toBe('ended');
+		expect(manager.sessions()).toEqual([]);
+		expect(ended).toEqual(['a.md:python:stopped']);
+	});
+
+	it('leaves a session alone when its start was not given up on', async () => {
+		const { manager } = setup();
+		const managed = await manager.sessionFor('a.md', 'python');
+		manager.cancelStart('a.md', 'python');
+		manager.cancelStart('b.md', 'python');
+		expect(managed.session.state).toBe('idle');
+	});
+
+	it('gives a new session to a block that comes after the start was given up on', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager } = setup({ checkPython });
+		const first = manager.sessionFor('a.md', 'python');
+		manager.cancelStart('a.md', 'python');
+		release();
+		const old = await first;
+		const next = await manager.sessionFor('a.md', 'python');
+		expect(next).not.toBe(old);
+		expect(next.session.state).toBe('idle');
+	});
+
+	it('stops the session of a note that is still starting', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager } = setup({ checkPython });
+		const pending = manager.sessionFor('a.md', 'python');
+		const stopping = manager.stopNote('a.md');
+		release();
+		await stopping;
+		expect((await pending).session.state).toBe('ended');
+		expect(manager.sessions()).toEqual([]);
+	});
+});
+
 describe('the command of the language entry', () => {
 	it('puts its leading arguments before the driver file', async () => {
 		const { manager } = setup({
