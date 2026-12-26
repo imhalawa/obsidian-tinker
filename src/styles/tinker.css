@@ -1,7 +1,7 @@
 /* Tinker run bar and terminal. One box under the code block, sized in the same steps as the editor. */
 .tinker-bar,
 .cm-line.tinker-code-line {
-	--tinker-gutter: var(--size-4-10);
+	--tinker-gutter: calc(var(--size-4-9) + var(--size-4-1));
 	--tinker-pad: var(--size-4-3);
 }
 
