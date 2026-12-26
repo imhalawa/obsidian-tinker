@@ -8,8 +8,14 @@ interface Message {
 	params?: unknown;
 }
 
+interface HelperOptions {
+	refuses?: boolean;
+	/** What a completion request gets. Without it there is no answer. */
+	completion?: { result: unknown } | { error: unknown };
+}
+
 /** The helper's end of one connection: it records what arrives and answers initialize. */
-function fakeHelper(options: { refuses?: boolean } = {}) {
+function fakeHelper(options: HelperOptions = {}) {
 	let receive: (message: string) => void = () => undefined;
 	const sent: Message[] = [];
 	const transport: Transport = {
@@ -27,6 +33,12 @@ function fakeHelper(options: { refuses?: boolean } = {}) {
 								: { result: {} }),
 						}),
 					),
+				);
+			}
+			const { completion } = options;
+			if (message.method === 'textDocument/completion' && completion) {
+				queueMicrotask(() =>
+					receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...completion })),
 				);
 			}
 		},
@@ -56,7 +68,12 @@ function fakeHelper(options: { refuses?: boolean } = {}) {
 const ok: JavaCheckResult = { status: 'ok', path: '/jdk/bin/java', major: 25 };
 
 function setup(
-	options: { result?: JavaCheckResult; unavailable?: boolean; refuses?: boolean } = {},
+	options: HelperOptions & {
+		result?: JavaCheckResult;
+		unavailable?: boolean;
+		/** Holds the start of the helper back until it resolves. */
+		starting?: Promise<void>;
+	} = {},
 ) {
 	const settings = { command: 'java {file}' as string | undefined, result: options.result ?? ok };
 	const checked: string[] = [];
@@ -64,6 +81,8 @@ function setup(
 	const helpers = [fakeHelper(options)];
 	let current = 0;
 	const errors = createJavaHelp({
+		startWaitMs: 20,
+		answerWaitMs: 20,
 		command: () => settings.command,
 		check: (command) => {
 			checked.push(command);
@@ -76,7 +95,9 @@ function setup(
 				use: () =>
 					options.unavailable
 						? Promise.reject(new EngineUnavailableError())
-						: Promise.resolve((helpers[current] ?? fakeHelper()).transport),
+						: Promise.resolve(options.starting).then(
+								() => (helpers[current] ?? fakeHelper()).transport,
+							),
 				touch: () => undefined,
 				dispose: () => (host.disposed = true),
 			};
@@ -328,5 +349,88 @@ describe('createJavaHelp', () => {
 		await settle();
 
 		expect(hosts).toEqual([]);
+	});
+});
+
+describe('Java completion', () => {
+	const request = {
+		text: 'int a = 1;\na.',
+		startLines: [0, 1],
+		position: { line: 1, character: 2 },
+	};
+	const completion = { result: { items: [{ label: 'toString' }] } };
+	const answer = { major: 25, items: [{ label: 'toString', additionalTextEdits: [] }] };
+
+	it('sends the blocks, asks at the position, closes the text and gives the items', async () => {
+		const { errors, helper } = setup({ completion });
+
+		await expect(errors.complete(request)).resolves.toEqual(answer);
+
+		const [blocks, open, asked, close] = helper().documentMessages();
+		const uri = 'file:///tinker-completion-1.java';
+		expect(blocks).toEqual({
+			jsonrpc: '2.0',
+			method: 'tinker/blocks',
+			params: { uri, startLines: [0, 1] },
+		});
+		expect(open).toMatchObject({
+			method: 'textDocument/didOpen',
+			params: { textDocument: { uri, text: request.text } },
+		});
+		expect(asked).toMatchObject({
+			method: 'textDocument/completion',
+			params: { textDocument: { uri }, position: request.position },
+		});
+		expect(close).toMatchObject({
+			method: 'textDocument/didClose',
+			params: { textDocument: { uri } },
+		});
+	});
+
+	it('gives nothing while the helper starts, and items once it has', async () => {
+		let started = () => undefined as void;
+		const starting = new Promise<void>((resolve) => (started = resolve));
+		const { errors } = setup({ completion, starting });
+
+		await expect(errors.complete(request)).resolves.toBeNull();
+		started();
+
+		await expect(errors.complete(request)).resolves.toEqual(answer);
+	});
+
+	it('gives nothing when the answer takes too long', async () => {
+		const { errors } = setup();
+
+		await expect(errors.complete(request)).resolves.toBeNull();
+	});
+
+	it('gives nothing when the helper answers with an error', async () => {
+		const { errors } = setup({ completion: { error: { code: 1, message: 'no' } } });
+
+		await expect(errors.complete(request)).resolves.toBeNull();
+	});
+
+	it('gives nothing without a command and starts nothing', async () => {
+		const { errors, settings, checked } = setup({ completion });
+		settings.command = undefined;
+
+		await expect(errors.complete(request)).resolves.toBeNull();
+		expect(checked).toEqual([]);
+	});
+
+	it('gives nothing for a Java that is too old, and says why', async () => {
+		const { errors, hosts } = setup({ result: { status: 'tooOld', major: 21 } });
+
+		await expect(errors.complete(request)).resolves.toBeNull();
+
+		expect(hosts).toEqual([]);
+		expect(errors.status()).toContain('Java 25');
+	});
+
+	it('gives nothing once it is disposed of', async () => {
+		const { errors } = setup({ completion });
+		errors.dispose();
+
+		await expect(errors.complete(request)).resolves.toBeNull();
 	});
 });

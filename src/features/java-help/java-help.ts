@@ -1,16 +1,23 @@
+import { clearTimeout, setTimeout } from 'node:timers';
 import {
 	createLspClient,
 	EngineUnavailableError,
+	parseCompletions,
 	parsePublishedDiagnostics,
+	type Completion,
 	type Diagnostic,
 	type EngineHost,
 	type LspClient,
+	type Position,
 	type Transport,
 } from '../lsp';
 import type { JavaCheckResult } from './check-java';
 import { describeJavaStatus } from './describe-java-status';
 
 export const minimumJava = 25;
+/** The popup does not wait for a helper that is starting, and only briefly for its answer. */
+const defaultStartWaitMs = 100;
+const defaultAnswerWaitMs = 1000;
 const stoppedText =
 	'Java help stopped. Tinker tries again when you edit a Java block after a minute.';
 const notStartedText = 'Java help could not start. Tinker tries again when you edit a Java block.';
@@ -19,6 +26,17 @@ const notStartedText = 'Java help could not start. Tinker tries again when you e
 export interface JavaText {
 	text: string;
 	startLines: number[];
+}
+
+/** A place in the joined text. */
+export interface JavaCompletionRequest extends JavaText {
+	position: Position;
+}
+
+export interface JavaCompletions {
+	/** The version of the Java that answered. */
+	major: number;
+	items: Completion[];
 }
 
 /** The Java blocks of one editor. */
@@ -33,7 +51,9 @@ export interface JavaHelp {
 	open<Request extends JavaText>(
 		onErrors: (diagnostics: Diagnostic[], request: Request) => void,
 	): JavaDocument<Request>;
-	/** Why there are no Java errors for the configured command, or null. */
+	/** What can be written there, or null while the helper cannot say soon enough. Starts it. */
+	complete(request: JavaCompletionRequest): Promise<JavaCompletions | null>;
+	/** Why there is no Java help for the configured command, or null. */
 	status(): string | null;
 	dispose(): void;
 }
@@ -43,11 +63,35 @@ export interface JavaHelpOptions {
 	command: () => string | undefined;
 	check: (command: string) => Promise<JavaCheckResult>;
 	createHost: (java: string) => EngineHost;
+	startWaitMs?: number;
+	answerWaitMs?: number;
 }
 
 interface Connection {
 	transport: Transport;
 	ready: Promise<LspClient>;
+}
+
+interface Connected {
+	client: LspClient;
+	major: number;
+}
+
+/** What the work gives, or null when it fails or takes longer. */
+function within<Result>(milliseconds: number, work: Promise<Result>): Promise<Result | null> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => resolve(null), milliseconds);
+		work.then(
+			(result) => {
+				clearTimeout(timer);
+				resolve(result);
+			},
+			() => {
+				clearTimeout(timer);
+				resolve(null);
+			},
+		);
+	});
 }
 
 interface OpenDocument {
@@ -56,13 +100,15 @@ interface OpenDocument {
 }
 
 /**
- * Keeps the Java helper told about the blocks being edited, and hands back what it finds. Java is
- * checked and started by the first check() only, so opening a note starts nothing.
+ * The one connection to the Java helper, for errors and completion. It keeps the helper told about
+ * the blocks being edited, and hands back what it finds. Java is checked and started by the first
+ * check() or complete() only, so opening a note starts nothing.
  */
 export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 	const documents = new Map<string, OpenDocument>();
 	let disposed = false;
 	let opened = 0;
+	let asked = 0;
 	let checked: { command: string; result: Promise<JavaCheckResult> } | undefined;
 	let problem: { command: string; text: string } | undefined;
 	let engine: { java: string; host: EngineHost } | undefined;
@@ -105,7 +151,7 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 	}
 
 	/** A client of a running helper, or null when there is none. Never rejects. */
-	async function clientFor(command: string): Promise<LspClient | null> {
+	async function clientFor(command: string): Promise<Connected | null> {
 		if (checked?.command !== command) checked = { command, result: options.check(command) };
 		try {
 			const java = await checked.result;
@@ -117,7 +163,7 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 			}
 			const client = await connect(hostFor(java.path));
 			problem = undefined;
-			return client;
+			return { client, major: java.major };
 		} catch (error) {
 			const text = error instanceof EngineUnavailableError ? stoppedText : notStartedText;
 			if (!disposed) problem = { command, text };
@@ -153,11 +199,11 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 			sending = true;
 			while (waiting && !disposed) {
 				const command = options.command();
-				const client = command === undefined ? null : await clientFor(command);
+				const connected = command === undefined ? null : await clientFor(command);
 				// Read after the wait: a newer text may have arrived, or the editor may be gone.
 				const request = waiting;
 				waiting = undefined;
-				if (client && request && !disposed) deliver(client, request);
+				if (connected && request && !disposed) deliver(connected.client, request);
 			}
 			sending = false;
 		}
@@ -176,8 +222,35 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 		};
 	}
 
+	async function complete({
+		text,
+		startLines,
+		position,
+	}: JavaCompletionRequest): Promise<JavaCompletions | null> {
+		const command = options.command();
+		if (command === undefined || disposed) return null;
+		const starting = clientFor(command);
+		const connected = await within(options.startWaitMs ?? defaultStartWaitMs, starting);
+		if (!connected || disposed) return null;
+		const { client, major } = connected;
+		// A text of its own, so the errors of an editor are not disturbed.
+		const uri = `file:///tinker-completion-${++asked}.java`;
+		client.notify('tinker/blocks', { uri, startLines });
+		client.didOpen(uri, 'java', text);
+		const answer = client.request('textDocument/completion', {
+			textDocument: { uri },
+			position,
+		});
+		// The helper reads in order, so it has the text until it has answered. Closed before its
+		// errors are due, so none are worked out.
+		client.didClose(uri);
+		const result = await within(options.answerWaitMs ?? defaultAnswerWaitMs, answer);
+		return result === null || disposed ? null : { major, items: parseCompletions(result) };
+	}
+
 	return {
 		open,
+		complete,
 		status: () => (problem && problem.command === options.command() ? problem.text : null),
 		dispose() {
 			disposed = true;

@@ -9,5 +9,12 @@ export type { JavaHelperOptions, JavaHelperTransport, SpawnProgram } from './sta
 export { createJavaEngineHost } from './create-java-engine-host';
 export type { JavaEngineHostOptions } from './create-java-engine-host';
 export { createJavaHelp, minimumJava } from './java-help';
-export type { JavaDocument, JavaHelp, JavaHelpOptions, JavaText } from './java-help';
+export type {
+	JavaCompletionRequest,
+	JavaCompletions,
+	JavaDocument,
+	JavaHelp,
+	JavaHelpOptions,
+	JavaText,
+} from './java-help';
 export { checkConfiguredJava } from './check-configured-java';
