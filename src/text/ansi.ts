@@ -112,6 +112,27 @@ function applySimple(next: AnsiStyle, code: number): void {
 	else if (code === 49) delete next.background;
 }
 
+const sameColor = (a: AnsiColor | undefined, b: AnsiColor | undefined): boolean =>
+	a === b ||
+	(a !== undefined &&
+		b !== undefined &&
+		(a.kind === 'palette'
+			? b.kind === 'palette' && a.index === b.index
+			: b.kind === 'rgb' && a.hex === b.hex));
+
+function sameStyle(a: AnsiStyle, b: AnsiStyle): boolean {
+	return (
+		a === b ||
+		(sameColor(a.foreground, b.foreground) &&
+			sameColor(a.background, b.background) &&
+			Boolean(a.bold) === Boolean(b.bold) &&
+			Boolean(a.dim) === Boolean(b.dim) &&
+			Boolean(a.italic) === Boolean(b.italic) &&
+			Boolean(a.underline) === Boolean(b.underline) &&
+			Boolean(a.inverse) === Boolean(b.inverse))
+	);
+}
+
 /**
  * Splits text into runs that share one style. Color codes change the style, every other
  * escape code is dropped. `style` is where the text starts. `ended` is where it ends.
@@ -125,7 +146,11 @@ export function parseAnsi(
 	let current = style;
 	let last = 0;
 	const add = (end: number) => {
-		if (end > last) segments.push({ text: text.slice(last, end), style: current });
+		if (end <= last) return;
+		const previous = segments.at(-1);
+		// A dropped code between two runs of one style must not split them.
+		if (previous && sameStyle(previous.style, current)) previous.text += text.slice(last, end);
+		else segments.push({ text: text.slice(last, end), style: current });
 	};
 	for (const match of text.matchAll(terminalEscapeCode)) {
 		add(match.index);

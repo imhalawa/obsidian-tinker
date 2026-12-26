@@ -5,6 +5,12 @@ const esc = String.fromCharCode(27);
 const run = (text: string) => parseAnsi(text, {});
 
 describe('parseAnsi', () => {
+	it('joins runs that a dropped code split but that share one style', () => {
+		expect(run('x\u001b[2Ky\u001b[0mz').segments).toEqual([{ text: 'xyz', style: {} }]);
+		const red = run('\u001b[31ma\u001b[2Kb\u001b[31mc').segments;
+		expect(red.map((segment) => segment.text)).toEqual(['abc']);
+	});
+
 	it('gives plain text as one run with no style', () => {
 		expect(run('hello').segments).toEqual([{ text: 'hello', style: {} }]);
 	});
