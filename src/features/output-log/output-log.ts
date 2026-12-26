@@ -154,13 +154,22 @@ export class OutputLog {
 		return [this.pending.stdout, this.pending.stderr].filter((line) => line.text !== '').length;
 	}
 
-	/** Pending lines are shown too, so they count against the limit like finished ones. */
+	/**
+	 * Pending lines are shown too, so they count against the limit like finished ones.
+	 * When finished lines are gone and pending ones still exceed it, a pending line is dropped.
+	 */
 	private evict(): void {
 		while (
 			this.completed.length - this.start > 0 &&
 			this.completed.length - this.start + this.pendingCount() > this.maxLines
 		) {
 			this.start++;
+			this.droppedLines++;
+		}
+		for (const stream of ['stdout', 'stderr'] as const) {
+			if (this.pendingCount() <= this.maxLines) break;
+			if (this.pending[stream].text === '') continue;
+			this.pending[stream] = emptyPending();
 			this.droppedLines++;
 		}
 		if (this.start > this.maxLines) {

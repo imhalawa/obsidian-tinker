@@ -183,4 +183,12 @@ describe('OutputLog', () => {
 		expect(log.lines().map((line) => line.text)).toEqual(['b', 'prompt? ']);
 		expect(log.droppedLines).toBe(1);
 	});
+
+	it('never shows more lines than the limit, even from two streams', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', 'a');
+		log.write('stderr', 'b');
+		expect(log.lines()).toHaveLength(1);
+		expect(log.droppedLines).toBe(1);
+	});
 });
