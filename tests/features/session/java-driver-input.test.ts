@@ -123,6 +123,33 @@ describe('Java driver: input', () => {
 		expect(needsOf(messages)).toBe(0);
 	});
 
+	it('shows text that another thread prints while the code waits for input', async () => {
+		const driver = await startReady();
+		const since = driver.messages.length;
+		driver.send({
+			type: 'run',
+			id: 'busy',
+			code: [
+				'var ticker = new Thread(() -> {',
+				'    for (int i = 0; i < 20; i++) {',
+				'        System.out.println("tick " + i);',
+				'        try { Thread.sleep(100); } catch (InterruptedException e) {}',
+				'    }',
+				'});',
+				'ticker.start();',
+				'new Scanner(System.in).nextLine()',
+			].join('\n'),
+		});
+		await driver.waitFor((message) => message.type === 'need-input', since);
+		await driver.waitFor(
+			(message) => message.type === 'out' && message.text.includes('tick 12'),
+			since,
+		);
+		driver.send({ type: 'input', text: 'late' });
+		await driver.waitFor((message) => message.type === 'done', since);
+		expect(plainValuesOf(driver.messages.slice(since))).toEqual(['"late"']);
+	});
+
 	it('drops lines the code did not read when the block ends', async () => {
 		const driver = await startReady();
 		const since = driver.messages.length;

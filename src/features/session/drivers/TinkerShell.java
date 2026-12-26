@@ -50,6 +50,10 @@ public final class TinkerShell {
     static final int OUTPUT_LIMIT = 65536;
     /** Printed text waits this long (milliseconds) for more text before it goes out. */
     static final long OUTPUT_DELAY = 50;
+    /** A read of System.in that has no line yet asks again after this long (milliseconds). */
+    static final int INPUT_POLL = 20;
+    /** While a block is being interrupted, jshell is told to stop this often (milliseconds). */
+    static final long STOP_REPEAT = 100;
     /** At most this many errors of one snippet are written out. */
     static final int MAX_ERRORS = 3;
     /** At most this many `Caused by` parts and stack frames are written out. */
@@ -62,16 +66,18 @@ public final class TinkerShell {
     };
     /**
      * Run once in the remote process. It puts a System.in there that reads from the stream of
-     * jshell, but turns the byte END into the end of input and CANCEL into an IOException,
-     * and still works for the next read.
+     * jshell, turns the byte END into the end of input, and asks again after a short sleep when it
+     * gets WAIT. The sleep can be stopped, so an interrupt reaches a block that waits for input.
      */
     static final String INSTALL_INPUT = "{ final java.io.InputStream tinkerIn = System.in;"
             + " System.setIn(new java.io.InputStream() {"
             + " public int read() throws java.io.IOException {"
+            + " for (;;) {"
             + " int b = tinkerIn.read();"
             + " if (b == " + ProtocolInput.END + ") return -1;"
-            + " if (b == " + ProtocolInput.CANCEL + ") throw new java.io.IOException(\"Input was interrupted\");"
-            + " return b; }"
+            + " if (b != " + ProtocolInput.WAIT + ") return b;"
+            + " try { Thread.sleep(" + INPUT_POLL + "); }"
+            + " catch (InterruptedException e) { throw new java.io.InterruptedIOException(); } } }"
             + " public int read(byte[] buffer, int offset, int length) throws java.io.IOException {"
             + " if (length == 0) return 0;"
             + " int b = read();"
@@ -752,20 +758,21 @@ public final class TinkerShell {
 
     /**
      * What the user code reads from System.in. Lines come from `input` messages. When the code
-     * reads and no line is waiting, the driver sends `need-input` and waits.
+     * reads and no line is waiting, the driver sends `need-input` once.
      *
-     * Jshell passes this stream to the remote process, and an end of stream (-1) there would close
-     * System.in for good. So the remote process gets a wrapper (see INSTALL_INPUT) that reads
-     * from here, and this stream never ends: it sends the byte END for the end of input, and
-     * CANCEL when the block is interrupted. The two never occur in UTF-8 text.
+     * This stream must never block. Jshell reads it on the thread that also brings the output of
+     * the code back, so a wait here would hold back everything the code prints meanwhile. And an
+     * end of stream (-1) would close System.in for good. So the remote process gets a wrapper
+     * (see INSTALL_INPUT) and this stream answers with single marker bytes that cannot occur in
+     * UTF-8 text: END for the end of input, and WAIT for "nothing yet, ask again soon".
      */
     static final class ProtocolInput extends InputStream {
         static final int END = 0xFF;
-        static final int CANCEL = 0xFE;
+        static final int WAIT = 0xFE;
 
         private final Output output;
         private final Deque<byte[]> waiting = new ArrayDeque<>();
-        private boolean cancelled;
+        private boolean asked;
 
         ProtocolInput(Output output) {
             this.output = output;
@@ -773,64 +780,47 @@ public final class TinkerShell {
 
         synchronized void feedLine(String text) {
             waiting.addLast((text + "\n").getBytes(StandardCharsets.UTF_8));
-            notifyAll();
         }
 
         synchronized void feedEnd() {
             waiting.addLast(new byte[] {(byte) END});
-            notifyAll();
-        }
-
-        /** Wakes a read that waits, and answers every read with CANCEL until discard. */
-        synchronized void cancel() {
-            cancelled = true;
-            notifyAll();
         }
 
         /** At the end of a block: the lines it did not read are dropped. */
         synchronized void discard() {
             waiting.clear();
-            cancelled = false;
+            asked = false;
         }
 
         @Override
-        public int read() throws IOException {
+        public int read() {
             byte[] one = new byte[1];
-            int count = read(one, 0, 1);
-            return count < 0 ? -1 : one[0] & 0xff;
+            read(one, 0, 1);
+            return one[0] & 0xff;
         }
 
         @Override
-        public synchronized int read(byte[] buffer, int offset, int length) throws IOException {
+        public synchronized int read(byte[] buffer, int offset, int length) {
             if (length == 0) {
                 return 0;
             }
-            boolean asked = false;
-            for (;;) {
-                if (cancelled) {
-                    buffer[offset] = (byte) CANCEL;
-                    return 1;
-                }
-                byte[] head = waiting.peekFirst();
-                if (head != null) {
-                    int count = Math.min(length, head.length);
-                    System.arraycopy(head, 0, buffer, offset, count);
-                    waiting.removeFirst();
-                    if (count < head.length) {
-                        waiting.addFirst(java.util.Arrays.copyOfRange(head, count, head.length));
-                    }
-                    return count;
-                }
+            byte[] head = waiting.peekFirst();
+            if (head == null) {
                 if (!asked) {
                     asked = true;
                     output.send(Json.object("type", "need-input"));
                 }
-                try {
-                    wait();
-                } catch (InterruptedException e) {
-                    throw new IOException("interrupted", e);
-                }
+                buffer[offset] = (byte) WAIT;
+                return 1;
             }
+            asked = false;
+            int count = Math.min(length, head.length);
+            System.arraycopy(head, 0, buffer, offset, count);
+            waiting.removeFirst();
+            if (count < head.length) {
+                waiting.addFirst(java.util.Arrays.copyOfRange(head, count, head.length));
+            }
+            return count;
         }
     }
 
@@ -903,8 +893,13 @@ public final class TinkerShell {
     static final class Session {
         private final Output output;
         final ProtocolInput input;
-        private JShell shell;
+        private volatile JShell shell;
         private final Map<String, Origin> origins = new HashMap<>();
+        /** Guards the fields below, which the thread that reads messages and the thread that runs blocks share. */
+        private final Object state = new Object();
+        private boolean running;
+        private boolean interrupted;
+        private int generation;
 
         Session(Output output) {
             this.output = output;
@@ -931,6 +926,11 @@ public final class TinkerShell {
 
         /** Runs the snippets of a block in order. Returns false when the block stopped early. */
         boolean run(int number, String code) {
+            synchronized (state) {
+                running = true;
+                interrupted = false;
+                generation++;
+            }
             try {
                 List<Piece> pieces = split(code);
                 for (int i = 0; i < pieces.size(); i++) {
@@ -940,8 +940,61 @@ public final class TinkerShell {
                 }
                 return true;
             } finally {
-                input.discard();
+                synchronized (state) {
+                    running = false;
+                    input.discard();
+                }
             }
+        }
+
+        private boolean isInterrupted() {
+            synchronized (state) {
+                return interrupted;
+            }
+        }
+
+        /**
+         * Stops the snippet that runs. Called from the thread that reads messages. The stop of jshell
+         * is repeated until the block ends, because one may come too early, before the snippet started.
+         */
+        void interrupt() {
+            int mine;
+            synchronized (state) {
+                if (!running || interrupted) {
+                    return;
+                }
+                interrupted = true;
+                mine = generation;
+            }
+            Thread stopper = new Thread(() -> stopRepeatedly(mine), "tinker-interrupt");
+            stopper.setDaemon(true);
+            stopper.start();
+        }
+
+        private void stopRepeatedly(int mine) {
+            for (;;) {
+                // Under the lock, so a stop never lands in the block that comes next.
+                synchronized (state) {
+                    if (!running || generation != mine) {
+                        return;
+                    }
+                    try {
+                        shell.stop();
+                    } catch (RuntimeException e) {
+                        // The remote process is gone: the run ends by itself.
+                    }
+                }
+                try {
+                    Thread.sleep(STOP_REPEAT);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }
+
+        private void reportInterrupted(int number, Piece piece) {
+            output.send(Json.object("type", "error", "kind", "Interrupted", "line", piece.startLine, "text",
+                    "Interrupted\n    at (block " + number + ", line " + piece.startLine + ")"));
         }
 
         /** Cuts a block into snippets that are complete alone. What cannot be cut stays as the last piece. */
@@ -988,7 +1041,15 @@ public final class TinkerShell {
         }
 
         private boolean evaluate(int number, Piece piece, boolean last) {
+            if (isInterrupted()) {
+                reportInterrupted(number, piece);
+                return false;
+            }
             List<SnippetEvent> events = shell.eval(piece.source);
+            if (isInterrupted()) {
+                reportInterrupted(number, piece);
+                return false;
+            }
             SnippetEvent own = null;
             for (SnippetEvent event : events) {
                 if (event.causeSnippet() == null) {
@@ -1308,6 +1369,8 @@ public final class TinkerShell {
                 session.input.feedLine((String) message.get("text"));
             } else if ("end-input".equals(type)) {
                 session.input.feedEnd();
+            } else if ("interrupt".equals(type)) {
+                session.interrupt();
             } else {
                 note("ignored a message of type " + type);
             }
