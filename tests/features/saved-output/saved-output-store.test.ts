@@ -207,6 +207,16 @@ describe('SavedOutputStore', () => {
 		expect(Buffer.byteLength(JSON.stringify(store.toData()))).toBeLessThanOrEqual(limit);
 	});
 
+	it('keeps the moved output when a rename to a longer path passes the total limit', () => {
+		const store = new SavedOutputStore({ maxBytesPerBlock: 1000, maxBytesTotal: 400 });
+		store.save('a.md', 0, entry('aaaaaa', 'h', 5));
+		store.save('b.md', 0, entry('bbbbbb', 'h', 1));
+		const longPath = `${'long/'.repeat(30)}b.md`;
+		store.rename('b.md', longPath);
+		expect(store.find(longPath, 0, 'h')).not.toBeNull();
+		expect(store.find('a.md', 0, 'h')).toBeNull();
+	});
+
 	it('does not change stored output when the caller changes what it passed or got', () => {
 		const store = new SavedOutputStore();
 		const saved = entry('x');

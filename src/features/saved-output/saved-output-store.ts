@@ -159,7 +159,9 @@ export class SavedOutputStore {
 			return;
 		}
 		this.set(path, blockNumber, saved);
-		this.enforceTotalLimit({ path, blockNumber });
+		this.enforceTotalLimit(
+			(keptPath, keptNumber) => keptPath === path && keptNumber === blockNumber,
+		);
 	}
 
 	forget(path: string, blockNumber: number): void {
@@ -171,9 +173,13 @@ export class SavedOutputStore {
 	rename(oldPath: string, newPath: string): void {
 		const moved = [...this.notes].filter(([path]) => isInside(path, oldPath));
 		for (const [path] of moved) this.notes.delete(path);
-		for (const [path, blocks] of moved)
-			this.notes.set(newPath + path.slice(oldPath.length), blocks);
-		this.enforceTotalLimit();
+		const movedPaths = new Set<string>();
+		for (const [path, blocks] of moved) {
+			const target = newPath + path.slice(oldPath.length);
+			movedPaths.add(target);
+			this.notes.set(target, blocks);
+		}
+		this.enforceTotalLimit((path) => movedPaths.has(path));
 	}
 
 	/** Removes the output of a note, or of every note inside a deleted folder. */
@@ -225,8 +231,8 @@ export class SavedOutputStore {
 		return kept;
 	}
 
-	/** Drops the oldest saved blocks until the saved json fits. Never drops `keep`, the one just saved. */
-	private enforceTotalLimit(keep?: { path: string; blockNumber: number }): void {
+	/** Drops the oldest saved blocks until the saved json fits. Never drops a block `isProtected` accepts, such as the one just saved or just moved. */
+	private enforceTotalLimit(isProtected?: (path: string, blockNumber: number) => boolean): void {
 		const oldestFirst = [...this.notes]
 			.flatMap(([path, blocks]) =>
 				[...blocks].map(([number, entry]) => ({ path, number, entry })),
@@ -235,7 +241,7 @@ export class SavedOutputStore {
 		let total = this.persistedSize();
 		for (const item of oldestFirst) {
 			if (total <= this.limits.maxBytesTotal) return;
-			if (item.path === keep?.path && item.number === keep.blockNumber) continue;
+			if (isProtected?.(item.path, item.number)) continue;
 			total -= this.removalSize(item);
 			this.forget(item.path, item.number);
 			// The estimate ignores a few separators, so measure again before trusting it.
