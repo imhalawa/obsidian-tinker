@@ -44,8 +44,8 @@ public class DiagnosticsTests {
 				"1:2-1:17 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
 				"void f() {\n  Thread.sleep(1);\n}");
 		reports("covers the final variable that is assigned",
-				"1:0-1:1 cannot assign a value to static final variable x",
-				"final int x = 1;\nx = 2;");
+				"2:2-2:3 cannot assign a value to final variable x",
+				"{\n  final int x = 1;\n  x = 2;\n}");
 		reports("keeps an error about a whole class on its first line",
 				"0:0-0:29 A is not abstract and does not override abstract method run() in java.lang.Runnable",
 				"class A implements Runnable {\n}");
@@ -81,6 +81,31 @@ public class DiagnosticsTests {
 				"var b = null;");
 		reports("says it for a call that gives nothing", "0:0-0:3 cannot infer type for variable v",
 				"var v = System.out.println();");
+		reports("says so for a var made from a call that gives nothing and may throw",
+				"0:0-0:3 cannot infer type for variable v", "var v = Thread.sleep(1);");
+		reports("does not call a member of an anonymous class missing", "",
+				"var c = new Object() { int n; void hi() {} };", "var d = c;\nc.hi();\nd.hi();\nc.n++;");
+		reports("does not call one missing in the block that declares it", "",
+				"var c = new Object() { void hi() {} };\nc.hi();");
+		reports("does not call a member of a mix of types missing", "",
+				"var x = List.of(1, \"a\").get(0);\nvar l = List.of(2, \"b\");",
+				"x.compareTo(null);\nl.get(0).compareTo(null);");
+		reports("says nothing of a type too deep to write", "",
+				"var a = new int[1][1][1][1][1][1][1];\na[0][0][0][0][0][0][0]++;");
+		reports("still reports other errors beside such a var",
+				"2:8-2:11 incompatible types: java.lang.String cannot be converted to int",
+				"var c = new Object() { void hi() {} };\nc.hi();\nint n = \"x\";");
+		reports("counts a method of Object as no new member",
+				"1:0-1:6 cannot find symbol / symbol: method walk() / location: variable r of type java.lang.Runnable",
+				"var r = new Runnable() { public void run() {} public String toString() { return \"\"; } };\nr.walk();");
+		reports("still reports a member an anonymous class does not add",
+				"1:0-1:6 cannot find symbol / symbol: method walk() / location: variable r of type java.lang.Runnable",
+				"var r = new Runnable() { public void run() {} };\nr.walk();");
+		reports("says so for a var named like the method it calls", "1:0-1:3 cannot infer type for variable x",
+				"void x() {}\nvar x = x();");
+		reports("says so for a var named like its lambda's parameter", "0:0-0:3 cannot infer type for variable x",
+				"var x = x -> x;");
+
 		reports("says only the cause when there is one", "0:8-0:15 cannot find symbol / symbol: variable missing",
 				"var q = missing;\nvar r = q;\nq.anything();");
 		reports("says it once for vars that hang on each other", "0:0-0:3 cannot infer type for variable a",

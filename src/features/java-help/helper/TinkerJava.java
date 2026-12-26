@@ -82,10 +82,11 @@ public class TinkerJava {
 			// Closed while it waited.
 			if (joined == null) return;
 			diagnostics = Diagnostics.find(joined).stream().map(found -> found.toLsp(joined.note())).toList();
-		} catch (RuntimeException | StackOverflowError | AssertionError failure) {
-			// javac and JShell can fail on half typed code. The next change is checked again.
+		} catch (RuntimeException | StackOverflowError | InternalError | AssertionError failure) {
+			// javac and JShell can fail on half typed code. What was found in an older text goes, and the
+			// next change is checked again.
 			System.err.println("The check failed: " + failure);
-			return;
+			diagnostics = List.of();
 		}
 		var params = new LinkedHashMap<String, Object>();
 		params.put("uri", uri);
