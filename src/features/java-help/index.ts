@@ -10,7 +10,7 @@ export { createJavaEngineHost } from './create-java-engine-host';
 export type { JavaEngineHostOptions } from './create-java-engine-host';
 export { createJavaHelp, minimumJava } from './java-help';
 export type {
-	JavaCompletionRequest,
+	JavaPositionRequest,
 	JavaCompletions,
 	JavaDocument,
 	JavaHelp,

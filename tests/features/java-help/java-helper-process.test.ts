@@ -85,11 +85,13 @@ describe('the real Java helper', () => {
 		const client = createLspClient(transport, { initializeTimeoutMs: 60_000 });
 
 		const result = await client.initialize();
-		// LSP has no capability for published errors, so only sync and completion are named.
+		// LSP has no capability for published errors, so only sync and the requests are named.
 		expect(result).toEqual({
 			capabilities: {
 				textDocumentSync: 1,
 				completionProvider: { triggerCharacters: ['.'] },
+				hoverProvider: true,
+				signatureHelpProvider: { triggerCharacters: ['(', ','] },
 			},
 		});
 		await client.shutdown();
@@ -167,6 +169,59 @@ describe('the real Java helper', () => {
 			ask({ textDocument: { uri }, position: { line: 0, character: 0 } }),
 		).resolves.toEqual(nothing);
 		await expect(ask({})).resolves.toEqual(nothing);
+		await client.shutdown();
+	}, 90_000);
+
+	it('says what a name is and what is written about it, and where the name is', async () => {
+		const { client } = await startClient();
+		client.notify('tinker/blocks', { uri, startLines: [0, 2] });
+		client.didOpen(
+			uri,
+			'java',
+			'/** Doubles. */\nint twice(int n) { return n * 2; }\ntwice(1);',
+		);
+		const ask = (line: number, character: number) =>
+			client.request('textDocument/hover', {
+				textDocument: { uri },
+				position: { line, character },
+			});
+
+		await expect(ask(2, 1)).resolves.toEqual({
+			contents: { kind: 'markdown', value: '```java\nint twice(int n)\n```\n\nDoubles.' },
+			range: { start: { line: 2, character: 0 }, end: { line: 2, character: 5 } },
+		});
+		await expect(ask(2, 7)).resolves.toBeNull();
+		await expect(client.request('textDocument/hover', {})).resolves.toBeNull();
+		await client.shutdown();
+	}, 90_000);
+
+	it('lists what a call can mean, with where each parameter stands', async () => {
+		const { client } = await startClient();
+		client.notify('tinker/blocks', { uri, startLines: [0, 2] });
+		client.didOpen(
+			uri,
+			'java',
+			'/** Adds two. */\nint add(int a, int b) { return a + b; }\nadd(1, ',
+		);
+		const ask = (params: unknown) => client.request('textDocument/signatureHelp', params);
+
+		await expect(
+			ask({ textDocument: { uri }, position: { line: 2, character: 7 } }),
+		).resolves.toEqual({
+			signatures: [
+				{
+					label: 'int add(int a, int b)',
+					parameters: [{ label: [8, 13] }, { label: [15, 20] }],
+					documentation: 'Adds two.',
+				},
+			],
+			activeSignature: 0,
+			activeParameter: 1,
+		});
+		await expect(
+			ask({ textDocument: { uri }, position: { line: 2, character: 0 } }),
+		).resolves.toBeNull();
+		await expect(ask({})).resolves.toBeNull();
 		await client.shutdown();
 	}, 90_000);
 
@@ -252,12 +307,17 @@ describe('the real Java helper', () => {
 		client.didOpen(uri, 'java', [...earlier, ...current].join('\n'));
 
 		await until(() => published.length === 1);
-		// Completion reads the same code, at the end of every line of it.
+		// Completion, hover and signature help read the same code, all along every line of it.
 		for (const [line, text] of [...earlier, ...current].entries()) {
-			await client.request('textDocument/completion', {
+			const at = (character: number) => ({
 				textDocument: { uri },
-				position: { line, character: text.length },
+				position: { line, character },
 			});
+			await client.request('textDocument/completion', at(text.length));
+			for (let character = 0; character < text.length; character += 3) {
+				await client.request('textDocument/hover', at(character));
+				await client.request('textDocument/signatureHelp', at(character));
+			}
 		}
 		server.close();
 		// The one mistake is found, so javac read the whole block.

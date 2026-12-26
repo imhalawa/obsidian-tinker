@@ -56,6 +56,14 @@ export class TinkerPage {
 		);
 	}
 
+	/** Runs one of Tinker's commands on the open note, as the command palette does. */
+	async runCommand(id: string): Promise<void> {
+		const ran = await this.app.evaluate<boolean>(
+			`app.commands.executeCommandById(${JSON.stringify(`tinker:${id}`)})`,
+		);
+		if (!ran) throw new Error(`The command ${id} is not available here.`);
+	}
+
 	async closeNotes(): Promise<void> {
 		await this.app.evaluate('(app.workspace.detachLeavesOfType("markdown"), true)');
 	}
@@ -366,6 +374,17 @@ export class TinkerPage {
 		return this.inView('[...area.querySelectorAll(".tinker-error")].map((e) => e.textContent)');
 	}
 
+	/** Each underline: the line it is on, the column it starts at and the text under it. */
+	errorPlaces(): Promise<{ line: string; from: number; text: string }[]> {
+		return this.inView(`[...area.querySelectorAll(".tinker-error")].map((mark) => {
+			const line = mark.closest(".cm-line");
+			const before = activeDocument.createRange();
+			before.setStart(line, 0);
+			before.setEndBefore(mark);
+			return { line: line.textContent, from: before.toString().length, text: mark.textContent };
+		})`);
+	}
+
 	/** Rests the pointer on the first underline and returns what the tooltip says. */
 	async hoverError(): Promise<string> {
 		const point = await this.inView<{ x: number; y: number }>(
@@ -379,6 +398,65 @@ export class TinkerPage {
 				'activeDocument.querySelector(".tinker-error-tooltip")?.textContent ?? null',
 			),
 		);
+	}
+
+	/** What Java help looks like now, for a failure message. */
+	async describeJava(line: number, offered: string[]): Promise<string> {
+		const status = await this.app.evaluate<string | null>(
+			'app.plugins.plugins.tinker.editorHelpStatus("java")',
+		);
+		return JSON.stringify({
+			line: await this.line(line),
+			offered,
+			status,
+			helpers: await this.javaHelperFolders(),
+			consoleErrors: this.app.consoleErrors(),
+		});
+	}
+
+	/** Writes a whole line of the note, as the editor. Lines start at 0. */
+	async setLine(line: number, text: string): Promise<void> {
+		await this.app.evaluate(
+			`(app.workspace.getMostRecentLeaf().view.editor.setLine(${line}, ${JSON.stringify(text)}), true)`,
+		);
+	}
+
+	/** What the first element with this class says, or null when there is none. */
+	textOf(className: string): Promise<string | null> {
+		return this.app.evaluate(
+			`activeDocument.querySelector(${JSON.stringify(`.${className}`)})?.textContent ?? null`,
+		);
+	}
+
+	/** Waits until the first element with this class says this, and gives all it says. */
+	waitForText(className: string, part: string): Promise<string> {
+		return waitFor(`"${part}" in .${className}`, async () => {
+			const text = await this.textOf(className);
+			return text?.includes(part) ? text : null;
+		});
+	}
+
+	/** Rests the pointer on a word of the first line on screen that holds this text. */
+	async hoverWord(lineText: string, word: string): Promise<void> {
+		const point = await this.inView<{ x: number; y: number }>(
+			`(() => {
+				const line = [...area.querySelectorAll(".cm-line")].find((one) => one.textContent.includes(${JSON.stringify(lineText)}));
+				const walker = activeDocument.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					const at = node.data.indexOf(${JSON.stringify(word)});
+					if (at < 0) continue;
+					const range = activeDocument.createRange();
+					range.setStart(node, at);
+					range.setEnd(node, at + ${word.length});
+					const box = range.getBoundingClientRect();
+					return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				}
+				throw new Error("No word " + ${JSON.stringify(word)});
+			})()`,
+		);
+		// Away first: the tooltip comes when the pointer moves onto the text.
+		await this.app.hover(0, 0);
+		await this.app.hover(point.x, point.y);
 	}
 
 	/** The temporary folders of the Java helpers that run now. */

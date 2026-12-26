@@ -679,7 +679,9 @@
 	text-decoration-skip-ink: none;
 }
 
-.tinker-error-tooltip {
+.tinker-error-tooltip,
+.tinker-docs-tooltip,
+.tinker-signature-tooltip {
 	max-width: 60ch;
 	padding: var(--size-4-2) var(--size-4-3);
 	color: var(--text-normal);
@@ -688,4 +690,31 @@
 	background: var(--background-primary);
 	border: var(--border-width) solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
+}
+
+/* Docs of a name and signature help. A long description scrolls. */
+.tinker-docs-tooltip,
+.tinker-signature-tooltip {
+	max-height: 40vh;
+	overflow-y: auto;
+}
+
+.tinker-docs-signature {
+	font-family: var(--font-monospace);
+}
+
+.tinker-docs-signature + .tinker-docs-text {
+	margin-top: var(--size-4-2);
+}
+
+/* Bold and a line under it, so the colour is not what tells it apart. */
+.tinker-active-parameter {
+	color: var(--text-accent);
+	font-weight: var(--font-bold);
+	text-decoration-line: underline;
+}
+
+.tinker-docs-count {
+	margin-top: var(--size-4-1);
+	color: var(--text-muted);
 }

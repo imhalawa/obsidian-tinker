@@ -8,12 +8,14 @@ import {
 	createReadingViewProcessor,
 	type BarDependencies,
 } from './features/block-ui';
-import { registerBlockCommands } from './features/commands';
+import { registerBlockCommands, registerJavaCommands } from './features/commands';
 import {
 	blockCompletion,
 	combineSources,
+	createDocsExtension,
 	createErrorExtension,
 	createJavaSource,
+	createSignatureExtension,
 	wordsSource,
 } from './features/editor-help';
 import { askFirstRun, createAskOnce } from './features/first-run';
@@ -30,7 +32,7 @@ import { SessionRegistry } from './features/sessions';
 import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
 import { holdAppKeys } from './obsidian-adapter/key-scope';
-import { notePathOf } from './obsidian-adapter/note-path';
+import { editorOf, notePathOf } from './obsidian-adapter/note-path';
 import { windowScheduler } from './obsidian-adapter/scheduler';
 import { setHoverTooltip } from './obsidian-adapter/tooltip';
 import { loadHighlighter } from './obsidian-adapter/highlighter';
@@ -164,7 +166,10 @@ export default class TinkerPlugin extends Plugin {
 		return language.toLowerCase() === 'java' ? (this.javaHelp?.status() ?? null) : null;
 	}
 
-	/** Underlines errors in Java blocks. Java starts on the first edit in one, not before. */
+	/**
+	 * Underlines errors in Java blocks, shows docs on a name and the signature of a call. Java starts
+	 * on the first edit or request in such a block, not before.
+	 */
 	private addJavaHelp(): JavaHelp {
 		const javaHelp = createJavaHelp({
 			command: () => findLanguage(this.settings.languages, 'java')?.command,
@@ -180,6 +185,21 @@ export default class TinkerPlugin extends Plugin {
 			notePath: notePathOf,
 		});
 		this.registerEditorExtension(help.extension);
+		// After the errors, so an error stands above the docs of the same name.
+		const docs = createDocsExtension({ language: 'java', docs: javaHelp });
+		this.registerEditorExtension(docs.extension);
+		const signature = createSignatureExtension({
+			language: 'java',
+			help: javaHelp,
+			notePath: notePathOf,
+		});
+		this.registerEditorExtension(signature.extension);
+		registerJavaCommands(this, {
+			showDocs: (editor, checking) =>
+				docs.showAtCursor((state) => editorOf(state) === editor, checking),
+			showSignature: (editor, checking) =>
+				signature.showAtCursor((state) => editorOf(state) === editor, checking),
+		});
 		return javaHelp;
 	}
 

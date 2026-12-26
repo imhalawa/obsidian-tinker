@@ -10,13 +10,15 @@ interface Message {
 
 interface HelperOptions {
 	refuses?: boolean;
-	/** What a completion request gets. Without it there is no answer. */
+	answersAfterMs?: number;
+	/** What a request at a position gets. Without it there is no answer. */
 	completion?: { result: unknown } | { error: unknown };
 }
 
 /** The helper's end of one connection: it records what arrives and answers initialize. */
 function fakeHelper(options: HelperOptions = {}) {
 	let receive: (message: string) => void = () => undefined;
+	let closed: () => void = () => undefined;
 	const sent: Message[] = [];
 	const transport: Transport = {
 		send(text) {
@@ -36,14 +38,18 @@ function fakeHelper(options: HelperOptions = {}) {
 				);
 			}
 			const { completion } = options;
-			if (message.method === 'textDocument/completion' && completion) {
-				queueMicrotask(() =>
-					receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...completion })),
-				);
+			const asks = ['completion', 'hover', 'signatureHelp'].some(
+				(name) => message.method === `textDocument/${name}`,
+			);
+			if (asks && completion) {
+				const reply = () =>
+					receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...completion }));
+				if (options.answersAfterMs) setTimeout(reply, options.answersAfterMs);
+				else queueMicrotask(reply);
 			}
 		},
 		onMessage: (handler) => (receive = handler),
-		onClose: () => undefined,
+		onClose: (handler) => (closed = handler),
 		close: () => undefined,
 	};
 	const publish = (uri: string, version: number, messages: string[]) => {
@@ -62,7 +68,9 @@ function fakeHelper(options: HelperOptions = {}) {
 	};
 	/** What was sent about documents, without the start of the connection. */
 	const documentMessages = () => sent.filter((message) => !message.method.startsWith('init'));
-	return { transport, sent, publish, documentMessages };
+	/** The process ends, as after the idle stop. */
+	const stop = () => closed();
+	return { transport, sent, publish, documentMessages, stop };
 }
 
 const ok: JavaCheckResult = { status: 'ok', path: '/jdk/bin/java', major: 25 };
@@ -79,6 +87,8 @@ function setup(
 		rejects?: boolean;
 		/** Holds the start of the helper back until it resolves. */
 		starting?: Promise<void>;
+		/** How long hover and signature help wait. */
+		helpWaitMs?: number;
 	} = {},
 ) {
 	const settings = { command: 'java {file}' as string | undefined, result: options.result ?? ok };
@@ -88,6 +98,7 @@ function setup(
 	let current = 0;
 	const errors = createJavaHelp({
 		startWaitMs: 20,
+		helpWaitMs: options.helpWaitMs ?? 20,
 		answerWaitMs: 20,
 		command: () => settings.command,
 		check: (command) => {
@@ -389,7 +400,7 @@ describe('Java completion', () => {
 		await expect(errors.complete(request)).resolves.toEqual(answer);
 
 		const [blocks, open, asked, close] = helper().documentMessages();
-		const uri = 'file:///tinker-completion-1.java';
+		const uri = 'file:///tinker-request-1.java';
 		expect(blocks).toEqual({
 			jsonrpc: '2.0',
 			method: 'tinker/blocks',
@@ -454,5 +465,99 @@ describe('Java completion', () => {
 		errors.dispose();
 
 		await expect(errors.complete(request)).resolves.toBeNull();
+	});
+});
+
+describe('Java hover and signature help', () => {
+	const request = {
+		text: 'int a = 1;\na.',
+		startLines: [0, 1],
+		position: { line: 1, character: 0 },
+	};
+	const hover = { result: { contents: { kind: 'markdown', value: 'Text.' } } };
+	const signatures = { result: { signatures: [{ label: 'f()' }] } };
+
+	it('asks what the name is, and closes the text', async () => {
+		const { errors, helper } = setup({ completion: hover });
+
+		await expect(errors.hover(request, { start: true })).resolves.toEqual({
+			signature: '',
+			text: 'Text.',
+		});
+
+		expect(helper().documentMessages()[2]).toMatchObject({
+			method: 'textDocument/hover',
+			params: { position: request.position },
+		});
+		expect(helper().documentMessages()[3]).toMatchObject({ method: 'textDocument/didClose' });
+	});
+
+	it('neither checks nor starts Java for a hover that may not start it', async () => {
+		const { errors, checked, hosts } = setup({ completion: hover });
+
+		await expect(errors.hover(request, { start: false })).resolves.toBeNull();
+
+		expect(checked).toEqual([]);
+		expect(hosts).toEqual([]);
+	});
+
+	it('asks nothing for such a hover after the helper has stopped', async () => {
+		const { errors, document, helper, restart } = setup({ completion: hover });
+		document.check(first);
+		await settle();
+		helper().stop();
+		// What the host would start next.
+		restart();
+
+		await expect(errors.hover(request, { start: false })).resolves.toBeNull();
+
+		expect(helper().sent).toEqual([]);
+	});
+
+	it('answers such a hover once an edit has started Java', async () => {
+		const { errors, document } = setup({ completion: hover });
+		document.check(first);
+		await settle();
+
+		await expect(errors.hover(request, { start: false })).resolves.not.toBeNull();
+	});
+
+	it('asks what the call can mean', async () => {
+		const { errors, helper } = setup({ completion: signatures });
+
+		await expect(errors.signatureHelp(request)).resolves.toMatchObject({ label: 'f()' });
+
+		expect(helper().documentMessages()[2]).toMatchObject({
+			method: 'textDocument/signatureHelp',
+		});
+	});
+
+	it('waits for a starting helper, as no other source stands in', async () => {
+		let started = () => undefined as void;
+		const starting = new Promise<void>((resolve) => (started = resolve));
+		const { errors } = setup({ completion: signatures, starting, helpWaitMs: 60_000 });
+
+		const answer = errors.signatureHelp(request);
+		setTimeout(() => started(), 50);
+
+		await expect(answer).resolves.not.toBeNull();
+	});
+
+	it('waits longer for their answers than completion does', async () => {
+		const { errors } = setup({
+			completion: signatures,
+			answersAfterMs: 60,
+			helpWaitMs: 60_000,
+		});
+
+		await expect(errors.signatureHelp(request)).resolves.not.toBeNull();
+		await expect(errors.complete(request)).resolves.toBeNull();
+	});
+
+	it('gives nothing when the helper answers with an error', async () => {
+		const { errors } = setup({ completion: { error: { code: 1, message: 'no' } } });
+
+		await expect(errors.signatureHelp(request)).resolves.toBeNull();
+		await expect(errors.hover(request, { start: true })).resolves.toBeNull();
 	});
 });

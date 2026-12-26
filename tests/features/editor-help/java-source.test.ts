@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createJavaSource, type CompletionRequest } from '../../../src/features/editor-help';
-import type { JavaCompletionRequest, JavaCompletions } from '../../../src/features/java-help';
+import type { JavaPositionRequest, JavaCompletions } from '../../../src/features/java-help';
 import type { Completion } from '../../../src/features/lsp';
 
 const at = (line: number, character: number) => ({ line, character });
@@ -15,7 +15,7 @@ const insertion = (line: number, newText: string) => ({
 });
 
 function setup(items: Completion[] | null) {
-	const asked: JavaCompletionRequest[] = [];
+	const asked: JavaPositionRequest[] = [];
 	const source = createJavaSource({
 		complete(request) {
 			asked.push(request);

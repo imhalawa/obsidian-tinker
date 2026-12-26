@@ -7,3 +7,7 @@ export { parsePublishedDiagnostics } from './parse-diagnostics';
 export type { Diagnostic, PublishedDiagnostics } from './parse-diagnostics';
 export { parseCompletions } from './parse-completions';
 export type { Completion, TextEdit } from './parse-completions';
+export { parseHover } from './parse-hover';
+export type { Hover } from './parse-hover';
+export { parseSignatureHelp } from './parse-signature-help';
+export type { SignatureHelp } from './parse-signature-help';

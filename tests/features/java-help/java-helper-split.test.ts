@@ -45,6 +45,8 @@ const suites = await Promise.all(
 		'DiagnosticsTests',
 		'PendingTests',
 		'CompletionTests',
+		'HoverTests',
+		'SignatureTests',
 	].map(async (suite) => ({
 		suite,
 		results: await javaTests(suite),

@@ -1,6 +1,6 @@
 import type { Editor, MarkdownFileInfo, Plugin } from 'obsidian';
 import { describe, expect, it } from 'vitest';
-import { registerBlockCommands } from '../../../src/features/commands';
+import { registerBlockCommands, registerJavaCommands } from '../../../src/features/commands';
 import { defaultLanguages } from '../../../src/features/language-map';
 
 type Check = (checking: boolean, editor: Editor, context: MarkdownFileInfo) => boolean;
@@ -108,5 +108,53 @@ describe('block commands', () => {
 		const { commands, log } = setup();
 		commands.get('stop-all')?.run?.();
 		expect(log).toEqual(['stop all']);
+	});
+});
+
+describe('Java commands', () => {
+	function register() {
+		const log: string[] = [];
+		const commands = new Map<string, { name: string; hotkeys?: unknown; check: Check }>();
+		const plugin = {
+			addCommand: (command: {
+				id: string;
+				name: string;
+				hotkeys?: unknown;
+				editorCheckCallback: Check;
+			}) => {
+				commands.set(command.id, {
+					name: command.name,
+					hotkeys: command.hotkeys,
+					check: command.editorCheckCallback,
+				});
+			},
+		} as unknown as Plugin;
+		const editor = {} as Editor;
+		const show = (what: string) => (target: Editor, checking: boolean) => {
+			log.push(`${what} ${target === editor} ${checking}`);
+			return what === 'docs';
+		};
+		registerJavaCommands(plugin, { showDocs: show('docs'), showSignature: show('signature') });
+		const call = (id: string, checking: boolean) =>
+			commands.get(id)?.check(checking, editor, {} as MarkdownFileInfo);
+		return { log, commands, call };
+	}
+
+	it('names them in sentence case and gives them no default key', () => {
+		const { commands } = register();
+
+		expect([...commands].map(([id, { name, hotkeys }]) => [id, name, hotkeys])).toEqual([
+			['show-java-docs', 'Show Java docs at cursor', undefined],
+			['show-java-signature', 'Show Java signature at cursor', undefined],
+		]);
+	});
+
+	it('passes the editor and the check on, and says what the editor says', () => {
+		const { call, log } = register();
+
+		expect(call('show-java-docs', true)).toBe(true);
+		expect(call('show-java-signature', false)).toBe(false);
+
+		expect(log).toEqual(['docs true true', 'signature true false']);
 	});
 });
