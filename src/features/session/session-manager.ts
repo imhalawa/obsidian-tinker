@@ -92,10 +92,8 @@ const keyOf = (note: string, language: SessionLanguage) => `${note}\u0000${langu
 
 const fileToken = '{file}';
 
-const stoppedWhileStarting = new SessionStartError(
-	'other',
-	'The session was stopped while starting.',
-);
+const stoppedWhileStarting = () =>
+	new SessionStartError('other', 'The session was stopped while starting.');
 
 /**
  * The program is the first word of the command. The words after it, without `{file}`, go before the
@@ -163,7 +161,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 		signal: AbortSignal,
 	): Promise<ManagedSession> {
 		await requireUsable(language, entry.command);
-		if (signal.aborted) throw stoppedWhileStarting;
+		if (signal.aborted) throw stoppedWhileStarting();
 		const session = await startSessionProcess({
 			language,
 			...splitInvocation(entry.command),
@@ -214,6 +212,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			return existing.gone.then(() => sessionFor(note, languageKey));
 		if (existing !== undefined) return Promise.resolve(existing.managed);
 		const pending = starting.get(key);
+		// A start that was given up on is being killed. A block that comes now needs a new one.
+		if (pending?.abort.signal.aborted)
+			return pending.promise.catch(() => undefined).then(() => sessionFor(note, languageKey));
 		if (pending !== undefined) {
 			pending.waiting += 1;
 			return pending.promise;
@@ -237,7 +238,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 						end(slot, 'stopped').catch(() => undefined);
 					return managed;
 				})
-				.finally(() => starting.delete(key)),
+				.finally(() => {
+					if (starting.get(key) === entryStarting) starting.delete(key);
+				}),
 		};
 		starting.set(key, entryStarting);
 		return entryStarting.promise;
@@ -291,10 +294,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 			const pending =
 				language === undefined ? undefined : starting.get(keyOf(note, language));
 			if (!pending) return;
-			pending.cancelled = true;
 			pending.waiting -= 1;
+			// Another block still waits for this session, so it is theirs now.
+			if (pending.waiting > 0) return;
+			pending.cancelled = true;
 			// Nobody waits for it: it would only be ended once up, so it is not let up at all.
-			if (pending.waiting <= 0) pending.abort.abort();
+			pending.abort.abort();
 		},
 		sessions: () => [
 			...[...slots.values()].map(({ managed }) => ({

@@ -567,6 +567,20 @@ describe('session runner: stop while the session starts', () => {
 		expect(await finishedResult(handle)).toMatchObject({ kind: 'failed-to-start' });
 	});
 
+	it('says the session is starting again when the block retries on an ended session', async () => {
+		const { begin, reached, startNews } = setup({
+			refuseFirst: { kind: 'rejected', reason: 'ended' },
+		});
+		begin();
+		await reached();
+		expect(startNews).toEqual([
+			'starting true',
+			'starting false',
+			'starting true',
+			'starting false',
+		]);
+	});
+
 	it('does not send the block when the session comes up later', async () => {
 		const { begin, holdStart, reached, log } = setup();
 		const release = holdStart();

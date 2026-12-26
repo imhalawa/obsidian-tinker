@@ -225,7 +225,7 @@ export function createSessionRunner(options: SessionRunnerOptions): SessionRunne
 
 		const go = async () => {
 			for (let attempt = 0; attempt < 2; attempt++) {
-				if (attempt === 0) listeners.onSessionStarting?.(true);
+				listeners.onSessionStarting?.(true);
 				try {
 					managed = await options.manager().sessionFor(note, language);
 				} catch (error) {

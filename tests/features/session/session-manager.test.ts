@@ -473,13 +473,32 @@ describe('session manager: a session that is starting', () => {
 
 	it('keeps the start going while another block still waits for it', async () => {
 		const { checkPython, release } = slowStart();
-		const { manager } = setup({ checkPython });
+		const { manager, ended } = setup({ checkPython });
 		const first = manager.sessionFor('a.md', 'python');
 		const second = manager.sessionFor('a.md', 'python');
 		manager.cancelStart('a.md', 'python');
 		release();
-		expect(await first).toBe(await second);
-		expect((await first).session.state).toBe('idle');
+		const managed = await second;
+		expect(await first).toBe(managed);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(managed.session.state).toBe('idle');
+		expect(manager.sessions()).toEqual([{ note: 'a.md', language: 'python' }]);
+		expect(ended).toEqual([]);
+		const run = await runQueued(managed, 'x = 41\nx + 1');
+		expect(plainValues(run.events)).toEqual(['42']);
+	});
+
+	it('gives a working session to a block that runs again at once after giving up', async () => {
+		const { checkPython, release } = slowStart();
+		const { manager } = setup({ checkPython });
+		const first = manager.sessionFor('a.md', 'python').catch((error: unknown) => error);
+		manager.cancelStart('a.md', 'python');
+		const second = manager.sessionFor('a.md', 'python');
+		release();
+		expect(await first).toMatchObject({ reason: 'other' });
+		const managed = await second;
+		const run = await runQueued(managed, 'x = 41\nx + 1');
+		expect(plainValues(run.events)).toEqual(['42']);
 	});
 
 	it('leaves a session alone when its start was not given up on', async () => {

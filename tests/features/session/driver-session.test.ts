@@ -106,6 +106,19 @@ describe('start', () => {
 		});
 	});
 
+	it('stops a driver at once when the signal is already aborted', async () => {
+		const abort = new AbortController();
+		abort.abort();
+		const error = await startDriverSession({
+			invocation: { program: process.execPath, args: ['-e', quietly] },
+			workingDirectory: process.cwd(),
+			label: 'Test',
+			listener: { onNotice: () => undefined },
+			signal: abort.signal,
+		}).catch((reason: unknown) => reason);
+		expect(error).toMatchObject({ reason: 'other' });
+	});
+
 	it('reports a driver that exits at once, with the end of its error output', async () => {
 		const error = await startDriverSession({
 			invocation: {

@@ -92,13 +92,11 @@ class DriverProcess implements DriverSession {
 			},
 		});
 		this.pid = this.handle.pid;
-		options.signal?.addEventListener(
-			'abort',
-			() => {
-				if (this.phase === 'starting') void this.handle.stop();
-			},
-			{ once: true },
-		);
+		const abortStart = () => {
+			if (this.phase === 'starting') void this.handle.stop();
+		};
+		options.signal?.addEventListener('abort', abortStart, { once: true });
+		if (options.signal?.aborted) abortStart();
 		this.readyTimer = this.scheduler.setTimer(() => {
 			this.startTimedOut = true;
 			void this.handle.stop();
