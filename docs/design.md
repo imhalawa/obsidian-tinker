@@ -93,6 +93,7 @@ Missing command                      Too much output
 - The output is plain DOM with `role="log"` so a screen reader announces new lines. Colors come from Obsidian variables; error text also has a prefix word, not color alone ("error:" label in the state line).
 - Contrast: only theme variables (`--text-normal`, `--text-error`, `--background-secondary`). Checked in light and dark in e2e screenshots.
 - Reduced motion: no animations except a cursor blink and the pulse of the waiting dot, both off with the system setting.
+- The caret shows only while the output has focus or the program seems to wait for input. "Waiting" is a guess from silence, so typing always works, even when no caret shows.
 
 ## Left out, and why
 
