@@ -68,7 +68,11 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const button = create(controls, 'button', `tinker-button ${extra}`.trim());
 		button.type = 'button';
 		button.append(createIcon(context.document, icon));
+		let current = '';
 		const rename = (label: string) => {
+			// The bar renders on every output chunk. Only a changed name needs new work.
+			if (label === current) return;
+			current = label;
 			button.setAttribute('aria-label', label);
 			context.setTooltip(button, label);
 		};

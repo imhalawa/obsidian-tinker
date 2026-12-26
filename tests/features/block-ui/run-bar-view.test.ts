@@ -18,6 +18,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		dispose: () => undefined,
 	};
 	const tooltips = new Map<Element, string>();
+	let tooltipCalls = 0;
 	let timer: (() => void) | null = null;
 	const scheduler: Scheduler = {
 		now: () => 0,
@@ -64,7 +65,10 @@ function setup(options: { olderCode?: boolean } = {}) {
 		language: 'java',
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
-		setTooltip: (element, text) => void tooltips.set(element, text),
+		setTooltip: (element, text) => {
+			tooltips.set(element, text);
+			tooltipCalls++;
+		},
 		onRun: () => {
 			calls.run++;
 			session.run(request);
@@ -96,6 +100,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		written,
 		drafts,
 		tooltips,
+		tooltipCalls: () => tooltipCalls,
 		calls,
 		inputs,
 		button,
@@ -144,6 +149,15 @@ describe('run bar', () => {
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
 		expect(tooltips.get(button('Run again') as Element)).toBe('Run again');
 		expect(tooltips.get(button('Clear output') as Element)).toBe('Clear output');
+	});
+
+	it('does not set a tooltip again while the button keeps its name', () => {
+		const { button, tooltipCalls, print } = setup();
+		button('Run')?.click();
+		const before = tooltipCalls();
+		print('a\n');
+		print('b\n');
+		expect(tooltipCalls()).toBe(before);
 	});
 
 	it('shows the terminal for a session that is already running', () => {
