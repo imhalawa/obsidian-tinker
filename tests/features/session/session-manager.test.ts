@@ -359,3 +359,27 @@ describe('session manager: refusals', () => {
 		expect((await manager.sessionFor('a.md', 'python')).session.state).toBe('idle');
 	});
 });
+
+describe('the command of the language entry', () => {
+	it('puts its leading arguments before the driver file', async () => {
+		const { manager } = setup({
+			languages: [
+				{ key: 'python', command: `${pythonCommand()} -O {file}`, extension: 'py' },
+			],
+		});
+		const managed = await manager.sessionFor('a.md', 'python');
+		const run = await runQueued(managed, 'import sys\nsys.flags.optimize');
+		expect(plainValues(run.events)).toEqual(['1']);
+	});
+
+	it('keeps leading arguments in front of {file} even when it is not last', async () => {
+		const { manager } = setup({
+			languages: [
+				{ key: 'python', command: `${pythonCommand()} -O {file} -B`, extension: 'py' },
+			],
+		});
+		const managed = await manager.sessionFor('a.md', 'python');
+		const run = await runQueued(managed, 'import sys\nsys.flags.optimize');
+		expect(plainValues(run.events)).toEqual(['1']);
+	});
+});

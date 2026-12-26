@@ -69,11 +69,18 @@ const noListener: ManagerListener = {
 
 const keyOf = (note: string, language: SessionLanguage) => `${note}\u0000${language}`;
 
-function programOf(command: string): string {
+const fileToken = '{file}';
+
+/**
+ * The program is the first word of the command. The words after it, without `{file}`, go before the
+ * driver file. Text of a block never reaches them.
+ */
+function splitInvocation(command: string): { program: string; leadingArguments: string[] } {
 	try {
-		return splitCommand(command)[0] ?? '';
+		const [program = '', ...rest] = splitCommand(command);
+		return { program, leadingArguments: rest.filter((word) => word !== fileToken) };
 	} catch {
-		return '';
+		return { program: '', leadingArguments: [] };
 	}
 }
 
@@ -131,7 +138,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 		await requireUsable(language, entry.command);
 		const session = await startSessionProcess({
 			language,
-			program: programOf(entry.command),
+			...splitInvocation(entry.command),
 			env: entry.env,
 			workingDirectory: options.workingDirectory(note),
 			tempRoot: options.tempRoot,
