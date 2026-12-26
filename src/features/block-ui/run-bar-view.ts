@@ -192,18 +192,22 @@ export function createRunBar(context: RunBarContext): RunBar {
 			return;
 		}
 		const selecting = context.document.getSelection()?.isCollapsed === false;
-		if (event.ctrlKey && event.key.toLowerCase() === 'c') {
+		// AltGr reports Ctrl and Alt on some layouts, but it types a character, not a shortcut.
+		const altGraph = event.getModifierState('AltGraph');
+		const ctrl = event.ctrlKey && !altGraph;
+		const alt = event.altKey && !altGraph;
+		if (ctrl && event.key.toLowerCase() === 'c') {
 			if (session.state.kind === 'running' && !selecting) {
 				event.preventDefault();
 				void stop();
 			}
-		} else if (event.ctrlKey && event.key.toLowerCase() === 'd') {
+		} else if (ctrl && event.key.toLowerCase() === 'd') {
 			if (session.inputOpen) {
 				event.preventDefault();
 				session.endInput();
 				render();
 			}
-		} else if (!field.disabled && !event.ctrlKey && !event.metaKey && !event.altKey) {
+		} else if (!field.disabled && !ctrl && !event.metaKey && !alt) {
 			if (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace') {
 				// Focus moving now would drop this key, so it is applied to the field here.
 				event.preventDefault();
