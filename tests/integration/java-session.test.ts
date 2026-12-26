@@ -19,15 +19,16 @@ import { isAlive } from '../support/is-alive';
 /**
  * These tests run real Java processes through the same parts the plugin uses: the registry, the
  * session runner and the session manager. They need a JDK 11 or newer on the PATH. CI installs it.
- * Without a JDK on a machine the tests do not run. In CI they always run.
+ * Without a JDK on a machine the tests are skipped, and the report says so. In CI a missing JDK
+ * fails the build.
  */
 const hasJava =
-	process.env['CI'] !== undefined ||
 	findOnPath('java', {
 		pathVariable: process.env['PATH'] ?? '',
 		platform: process.platform,
 		isFile: existsSync,
 	}) !== null;
+const inCi = process.env['CI'] !== undefined;
 
 let tempRoot = '';
 beforeAll(async () => {
@@ -107,6 +108,12 @@ const deadlock = [
 	'first.join();',
 	'second.join();',
 ].join('\n');
+
+describe('Java for the session tests', () => {
+	it.runIf(inCi)('is on the PATH in CI, so the tests below run', () => {
+		expect(hasJava, 'CI needs a JDK 11 or newer on the PATH').toBe(true);
+	});
+});
 
 describe.skipIf(!hasJava)('Java blocks in one session', () => {
 	it('shares a record and a method between two blocks, and forgets them after a restart', async () => {
