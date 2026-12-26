@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startJavaHelper } from '../../../src/features/java-help';
 import { killTree } from '../../../src/features/runner';
 import { isAlive } from '../../support/is-alive';
@@ -13,7 +13,14 @@ function fakeChild() {
 	const stdin = new PassThrough();
 	const stdout = new PassThrough();
 	const stderr = new PassThrough();
-	return Object.assign(new ChildProcess(), { pid: unusedPid, stdin, stdout, stderr });
+	return Object.assign(new ChildProcess(), {
+		pid: unusedPid,
+		stdin,
+		stdout,
+		stderr,
+		// A real kill on a process that never started can signal this test run.
+		kill: () => true,
+	});
 }
 
 let tempRoot = '';
@@ -222,6 +229,8 @@ describe('startJavaHelper', () => {
 
 	it('survives the error of a spawn that left no streams', async () => {
 		const child = new ChildProcess();
+		// Stubbed: a real kill on a process that never started can signal this test run.
+		const signal = vi.spyOn(child, 'kill').mockReturnValue(false);
 		const spawn = () => child;
 		await expect(
 			startJavaHelper({
@@ -231,6 +240,7 @@ describe('startJavaHelper', () => {
 				spawn,
 			}),
 		).rejects.toThrow('no standard streams');
+		expect(signal).not.toHaveBeenCalled();
 		expect(() => child.emit('error', new Error('spawn EMFILE'))).not.toThrow();
 		expect(folders()).toHaveLength(0);
 	});

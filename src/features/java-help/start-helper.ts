@@ -95,7 +95,8 @@ export async function startJavaHelper(options: JavaHelperOptions): Promise<JavaH
 	}
 	const { stdin, stdout, stderr } = child;
 	if (!stdin || !stdout || !stderr) {
-		child.kill();
+		// Without an id it never started, and kill() could then signal Obsidian's own group.
+		if (child.pid !== undefined) child.kill();
 		await rm(folder, { recursive: true, force: true });
 		throw new Error('The helper process has no standard streams.');
 	}

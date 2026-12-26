@@ -32,6 +32,8 @@ function setup() {
 				stdin: new PassThrough(),
 				stdout: new PassThrough(),
 				stderr: new PassThrough(),
+				// A real kill on a process that never started can signal this test run.
+				kill: () => true,
 			});
 			children.push(child);
 			return child;
