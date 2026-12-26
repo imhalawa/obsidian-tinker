@@ -2,8 +2,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ObsidianApp, waitFor } from './obsidian-app';
 
-// Only the bars of the note in the most recent tab, so notes in other tabs do not count.
-const BARS = 'app.workspace.getMostRecentLeaf().view.containerEl.querySelectorAll(".tinker-bar")';
+// Only the bars of the note in the most recent tab, so notes in other tabs do not count, and only
+// those of the mode on screen: the editor keeps its bars while reading view shows its own.
+const BARS =
+	'(() => { const view = app.workspace.getMostRecentLeaf().view; const area = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor"); return area ? area.querySelectorAll(".tinker-bar") : []; })()';
 
 /** Helpers that drive Tinker's own elements. They only touch what the plugin created. */
 export class TinkerPage {
@@ -80,9 +82,33 @@ export class TinkerPage {
 	}
 
 	async waitForBars(count: number): Promise<void> {
-		await waitFor(`${count} run bar(s)`, async () =>
-			(await this.app.evaluate<number>(`${BARS}.length`)) === count ? true : null,
-		);
+		try {
+			await waitFor(`${count} run bar(s)`, async () =>
+				(await this.app.evaluate<number>(`${BARS}.length`)) === count ? true : null,
+			);
+		} catch (error) {
+			throw new Error(`${String(error)}\n${await this.describeView()}`, { cause: error });
+		}
+	}
+
+	/** What the view shows, for a failure message. */
+	private async describeView(): Promise<string> {
+		const view = await this.app
+			.evaluate<string>(
+				`(() => {
+					const leaf = app.workspace.getMostRecentLeaf();
+					const view = leaf.view;
+					const shown = view.containerEl.querySelector(view.getMode() === "preview" ? ".markdown-preview-view" : ".cm-editor") ?? view.containerEl;
+					return JSON.stringify({
+						mode: view.getMode?.(),
+						file: view.file?.path,
+						bars: ${BARS}.length,
+						html: shown.innerHTML.slice(0, 800),
+					});
+				})()`,
+			)
+			.catch((error: unknown) => `view unavailable: ${String(error)}`);
+		return `View: ${view}\nConsole errors: ${JSON.stringify(this.app.consoleErrors())}`;
 	}
 
 	/** Clicks the button with this text in the nth bar. */
