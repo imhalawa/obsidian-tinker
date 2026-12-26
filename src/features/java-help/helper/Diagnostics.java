@@ -13,15 +13,20 @@ final class Diagnostics {
 	record Found(int from, int to, String code, String message) {}
 
 	static List<Found> find(Joiner.Joined joined) {
+		var reading = Joiner.analyze(joined);
+		var syntax = new LinkedHashSet<Found>();
 		var found = new LinkedHashSet<Found>();
-		for (var problem : Joiner.analyze(joined).problems()) {
+		int index = 0;
+		for (var problem : reading.problems()) {
+			boolean isSyntax = index++ < reading.syntaxProblems();
 			if (problem.getKind() != Diagnostic.Kind.ERROR) continue;
 			int at = place(joined, problem.getPosition());
 			String message = Joiner.clean(problem.getMessage(Locale.ENGLISH));
 			if (at < joined.currentStart() || message == null) continue;
-			found.add(cover(joined, problem, at, message));
+			(isSyntax ? syntax : found).add(cover(joined, problem, at, message));
 		}
-		return List.copyOf(found);
+		// As javac does: code with syntax errors is not judged for what it means.
+		return List.copyOf(syntax.isEmpty() ? found : syntax);
 	}
 
 	/** The note offset of an offset in the joined file, or -1 for what is not from the note. */

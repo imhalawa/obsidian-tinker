@@ -55,5 +55,16 @@ public class DiagnosticsTests {
 				"int a = 1;\nint b = 2;", "a++;\nb = missing;");
 		reports("leaves the errors of earlier blocks to them", "", "int n = \"x\";\nold();", "int ok;");
 		reports("finds nothing in code that is right", "", "int x = 1;\nx + 1");
+
+		reports("shows only the syntax errors of a block that has one",
+				"0:14-0:15 ';' expected",
+				"int a = nothing\nint b = \"x\";");
+		reports("shows the errors of meaning again once the syntax is right",
+				"0:8-0:15 cannot find symbol / symbol: variable nothing\n"
+						+ "1:8-1:11 incompatible types: java.lang.String cannot be converted to int",
+				"int a = nothing;\nint b = \"x\";");
+		reports("does not hide them for a syntax error in an earlier block",
+				"1:8-1:11 incompatible types: java.lang.String cannot be converted to int",
+				"void f( {", "int n = \"x\";");
 	}
 }
