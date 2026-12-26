@@ -94,3 +94,28 @@ describe('blocksInSection with a whole note as the section text', () => {
 		expect(blocksInSection(note, whole, languages)).toHaveLength(1);
 	});
 });
+
+describe('an unclosed fence in the note', () => {
+	const part = (text: string, lineStart: number) => ({
+		text,
+		lineStart,
+		lineEnd: lineStart + text.split('\n').length - 1,
+	});
+
+	it('keeps the position of a block below a fence that its quote left unclosed', () => {
+		const quoted = ['> ```js', '> a', '', '```python', 'print(1)', '```'].join('\n');
+		const section = part('```python\nprint(1)\n```', 3);
+		expect(blocksInSection(quoted, section, languages)).toEqual([
+			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
+		expect(codeInSection(section, 0, 'python')).toBe('print(1)');
+	});
+
+	it('keeps the block above an unclosed fence at the end of the note', () => {
+		const ending = ['```python', 'print(1)', '```', '', '```js', 'a'].join('\n');
+		expect(blocksInSection(ending, part('```python\nprint(1)\n```', 0), languages)).toEqual([
+			{ index: 0, position: 0, language: 'python', code: 'print(1)' },
+		]);
+		expect(blocksInSection(ending, part('```js\na', 4), languages)).toEqual([]);
+	});
+});
