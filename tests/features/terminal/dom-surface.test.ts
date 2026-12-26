@@ -455,6 +455,24 @@ describe('DOM output surface', () => {
 			expect(scroll).not.toHaveBeenCalled();
 		});
 
+		it('keeps the caret in view sideways when output arrives during a draft', () => {
+			const { surface, container } = setup(100, false);
+			const output = container.querySelector('.tinker-output') as HTMLElement;
+			Object.defineProperty(output, 'clientWidth', { value: 100, configurable: true });
+			surface.write('stdout', 'prompt ');
+			surface.setDraft('typed');
+			const rects = vi
+				.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+				.mockImplementation(function (this: HTMLElement) {
+					return this.classList.contains('tinker-caret')
+						? ({ left: 240, right: 250 } as DOMRect)
+						: ({ left: 0, right: 100 } as DOMRect);
+				});
+			surface.write('stdout', 'a long line of output\n');
+			rects.mockRestore();
+			expect(output.scrollLeft).toBe(150);
+		});
+
 		it('shows typed text on the open prompt line', () => {
 			const { surface, lines } = setup();
 			surface.write('stdout', 'name? ');
