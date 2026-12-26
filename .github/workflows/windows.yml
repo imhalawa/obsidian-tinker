@@ -1,10 +1,10 @@
 name: Windows
 
-# Windows minutes cost double and the repository is private, so this runs on main, on release
-# tags and by hand. A pull request runs it only when it changes this file.
+# The repository is public, so Windows minutes are free. This runs on every pull request that
+# changes more than documents, on main, on release tags and by hand.
 on:
     pull_request:
-        paths: ['.github/workflows/windows.yml']
+        paths-ignore: ['docs/**', '.claude/**', '*.md']
     push:
         branches: [main]
         tags: ['*.*.*']
