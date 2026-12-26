@@ -257,4 +257,14 @@ describe('findFences', () => {
 	it('keeps a list open at a heading that sits inside the item', () => {
 		expect(findFences('- item\n  # Head\n    ```js\n    x\n    ```')).toHaveLength(1);
 	});
+
+	it('ends a quoted list at an unquoted blank line', () => {
+		const note = ['> - item', '', '>     ```python', '>     print(1)', '>     ```'].join('\n');
+		expect(findFences(note)).toEqual([]);
+	});
+
+	it('keeps a quoted list open at a quoted blank line', () => {
+		const note = ['> - item', '>', '>     ```python', '>     print(1)', '>     ```'].join('\n');
+		expect(findFences(note)).toHaveLength(1);
+	});
 });

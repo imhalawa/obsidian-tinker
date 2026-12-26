@@ -123,7 +123,10 @@ function withoutAllQuotes(line: string): { depth: number; rest: Remainder } {
 function listAfter(list: ListItem | null, line: string): ListItem | null {
 	const { depth, rest } = withoutAllQuotes(line);
 	const inItem = list !== null && list.quoteDepth === depth;
-	if (rest.text.trim() === '') return list && { ...list, lazy: false };
+	if (rest.text.trim() === '') {
+		// A blank line without the quote marker leaves the quote, and the list in it.
+		return list === null || depth < list.quoteDepth ? null : { ...list, lazy: false };
+	}
 	const insideContent = inItem && leadingColumns(rest) >= list.contentIndent;
 	if (isHeadingOrBreak(rest.text)) return insideContent ? { ...list, lazy: false } : null;
 	const marker = parseListMarkerLine(rest.text);
