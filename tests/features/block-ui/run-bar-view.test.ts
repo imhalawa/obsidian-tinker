@@ -17,6 +17,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		focus: () => undefined,
 		dispose: () => undefined,
 	};
+	const tooltips = new Map<Element, string>();
 	let timer: (() => void) | null = null;
 	const scheduler: Scheduler = {
 		now: () => 0,
@@ -63,6 +64,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		language: 'java',
 		blockLabel: 'block 2, java',
 		isOlderCode: () => options.olderCode ?? false,
+		setTooltip: (element, text) => void tooltips.set(element, text),
 		onRun: () => {
 			calls.run++;
 			session.run(request);
@@ -93,6 +95,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 		session,
 		written,
 		drafts,
+		tooltips,
 		calls,
 		inputs,
 		button,
@@ -130,6 +133,17 @@ describe('run bar', () => {
 		expect(run?.querySelector('svg')).not.toBeNull();
 		for (const candidate of bar.element.querySelectorAll('button'))
 			expect(candidate.getAttribute('aria-label')).toBeTruthy();
+	});
+
+	it('shows a tooltip with the name of each button, and renames it with the button', async () => {
+		const { button, tooltips, end, print } = setup();
+		const run = button('Run');
+		expect(tooltips.get(run as Element)).toBe('Run');
+		run?.click();
+		print('x\n');
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(tooltips.get(button('Run again') as Element)).toBe('Run again');
+		expect(tooltips.get(button('Clear output') as Element)).toBe('Clear output');
 	});
 
 	it('shows the terminal for a session that is already running', () => {
@@ -237,6 +251,7 @@ describe('run bar', () => {
 			language: 'x',
 			blockLabel: 'b',
 			isOlderCode: () => false,
+			setTooltip: () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
 			createSurface: () => ({
@@ -405,23 +420,53 @@ describe('run bar', () => {
 		expect(calls.stop).toBe(1);
 	});
 
+	it('stops the program on Ctrl+C in the output even after the input was ended', () => {
+		const { button, input, bar, calls } = setup();
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'c',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.stop).toBe(1);
+	});
+
+	it('ends the input on Ctrl+D in the output', () => {
+		const { button, bar, calls } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'd',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.end).toBe(1);
+	});
+
 	it('does not render the bar again for each pasted line', () => {
 		const { button, input, bar } = setup();
 		button('Run')?.click();
-		let changes = 0;
-		new MutationObserver(() => changes++).observe(
-			bar.element.querySelector('.tinker-controls') as Node,
-			{
-				subtree: true,
-				childList: true,
-				characterData: true,
-				attributes: true,
-			},
-		);
+		const observer = new MutationObserver(() => undefined);
+		observer.observe(bar.element.querySelector('.tinker-controls') as Node, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+			attributes: true,
+		});
 		const field = input() as HTMLTextAreaElement;
 		field.value = 'a\nb\nc\n';
 		field.dispatchEvent(new Event('input', { bubbles: true }));
-		expect(changes).toBe(0);
+		expect(observer.takeRecords()).toHaveLength(0);
 	});
 
 	it('echoes the typed line in the terminal', () => {
