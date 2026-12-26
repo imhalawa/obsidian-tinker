@@ -27,6 +27,8 @@ export interface DriverSessionOptions {
 	scheduler?: Scheduler;
 	/** How long the driver may take to say `ready`. */
 	readyTimeoutMilliseconds?: number;
+	/** Aborting while the driver starts kills it, and the start fails as stopped. */
+	signal?: AbortSignal;
 	/** How long a block may take to end after an interrupt before the interface is told. */
 	interruptGraceMilliseconds?: number;
 	/** The session is stopped when this many lines from the driver were bad. */
@@ -90,6 +92,13 @@ class DriverProcess implements DriverSession {
 			},
 		});
 		this.pid = this.handle.pid;
+		options.signal?.addEventListener(
+			'abort',
+			() => {
+				if (this.phase === 'starting') void this.handle.stop();
+			},
+			{ once: true },
+		);
 		this.readyTimer = this.scheduler.setTimer(() => {
 			this.startTimedOut = true;
 			void this.handle.stop();
@@ -240,6 +249,10 @@ class DriverProcess implements DriverSession {
 		this.endRun({ kind: 'session-ended', cause: died ? 'died' : 'stopped' });
 	}
 
+	private readySeconds(): number {
+		return (this.options.readyTimeoutMilliseconds ?? defaultReadyTimeoutMilliseconds) / 1000;
+	}
+
 	private startError(result: RunResult, stderrLines: readonly string[]): SessionStartError {
 		const { label } = this.options;
 		const tail = stderrLines.length > 0 ? `\n${stderrLines.join('\n')}` : '';
@@ -251,7 +264,7 @@ class DriverProcess implements DriverSession {
 		if (this.startTimedOut)
 			return new SessionStartError(
 				'timeout',
-				`The ${label} session did not become ready in time.${tail}`,
+				`The ${label} session did not become ready within ${String(this.readySeconds())} s. Check that ${label} starts in a terminal, then run the block again.${tail}`,
 				stderrLines,
 			);
 		if (this.stopped)

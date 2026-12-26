@@ -10,7 +10,11 @@ function describeBare(state: BlockState): string {
 		case 'waiting':
 			return 'Waiting for the block before it';
 		case 'running': {
-			const text = state.waitingForInput ? 'Waiting for input' : 'Running';
+			const text = state.startingSession
+				? 'Starting Java…'
+				: state.waitingForInput
+					? 'Waiting for input'
+					: 'Running';
 			return state.interruptIgnored
 				? `${text} · It did not stop. Press Stop to end the session.`
 				: text;

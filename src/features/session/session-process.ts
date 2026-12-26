@@ -2,7 +2,7 @@ import { writeDriverFile } from './driver-files';
 import { startDriverSession } from './driver-session';
 import type { DriverSessionOptions } from './driver-session';
 import type { SessionLanguage } from './session-language';
-import type { DriverSession } from './session-types';
+import { SessionStartError, type DriverSession } from './session-types';
 
 const labels = { python: 'Python', java: 'Java' } as const satisfies Record<
 	SessionLanguage,
@@ -18,6 +18,7 @@ export interface SessionProcessOptions extends Pick<
 	| 'readyTimeoutMilliseconds'
 	| 'interruptGraceMilliseconds'
 	| 'maxBadLines'
+	| 'signal'
 > {
 	language: SessionLanguage;
 	/** The program to run, such as `python3` or `java`. It comes from the language map, never from a note. */
@@ -38,6 +39,13 @@ export interface SessionProcessOptions extends Pick<
 export async function startSessionProcess(options: SessionProcessOptions): Promise<DriverSession> {
 	const { language, program, leadingArguments = [], tempRoot, ...rest } = options;
 	const file = await writeDriverFile(language, tempRoot);
+	if (rest.signal?.aborted) {
+		await file.remove();
+		throw new SessionStartError(
+			'other',
+			`The ${labels[language]} session was stopped while starting.`,
+		);
+	}
 	return startDriverSession({
 		...rest,
 		invocation: { program, args: [...leadingArguments, file.path] },

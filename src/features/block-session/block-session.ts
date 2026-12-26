@@ -74,6 +74,7 @@ export class BlockSession {
 				onWaitingForTurn: (waiting) => current() && this.setWaitingForTurn(waiting),
 				onInputRequested: () => current() && this.setWaiting(true),
 				onInterruptIgnored: () => current() && this.noteInterruptIgnored(),
+				onSessionStarting: (starting) => current() && this.noteSessionStarting(starting),
 			});
 		} catch (error) {
 			this.runs++;
@@ -209,6 +210,12 @@ export class BlockSession {
 				startedAt: this.options.scheduler.now(),
 				waitingForInput: false,
 			});
+	}
+
+	private noteSessionStarting(starting: boolean): void {
+		if (this.state.kind !== 'running') return;
+		const { startingSession: _before, ...rest } = this.state;
+		this.setState(starting ? { ...rest, startingSession: true } : rest);
 	}
 
 	private noteInterruptIgnored(): void {

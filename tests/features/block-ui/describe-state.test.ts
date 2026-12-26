@@ -7,6 +7,11 @@ describe('describeState', () => {
 		['idle', { kind: 'idle' }, ''],
 		['running', { kind: 'running', startedAt: 0, waitingForInput: false }, 'Running'],
 		['waiting', { kind: 'running', startedAt: 0, waitingForInput: true }, 'Waiting for input'],
+		[
+			'a session that is starting',
+			{ kind: 'running', startedAt: 0, waitingForInput: false, startingSession: true },
+			'Starting Java…',
+		],
 		['finished', { kind: 'finished', exitCode: 0, signal: null, durationMs: 420 }, '0.4 s'],
 		[
 			'failed',

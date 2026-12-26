@@ -107,11 +107,13 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 	});
 	const output: string[] = [];
 	const flags: string[] = [];
+	const startNews: string[] = [];
 	const listeners: RunListeners = {
 		onOutput: (stream, text) => output.push(`${stream}:${text}`),
 		onWaitingForTurn: (waiting) => flags.push(`waiting ${waiting}`),
 		onInputRequested: () => flags.push('input requested'),
 		onInterruptIgnored: () => flags.push('interrupt ignored'),
+		onSessionStarting: (starting) => startNews.push(`starting ${starting}`),
 	};
 	const begin = (given: typeof target = target): RunHandle =>
 		runner.start(given, request, listeners);
@@ -121,6 +123,7 @@ function setup(options: { refuseFirst?: RunOutcome } = {}) {
 		log,
 		output,
 		flags,
+		startNews,
 		queued,
 		waitingIds,
 		sessionRequests: () => sessionRequests,
@@ -532,6 +535,36 @@ describe('session runner: stop while the session starts', () => {
 		expect(await finishedResult(handle)).not.toHaveProperty('variablesLost');
 		expect(log).toContain('cancel start a.md java');
 		release();
+	});
+
+	it('stops the start on an interrupt, since nothing runs yet to interrupt', async () => {
+		const { begin, holdStart, log } = setup();
+		const release = holdStart();
+		const handle = begin();
+		handle.interrupt?.();
+		expect(await finishedResult(handle)).toMatchObject({ kind: 'stopped' });
+		expect(log).toContain('cancel start a.md java');
+		expect(log).not.toContain('interrupt');
+		release();
+	});
+
+	it('says the session is starting until it is up', async () => {
+		const { begin, holdStart, reached, startNews } = setup();
+		const release = holdStart();
+		begin();
+		expect(startNews).toEqual(['starting true']);
+		release();
+		await reached();
+		expect(startNews).toEqual(['starting true', 'starting false']);
+	});
+
+	it('says the start is over when the session fails to start', async () => {
+		const { begin, failToStart, reached, startNews } = setup();
+		failToStart(new Error('no'));
+		const handle = begin();
+		await reached();
+		expect(startNews).toEqual(['starting true', 'starting false']);
+		expect(await finishedResult(handle)).toMatchObject({ kind: 'failed-to-start' });
 	});
 
 	it('does not send the block when the session comes up later', async () => {

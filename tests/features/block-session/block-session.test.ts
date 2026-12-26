@@ -57,6 +57,7 @@ function setup() {
 		waitingAfterMilliseconds: 400,
 		maxLines: 100,
 	});
+	const listen = () => listeners;
 	const states: string[] = [];
 	session.subscribe((event) => {
 		if (event.kind === 'state') states.push(event.state.kind);
@@ -64,6 +65,7 @@ function setup() {
 	return {
 		request,
 		session,
+		listen,
 		clock,
 		inputs,
 		calls,
@@ -240,6 +242,19 @@ describe('BlockSession', () => {
 		await session.settled();
 		expect(calls.stop).toBe(1);
 		expect(session.state.kind).toBe('stopped');
+	});
+
+	it('shows that the session is starting until it says it is up', () => {
+		const { session, request, listen } = setup();
+		session.run(request);
+		listen().onSessionStarting?.(true);
+		expect(session.state).toMatchObject({ kind: 'running', startingSession: true });
+		listen().onSessionStarting?.(false);
+		expect(session.state).toEqual({
+			kind: 'running',
+			startedAt: 0,
+			waitingForInput: false,
+		});
 	});
 
 	it('does nothing when stop is pressed while idle', async () => {
