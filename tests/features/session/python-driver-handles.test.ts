@@ -21,6 +21,8 @@ function runWithDriver(script: string): { status: number | null; stdout: string;
 		'spec.loader.exec_module(driver)\n';
 	const result = spawnSync(pythonCommand(), ['-c', loader + script, folder], {
 		encoding: 'utf8',
+		// Loading the driver as a module must not leave a compiled copy next to it.
+		env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
 		windowsHide: true,
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
