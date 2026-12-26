@@ -112,6 +112,24 @@ describe('wordsSource', () => {
 	it('treats $ and non-ASCII letters as part of a name', async () => {
 		expect(await labels('java', '$count = 1;\n$co', 15)).toEqual(['$count']);
 	});
+
+	it.each([
+		[
+			'\u043f\u0435\u0440\u0435\u043c\u0435\u043d\u043d\u0430\u044f = 1\n\u043f\u0435\u0440',
+			'\u043f\u0435\u0440\u0435\u043c\u0435\u043d\u043d\u0430\u044f',
+		],
+		['_private1 = 1\n_pri', '_private1'],
+		['v2 = 1\nv', 'v2'],
+	])('keeps letters, digits and underscore in the name: %j', async (text, label) => {
+		expect(await labels('python', text, text.length)).toContain(label);
+	});
+
+	it.each([
+		['2fast = 1\n2f', '2fast'],
+		['a-b = 1\na-b', 'a-b'],
+	])('does not offer %j as one name', async (text, notALabel) => {
+		expect((await labels('python', text, text.length)) ?? []).not.toContain(notALabel);
+	});
 });
 
 describe('wordStartBefore', () => {
