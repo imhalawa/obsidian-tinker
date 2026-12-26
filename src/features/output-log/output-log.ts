@@ -85,10 +85,13 @@ export class OutputLog {
 		this.evict();
 	}
 
-	writeInput(text: string): void {
+	/** Returns the text as the log keeps it, which may be clipped. */
+	writeInput(text: string): string {
 		this.flushPending();
-		this.append({ stream: 'input', text: this.clip(text) });
+		const kept = this.clip(text);
+		this.append({ stream: 'input', text: kept });
 		this.evict();
+		return kept;
 	}
 
 	lines(): LogLine[] {
