@@ -358,10 +358,12 @@ export function createDomSurface(
 				// Only this box moves. scrollIntoView would also scroll the note around it.
 				const caretBox = caret.getBoundingClientRect();
 				const rootBox = root.getBoundingClientRect();
-				if (caretBox.right > rootBox.right)
-					root.scrollLeft += caretBox.right - rootBox.right;
-				else if (caretBox.left < rootBox.left)
-					root.scrollLeft -= rootBox.left - caretBox.left;
+				// The visible part excludes the border and a vertical scrollbar.
+				const visibleLeft = rootBox.left + root.clientLeft;
+				const visibleRight = visibleLeft + root.clientWidth;
+				if (caretBox.right > visibleRight) root.scrollLeft += caretBox.right - visibleRight;
+				else if (caretBox.left < visibleLeft)
+					root.scrollLeft -= visibleLeft - caretBox.left;
 			}
 		},
 		clear() {

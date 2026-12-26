@@ -214,7 +214,8 @@ export function createRunBar(context: RunBarContext): RunBar {
 					sendLine(line);
 					showDraft();
 				} else if (event.key === 'Backspace') {
-					field.value = field.value.slice(0, -1);
+					// Whole characters go, so an emoji is never left as half of a pair.
+					field.value = Array.from(field.value).slice(0, -1).join('');
 					showDraft();
 				} else {
 					field.value += event.key;
@@ -234,14 +235,13 @@ export function createRunBar(context: RunBarContext): RunBar {
 	const render = () => {
 		const { state } = session;
 		const running = state.kind === 'running';
+		// With the input closed nothing can be typed, so the program is not waiting for the user.
+		const waiting = state.kind === 'running' && state.waitingForInput && session.inputOpen;
 		run.rename(state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again');
 		runButton.hidden = running;
 		stopButton.hidden = !running;
 		clearButton.hidden = running || !hasOutput;
-		terminalRegion.classList.toggle(
-			'tinker-waiting',
-			state.kind === 'running' && state.waitingForInput,
-		);
+		terminalRegion.classList.toggle('tinker-waiting', waiting);
 		const open = session.inputOpen;
 		if (field.disabled === open) {
 			field.disabled = !open;
@@ -249,7 +249,9 @@ export function createRunBar(context: RunBarContext): RunBar {
 			showDraft();
 		}
 		const closed = running && !session.inputOpen ? ' · input closed' : '';
-		const text = describeState(state, context.isOlderCode()) + closed;
+		const shownState =
+			state.kind === 'running' && !waiting ? { ...state, waitingForInput: false } : state;
+		const text = describeState(shownState, context.isOlderCode()) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
 		const worked = state.kind === 'finished' && !context.isOlderCode();
 		const key = `${worked}|${text}`;
@@ -267,7 +269,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		status.classList.toggle('tinker-error', failed);
 		const mark =
 			state.kind === 'running'
-				? state.waitingForInput
+				? waiting
 					? 'waiting'
 					: 'running'
 				: state.kind === 'finished'

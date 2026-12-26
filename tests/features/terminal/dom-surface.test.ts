@@ -437,6 +437,7 @@ describe('DOM output surface', () => {
 		it('keeps the caret in view sideways while typing, moving only the output box', () => {
 			const { surface, container } = setup(100, false);
 			const output = container.querySelector('.tinker-output') as HTMLElement;
+			Object.defineProperty(output, 'clientWidth', { value: 80, configurable: true });
 			const rects = vi
 				.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
 				.mockImplementation(function (this: HTMLElement) {
@@ -449,7 +450,8 @@ describe('DOM output surface', () => {
 			surface.write('stdout', 'prompt ');
 			surface.setDraft('a very long answer');
 			rects.mockRestore();
-			expect(output.scrollLeft).toBe(90);
+			// The box is 100 wide, but a 20 wide scrollbar leaves 80 to show the caret in.
+			expect(output.scrollLeft).toBe(110);
 			expect(scroll).not.toHaveBeenCalled();
 		});
 
@@ -543,5 +545,16 @@ describe('capping lines', () => {
 		const { container, surface } = make(5);
 		surface.write('stdout', `${'a'.repeat(5000)}\r100%\n`);
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('100%');
+	});
+});
+
+describe('draft during big output', () => {
+	it('keeps the typed text visible after a chunk with many lines', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 3 });
+		surface.setDraft('typed');
+		surface.write('stdout', 'x\n'.repeat(50));
+		expect(container.querySelector('.tinker-draft')?.textContent).toContain('typed');
 	});
 });

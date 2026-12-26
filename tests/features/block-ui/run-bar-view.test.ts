@@ -374,10 +374,33 @@ describe('run bar', () => {
 		expect(input()).toBeNull();
 	});
 
+	it('removes a whole emoji with Backspace from the output', () => {
+		const { button, bar, input } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'a😀';
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+		expect(field.value).toBe('a');
+	});
+
 	it('says that input is closed after Ctrl+D', () => {
 		const { button, input, status } = setup();
 		button('Run')?.click();
 		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(status()).toBe('Running · input closed');
+	});
+
+	it('does not look like waiting for input once the input is closed', () => {
+		const { button, input, print, bar, status, fireTimer } = setup();
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		print('name? ');
+		fireTimer();
+		expect(
+			bar.element.querySelector('.tinker-terminal')?.classList.contains('tinker-waiting'),
+		).toBe(false);
 		expect(status()).toBe('Running · input closed');
 	});
 
