@@ -182,6 +182,68 @@ public class JoinerTests {
 			Check.equal(Splitter.Kind.DECLARATION, note.join().pieceAt(0).kind());
 		});
 
+		compiles("lets the value of a variable throw a checked exception, as JShell does",
+				"var lines = Files.readAllLines(Path.of(\"a\"));",
+				"var type = Class.forName(\"java.lang.String\");\nClass<?> other = Class.forName(\"java.lang.Long\");");
+
+		reports("still reports a checked exception in a lambda body",
+				"0:31 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
+				"Runnable r = () -> Thread.sleep(1);");
+
+		compiles("ignores the modifiers of a variable that JShell ignores",
+				"public var a = 1;\nstatic var b = 2;", "private final var c = 3;\nprotected var d = 4;\na = b + c + d;");
+
+		compiles("ignores final on a variable, as JShell does", "final int x = 1;", "final var y = 2;\nx = y;\ny = x;");
+
+		reports("keeps final on a local variable", "0:19 cannot assign a value to final variable k",
+				"{ final int k = 1; k = 2; }");
+
+		reports("keeps final on a class, as JShell does", "1:16 cannot inherit from final A",
+				"final class A {}\nclass B extends A {}");
+
+		compiles("replaces a generic method that names its type variable otherwise",
+				"<T> void g(T t) {}", "<U> void g(U u) {}\ng(1);");
+
+		compiles("replaces a method whose parameter type is now written in full",
+				"void s(String a) {}", "void s(java.lang.String a) {}\ns(\"\");");
+
+		compiles("replaces a method whose generic parameter is now written in full",
+				"void l(List<String>[] a) {}", "void l(java.util.List<Integer>[] a) {}\nl(null);");
+
+		compiles("keeps generic methods with other bounds",
+				"<T extends Number> void h(T t) {}", "<T extends CharSequence> void h(T t) {}", "h(1);\nh(\"a\");");
+
+		compiles("keeps overloads for types of two packages with one name",
+				"void f(java.util.Date d) {}", "void f(java.sql.Date d) {}", "f(new java.util.Date());");
+
+		Check.that("gives a blank line the place after the statement before it", () -> {
+			var note = Note.of("int a;", "a++;\n\n    \na--;");
+			var joined = note.join();
+			for (int blank : List.of(note.text().indexOf("\n\n") + 1, note.text().indexOf("    ") + 2)) {
+				int there = joined.toJoined(blank);
+				Check.equal("a++;", there < 4 ? there : joined.source().substring(there - 4, there));
+			}
+		});
+
+		Check.that("gives an indent the place of the code on its line", () -> {
+			var note = Note.of("int a;", "a++;\n    a--;");
+			var joined = note.join();
+			Check.equal(joined.toJoined(note.text().indexOf("a--")), joined.toJoined(note.text().indexOf("    ")));
+		});
+
+		Check.that("gives a blank first line the place of the first code", () -> {
+			var note = Note.of("int a;", "\n\na++;");
+			var joined = note.join();
+			Check.equal(joined.toJoined(note.text().indexOf("a++")), joined.toJoined(7));
+		});
+
+		Check.that("gives an empty current block a place in the class", () -> {
+			var note = Note.of("int a;", "");
+			var joined = note.join();
+			int there = joined.toJoined(note.text().length());
+			Check.equal("}", there < 0 ? there : joined.source().substring(there, there + 1));
+		});
+
 		Check.that("runs none of the code it joins and checks", () -> {
 			var file = Path.of("ran-by-joiner").toAbsolutePath();
 			var touch = "java.nio.file.Files.createFile(java.nio.file.Path.of(\""

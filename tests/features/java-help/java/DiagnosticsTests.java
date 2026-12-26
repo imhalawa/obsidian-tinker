@@ -44,8 +44,8 @@ public class DiagnosticsTests {
 				"1:2-1:17 unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
 				"void f() {\n  Thread.sleep(1);\n}");
 		reports("covers the final variable that is assigned",
-				"1:0-1:1 cannot assign a value to static final variable x",
-				"final int x = 1;\nx = 2;");
+				"2:2-2:3 cannot assign a value to final variable x",
+				"{\n  final int x = 1;\n  x = 2;\n}");
 		reports("keeps an error about a whole class on its first line",
 				"0:0-0:29 A is not abstract and does not override abstract method run() in java.lang.Runnable",
 				"class A implements Runnable {\n}");
