@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { OutputSurface } from '../../../src/features/terminal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BlockSession, type Scheduler } from '../../../src/features/block-session';
 import { createRunBar, type RunBarContext } from '../../../src/features/block-ui';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
@@ -464,6 +464,22 @@ describe('run bar', () => {
 		});
 		output.dispatchEvent(press);
 		expect(input()?.value).toBe('@');
+	});
+
+	it('copies, and does not stop, on Ctrl+C with text selected in the input field', () => {
+		const { button, input, calls } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'hello';
+		field.setSelectionRange(0, 5);
+		// Browsers do not report a selection inside a text field to the document.
+		const selection = vi
+			.spyOn(document, 'getSelection')
+			.mockReturnValue({ isCollapsed: true } as Selection);
+		const notPrevented = key(field, { key: 'c', ctrlKey: true });
+		expect(calls.stop).toBe(0);
+		expect(notPrevented).toBe(true);
+		selection.mockRestore();
 	});
 
 	it('stops the program on Ctrl+C in the output when nothing is selected', () => {
