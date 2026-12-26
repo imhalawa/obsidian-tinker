@@ -1,4 +1,10 @@
-import { endStyle, normalizeNewlines, styleCodes, type AnsiStyle } from '../../text';
+import {
+	endStyle,
+	normalizeNewlines,
+	splitUnfinishedEscape,
+	styleCodes,
+	type AnsiStyle,
+} from '../../text';
 
 export type LogStream = 'stdout' | 'stderr' | 'input';
 
@@ -24,6 +30,10 @@ interface PendingLine {
 }
 
 const ellipsis = '…';
+const escapeCharacter = String.fromCharCode(27);
+const resetCode = `${escapeCharacter}[0m`;
+/** A color or cursor code is short. A longer unfinished one is noise and is left in the text. */
+const longestUnfinishedEscape = 64;
 
 /** A huge chunk is split in steps of this many lines, so old lines are dropped as it goes. */
 const evictEvery = 2_000;
@@ -87,6 +97,8 @@ export class OutputLog {
 	};
 	/** The colors at the end of everything each stream wrote so far, clipped or not. */
 	private readonly running: Record<ProgramStream, AnsiStyle> = { stdout: {}, stderr: {} };
+	/** The start of a color code that a chunk ended in the middle of. The next chunk finishes it. */
+	private readonly unfinishedEscape: Record<ProgramStream, string> = { stdout: '', stderr: '' };
 	private readonly maxLines: number;
 	private readonly maxLineLength: number;
 
@@ -98,7 +110,13 @@ export class OutputLog {
 
 	write(stream: ProgramStream, chunk: string): void {
 		const waiting = this.pending[stream];
-		let normalized = normalizeNewlines(chunk);
+		let normalized = normalizeNewlines(this.unfinishedEscape[stream] + chunk);
+		this.unfinishedEscape[stream] = '';
+		const split = splitUnfinishedEscape(normalized);
+		if (split.unfinished.length > 0 && split.unfinished.length <= longestUnfinishedEscape) {
+			this.unfinishedEscape[stream] = split.unfinished;
+			normalized = split.complete;
+		}
 		if (normalized === '') return;
 		let style = this.running[stream];
 		if (waiting.returnWaiting) {
@@ -129,7 +147,10 @@ export class OutputLog {
 			for (let index = 1; index < pieces.length; index++) {
 				this.append({
 					stream,
-					text: this.withStart(started[index] ?? {}, this.clip(pieces[index] ?? '')),
+					text: this.withStart(
+						started[index] ?? {},
+						this.clip(pieces[index] ?? '', started[index] ?? {}),
+					),
 				});
 				if (index % evictEvery === 0) this.evict();
 			}
@@ -184,9 +205,9 @@ export class OutputLog {
 		return kept.join('\n');
 	}
 
-	private clip(text: string): string {
+	private clip(text: string, start: AnsiStyle = {}): string {
 		return text.length > this.maxLineLength
-			? `${firstCharactersOf(text, this.maxLineLength)}${ellipsis}`
+			? this.closed(`${firstCharactersOf(text, this.maxLineLength)}${ellipsis}`, start)
 			: text;
 	}
 
@@ -204,6 +225,7 @@ export class OutputLog {
 			line.order = ++this.lineCount;
 			line.start = style;
 		}
+		if (line.cut) line.text = this.closed(line.text, line.start);
 	}
 
 	private flushPending(): void {
@@ -251,6 +273,12 @@ export class OutputLog {
 			this.head = Math.max(0, this.head - this.start);
 			this.start = 0;
 		}
+	}
+
+	/** Ends a clipped line with a reset when its colors would run on into the next line. */
+	private closed(text: string, start: AnsiStyle): string {
+		if (!text.includes(escapeCharacter)) return text;
+		return styleCodes(endStyle(text, start)) === '' ? text : `${text}${resetCode}`;
 	}
 
 	/** A line starts with the code that gives it its colors, so it never depends on older lines. */

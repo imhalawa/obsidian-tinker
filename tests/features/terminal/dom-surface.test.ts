@@ -541,6 +541,20 @@ describe('capping lines', () => {
 		expect(line?.textContent).toBe('x'.repeat(40));
 	});
 
+	it('keeps a carriage return update after a code that ends in a symbol', () => {
+		const { container, surface } = make(5);
+		surface.write('stdout', `${'a'.repeat(50)}${esc}[1@\r100%\n`);
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('100%');
+	});
+
+	it('shows the update after a carriage return in the color set past the cap', () => {
+		const { container, surface } = make(5);
+		surface.write('stdout', `${'a'.repeat(50)}${esc}[32m\r100%\n`);
+		const colored = container.querySelector('.tinker-line span');
+		expect(colored?.textContent).toBe('100%');
+		expect(colored?.className).toContain('tinker-fg');
+	});
+
 	it('keeps a carriage return update after a long stretch of text', () => {
 		const { container, surface } = make(5);
 		surface.write('stdout', `${'a'.repeat(5000)}\r100%\n`);

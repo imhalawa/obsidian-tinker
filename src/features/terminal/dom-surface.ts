@@ -41,7 +41,7 @@ function escapeEnd(text: string, start: number): number {
 	if (text[start + 1] !== '[') return Math.min(start + 2, text.length);
 	for (let index = start + 2; index < text.length; index++) {
 		const code = text.charCodeAt(index);
-		if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return index + 1;
+		if (code >= 0x40 && code <= 0x7e) return index + 1;
 	}
 	return text.length;
 }
@@ -75,6 +75,9 @@ function capLines(text: string, limit: number, start: AnsiStyle): string {
 					else kept += code;
 					index = end;
 				} else if (line[index] === '\r') {
+					// What follows draws over the line, so it needs the colors tracked past the cap.
+					if (droppedCode) kept += `${escapeCharacter}[0m${styleCodes(style)}`;
+					droppedCode = false;
 					kept += '\r';
 					visible = 0;
 					cut = false;

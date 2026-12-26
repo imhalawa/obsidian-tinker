@@ -38,6 +38,32 @@ describe('OutputLog colors', () => {
 	});
 });
 
+describe('OutputLog colors in odd input', () => {
+	const esc = String.fromCharCode(27);
+	const texts = (log: OutputLog) => log.lines().map((line) => line.text);
+
+	it('follows a color code that arrives in two chunks', () => {
+		const log = new OutputLog(1);
+		log.write('stdout', `${esc}[3`);
+		log.write('stdout', '1mred\nnext\n');
+		expect(texts(log)).toEqual([`${esc}[31mnext`]);
+	});
+
+	it('does not show a half-written color code as text', () => {
+		const log = new OutputLog(5);
+		log.write('stdout', `a${esc}[3`);
+		expect(texts(log)).toEqual(['a']);
+	});
+
+	it('closes a long colored line that was cut, so a later plain line stays plain', () => {
+		const log = new OutputLog(5, 10);
+		log.write('stdout', `${esc}[1m${'a'.repeat(30)}${esc}[0m\nplain\n`);
+		const [first, second] = texts(log);
+		expect(first?.endsWith(`${esc}[0m`)).toBe(true);
+		expect(second).toBe('plain');
+	});
+});
+
 describe('OutputLog', () => {
 	it('starts empty', () => {
 		const log = new OutputLog(10);
