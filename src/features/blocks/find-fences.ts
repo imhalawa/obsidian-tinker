@@ -171,6 +171,11 @@ function closes(open: OpenFence, rest: Remainder): boolean {
 	return fence.length >= open.marker.length && [...fence].every((c) => c === fenceCharacter);
 }
 
+/** True when a line that is not blank sits left of the list item the fence is in. */
+function leftItem(open: OpenFence, rest: Remainder): boolean {
+	return rest.text.trim() !== '' && leadingColumns(rest) < open.containerIndent;
+}
+
 function stripPrefix(line: string, open: OpenFence): string {
 	const rest = withoutQuotes(line, open.quoteDepth) ?? { text: line, column: 0 };
 	return withoutIndent(rest, open.indent);
@@ -178,7 +183,7 @@ function stripPrefix(line: string, open: OpenFence): string {
 
 /**
  * The line that closes the fence, or null when it is never closed. An unclosed fence runs to the
- * end of its container: the note, or the quote that ends it.
+ * end of its container: the note, the quote that ends it, or the list item that ends it.
  */
 function findClose(
 	lines: string[],
@@ -188,6 +193,7 @@ function findClose(
 	for (let index = from; index < lines.length; index++) {
 		const rest = withoutQuotes(lines[index] ?? '', open.quoteDepth);
 		if (rest === null) return { closeIndex: null, next: index };
+		if (leftItem(open, rest)) return { closeIndex: null, next: index };
 		if (closes(open, rest)) return { closeIndex: index, next: index + 1 };
 	}
 	return { closeIndex: null, next: lines.length };

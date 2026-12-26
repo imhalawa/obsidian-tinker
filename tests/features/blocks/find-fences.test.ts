@@ -125,7 +125,7 @@ describe('findFences', () => {
 	});
 
 	it('measures a tab up to the next multiple of four columns', () => {
-		const note = ['- item', '  ```py', 'x', ' \t ```'].join('\n');
+		const note = ['- item', '  ```py', '  x', ' \t ```'].join('\n');
 		expect(findFences(note)[0]).toMatchObject({ body: 'x', closeLine: 3 });
 	});
 
@@ -219,5 +219,12 @@ describe('findFences', () => {
 
 	it('still opens a fence four spaces after a list marker', () => {
 		expect(findFences('-    ```js\n     x\n     ```')).toHaveLength(1);
+	});
+
+	it('ends a fence at the end of its list item and finds the next block', () => {
+		const note = '- ```js\n  x\n\n- item\n\n```go\ny\n```';
+		expect(findFences(note)).toMatchObject([
+			{ language: 'go', body: 'y', openLine: 5, closeLine: 7 },
+		]);
 	});
 });
