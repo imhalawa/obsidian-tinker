@@ -165,6 +165,13 @@ describe('Python driver: display and clear_output', () => {
 		expect(typesOf(messages)).toEqual(['out', 'clear', 'out', 'done']);
 	});
 
+	it('drops a pending clear at the end of a run, so the next run keeps its first output', async () => {
+		const driver = await startReady();
+		await driver.run("print('a')\nclear_output(wait=True)");
+		const messages = await driver.run("print('b')");
+		expect(typesOf(messages)).toEqual(['out', 'done']);
+	});
+
 	it('keeps the names free for the next run', async () => {
 		const driver = await startReady();
 		await driver.run('display = 3');
