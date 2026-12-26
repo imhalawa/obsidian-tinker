@@ -49,6 +49,7 @@ function setup() {
 		directory,
 		getSettings: () => settings,
 		setTooltip: () => undefined,
+		holdKeys: () => () => undefined,
 		requestRun: (path, index, language, code) => {
 			requested.push(`${path}#${index}:${language}:${code}`);
 			registry.run(path, index, language, code);
@@ -131,7 +132,11 @@ describe('createBarForBlock', () => {
 		const { dependencies, registry, settings, latest } = setup();
 		const bar = createBarForBlock(dependencies, block(), document);
 		document.body.append(bar.element);
-		const shown = () => bar.element.querySelectorAll('.tinker-output > *').length;
+		// The input line at the end is not output.
+		const shown = () =>
+			[...bar.element.querySelectorAll('.tinker-output > .tinker-line')].filter(
+				(line) => !line.querySelector('.tinker-draft'),
+			).length;
 		settings.maxOutputLines = 50;
 		bar.element.querySelector<HTMLButtonElement>('button')?.click();
 		latest.listeners.onOutput('stdout', 'a\n'.repeat(20));

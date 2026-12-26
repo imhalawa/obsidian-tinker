@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { OutputSurface } from '../../../src/features/terminal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BlockSession, type Scheduler } from '../../../src/features/block-session';
 import { createRunBar, type RunBarContext } from '../../../src/features/block-ui';
 import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../src/features/runner';
@@ -8,11 +8,14 @@ import type { RunHandle, RunListeners, RunRequest, RunResult } from '../../../sr
 function setup(options: { olderCode?: boolean } = {}) {
 	const written: string[] = [];
 	let cleared = 0;
+	let focused = 0;
 	let surfaceCount = 0;
+	const drafts: (string | null)[] = [];
 	const surface: OutputSurface = {
+		setDraft: (text) => void drafts.push(text),
 		write: (stream, text) => written.push(`${stream}:${text}`),
 		clear: () => void cleared++,
-		focus: () => undefined,
+		focus: () => void focused++,
 		dispose: () => undefined,
 	};
 	const tooltips = new Map<Element, string>();
@@ -32,6 +35,7 @@ function setup(options: { olderCode?: boolean } = {}) {
 	let finish: (result: RunResult) => void = () => undefined;
 	const inputs: string[] = [];
 	const calls = { stop: 0, end: 0, run: 0, clear: 0 };
+	const keys = { held: 0, released: 0 };
 	const session = new BlockSession({
 		start: (_request, given) => {
 			listeners = given;
@@ -66,6 +70,10 @@ function setup(options: { olderCode?: boolean } = {}) {
 			tooltips.set(element, text);
 			tooltipCalls++;
 		},
+		holdKeys: () => {
+			keys.held++;
+			return () => void keys.released++;
+		},
 		onRun: () => {
 			calls.run++;
 			session.run(request);
@@ -86,8 +94,8 @@ function setup(options: { olderCode?: boolean } = {}) {
 			(candidate) => candidate.getAttribute('aria-label') === name && !candidate.hidden,
 		) ?? null;
 	const input = () => {
-		const field = bar.element.querySelector<HTMLInputElement>('input');
-		return field && !field.closest('[hidden]') ? field : null;
+		const field = bar.element.querySelector<HTMLTextAreaElement>('textarea.tinker-capture');
+		return field && !field.disabled ? field : null;
 	};
 	const status = () => bar.element.querySelector('[role="status"]')?.textContent;
 	return {
@@ -95,9 +103,12 @@ function setup(options: { olderCode?: boolean } = {}) {
 		context,
 		session,
 		written,
+		drafts,
 		tooltips,
 		tooltipCalls: () => tooltipCalls,
+		focused: () => focused,
 		calls,
+		keys,
 		inputs,
 		button,
 		input,
@@ -261,9 +272,11 @@ describe('run bar', () => {
 			blockLabel: 'b',
 			isOlderCode: () => false,
 			setTooltip: () => undefined,
+			holdKeys: () => () => undefined,
 			onRun: () => undefined,
 			onClear: () => undefined,
 			createSurface: () => ({
+				setDraft: () => undefined,
 				write: (stream, text) => written.push(`${stream}:${text}`),
 				clear: () => undefined,
 				focus: () => undefined,
@@ -287,31 +300,314 @@ describe('run bar', () => {
 		expect(surfaceCount()).toBe(2);
 	});
 
-	it('marks the input line when the program seems to wait for input', () => {
-		const { button, print, input, fireTimer } = setup();
+	it('marks the terminal when the program seems to wait for input', () => {
+		const { button, print, bar, fireTimer } = setup();
 		button('Run')?.click();
 		print('name? ');
-		const row = () => input()?.closest('.tinker-input');
-		expect(row()?.classList.contains('tinker-waiting')).toBe(false);
+		const box = () => bar.element.querySelector('.tinker-terminal');
+		expect(box()?.classList.contains('tinker-waiting')).toBe(false);
 		fireTimer();
-		expect(row()?.classList.contains('tinker-waiting')).toBe(true);
+		expect(box()?.classList.contains('tinker-waiting')).toBe(true);
 	});
 
 	it('sends a typed line on Enter and clears the field', () => {
 		const { button, input, inputs } = setup();
 		button('Run')?.click();
-		const field = input() as HTMLInputElement;
+		const field = input() as HTMLTextAreaElement;
 		field.value = 'Mo';
 		key(field, { key: 'Enter' });
 		expect(inputs).toEqual(['Mo\n']);
 		expect(field.value).toBe('');
 	});
 
+	it('shows what is being typed at the end of the output', () => {
+		const { button, input, drafts } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'Mo';
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(drafts.at(-1)).toBe('Mo');
+		key(field, { key: 'Enter' });
+		expect(drafts.at(-1)).toBe('');
+	});
+
+	it('sends every complete line of a pasted text and keeps the rest as a draft', () => {
+		const { button, input, inputs, drafts } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'a\r\nb\nc';
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(inputs).toEqual(['a\n', 'b\n']);
+		expect(field.value).toBe('c');
+		expect(drafts.at(-1)).toBe('c');
+	});
+
+	it('keeps the caret at the end, so arrow keys do nothing', () => {
+		const { button, input } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		const event = new KeyboardEvent('keydown', {
+			key: 'ArrowLeft',
+			bubbles: true,
+			cancelable: true,
+		});
+		field.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+	});
+
+	it('gives focus to the input when the output is clicked and nothing is selected', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		bar.element
+			.querySelector('.tinker-terminal')
+			?.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+		expect(document.activeElement).toBe(input());
+	});
+
+	it('does not offer typing when the program has ended', async () => {
+		const { button, input, end } = setup();
+		button('Run')?.click();
+		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
+		expect(input()).toBeNull();
+	});
+
+	it('removes a whole emoji with Backspace from the output', () => {
+		const { button, bar, input } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'a😀';
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+		expect(field.value).toBe('a');
+	});
+
+	it('says that input is closed after Ctrl+D', () => {
+		const { button, input, status } = setup();
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(status()).toBe('Running · input closed');
+	});
+
+	it('does not look like waiting for input once the input is closed', () => {
+		const { button, input, print, bar, status, fireTimer } = setup();
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		print('name? ');
+		fireTimer();
+		expect(
+			bar.element.querySelector('.tinker-terminal')?.classList.contains('tinker-waiting'),
+		).toBe(false);
+		expect(status()).toBe('Running · input closed');
+	});
+
+	it('closes the input of a second bar for the same session', () => {
+		const first = setup();
+		first.button('Run')?.click();
+		const second = createRunBar({ ...first.context, session: first.session });
+		document.body.append(second.element);
+		const other = second.element.querySelector<HTMLTextAreaElement>('textarea');
+		expect(other?.disabled).toBe(false);
+		key(first.input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(other?.disabled).toBe(true);
+	});
+
+	it.each(['Home', 'End', 'PageUp', 'PageDown'])(
+		'blocks %s, as the caret stays at the end',
+		(name) => {
+			const { button, input } = setup();
+			button('Run')?.click();
+			const event = new KeyboardEvent('keydown', {
+				key: name,
+				bubbles: true,
+				cancelable: true,
+			});
+			input()?.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(true);
+		},
+	);
+
+	it('blocks Ctrl+A, which would select text nobody can see', () => {
+		const { button, input } = setup();
+		button('Run')?.click();
+		const event = new KeyboardEvent('keydown', {
+			key: 'a',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		input()?.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+	});
+
+	it('forwards typing from the output to the input field', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		output.tabIndex = 0;
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		const press = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
+		output.dispatchEvent(press);
+		expect(document.activeElement).toBe(input());
+		// The first key is not lost.
+		expect(input()?.value).toBe('a');
+		expect(press.defaultPrevented).toBe(true);
+	});
+
+	it('forwards a character typed with AltGr from the output', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		output.tabIndex = 0;
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		// On some layouts AltGr reports both Ctrl and Alt.
+		const press = new KeyboardEvent('keydown', {
+			key: '@',
+			ctrlKey: true,
+			altKey: true,
+			modifierAltGraph: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		output.dispatchEvent(press);
+		expect(input()?.value).toBe('@');
+	});
+
+	it('copies, and does not stop, on Ctrl+C with text selected in the input field', () => {
+		const { button, input, calls } = setup();
+		button('Run')?.click();
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'hello';
+		field.setSelectionRange(0, 5);
+		// Browsers do not report a selection inside a text field to the document.
+		const selection = vi
+			.spyOn(document, 'getSelection')
+			.mockReturnValue({ isCollapsed: true } as Selection);
+		const notPrevented = key(field, { key: 'c', ctrlKey: true });
+		expect(calls.stop).toBe(0);
+		expect(notPrevented).toBe(true);
+		selection.mockRestore();
+	});
+
+	it('stops the program on Ctrl+C in the output when nothing is selected', () => {
+		const { button, bar, calls } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'c',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.stop).toBe(1);
+	});
+
+	it('stops the program on Ctrl+C in the output even after the input was ended', () => {
+		const { button, input, bar, calls } = setup();
+		button('Run')?.click();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'c',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.stop).toBe(1);
+	});
+
+	it('stops on Ctrl+C in the output even with Caps Lock on', () => {
+		const { button, bar, calls } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'C',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.stop).toBe(1);
+	});
+
+	it('ends the input on Ctrl+D in the output', () => {
+		const { button, bar, calls } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'd',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(calls.end).toBe(1);
+	});
+
+	it('moves focus to the output after Ctrl+D so Ctrl+C still works', () => {
+		const { button, input, focused } = setup();
+		button('Run')?.click();
+		const before = focused();
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
+		expect(focused()).toBe(before + 1);
+	});
+
+	it('sends pasted text from the output like typed text', () => {
+		const { button, bar, inputs } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		const paste = new Event('paste', { bubbles: true, cancelable: true });
+		Object.defineProperty(paste, 'clipboardData', {
+			value: { getData: () => 'one\ntwo\n' },
+		});
+		output.dispatchEvent(paste);
+		expect(inputs).toEqual(['one\n', 'two\n']);
+		expect(paste.defaultPrevented).toBe(true);
+	});
+
+	it('leaves the output on Escape', () => {
+		const { button, bar } = setup();
+		button('Run')?.click();
+		const output = document.createElement('div');
+		output.tabIndex = 0;
+		bar.element.querySelector('.tinker-terminal')?.append(output);
+		output.focus();
+		output.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(document.activeElement).not.toBe(output);
+	});
+
+	it('does not render the bar again for each pasted line', () => {
+		const { button, input, bar } = setup();
+		button('Run')?.click();
+		const observer = new MutationObserver(() => undefined);
+		observer.observe(bar.element.querySelector('.tinker-controls') as Node, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+			attributes: true,
+		});
+		const field = input() as HTMLTextAreaElement;
+		field.value = 'a\nb\nc\n';
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(observer.takeRecords()).toHaveLength(0);
+	});
+
 	it('echoes the typed line in the terminal', () => {
 		const { button, input, written, print } = setup();
 		button('Run')?.click();
 		print('name? ');
-		const field = input() as HTMLInputElement;
+		const field = input() as HTMLTextAreaElement;
 		field.value = 'Mo';
 		key(field, { key: 'Enter' });
 		expect(written).toEqual(['stdout:name? ', 'input:Mo\n']);
@@ -320,21 +616,21 @@ describe('run bar', () => {
 	it('ends the input on Ctrl+D', () => {
 		const { button, input, calls } = setup();
 		button('Run')?.click();
-		key(input() as HTMLInputElement, { key: 'd', ctrlKey: true });
+		key(input() as HTMLTextAreaElement, { key: 'd', ctrlKey: true });
 		expect(calls.end).toBe(1);
 	});
 
 	it('stops the program on Ctrl+C in the input line', () => {
 		const { button, input, calls } = setup();
 		button('Run')?.click();
-		key(input() as HTMLInputElement, { key: 'c', ctrlKey: true });
+		key(input() as HTMLTextAreaElement, { key: 'c', ctrlKey: true });
 		expect(calls.stop).toBe(1);
 	});
 
 	it('leaves the input line on Escape without stopping', () => {
 		const { button, input, calls } = setup();
 		button('Run')?.click();
-		const field = input() as HTMLInputElement;
+		const field = input() as HTMLTextAreaElement;
 		field.focus();
 		key(field, { key: 'Escape' });
 		expect(calls.stop).toBe(0);
@@ -344,7 +640,7 @@ describe('run bar', () => {
 	it('copies instead of stopping when text is selected', () => {
 		const { button, input, calls } = setup();
 		button('Run')?.click();
-		const field = input() as HTMLInputElement;
+		const field = input() as HTMLTextAreaElement;
 		field.value = 'abc';
 		field.setSelectionRange(0, 3);
 		key(field, { key: 'c', ctrlKey: true });
@@ -354,7 +650,7 @@ describe('run bar', () => {
 	it('does not send a line while an input method is composing', () => {
 		const { button, input, inputs } = setup();
 		button('Run')?.click();
-		const field = input() as HTMLInputElement;
+		const field = input() as HTMLTextAreaElement;
 		field.value = 'に';
 		key(field, { key: 'Enter', isComposing: true });
 		expect(inputs).toEqual([]);
@@ -364,7 +660,7 @@ describe('run bar', () => {
 	it('closes the input field after Ctrl+D and opens it on the next run', async () => {
 		const { button, input, end } = setup();
 		button('Run')?.click();
-		const field = input() as HTMLInputElement;
+		const field = input() as HTMLTextAreaElement;
 		key(field, { key: 'd', ctrlKey: true });
 		expect(field.disabled).toBe(true);
 		await end({ kind: 'exited', exitCode: 0, signal: null, durationMs: 1 });
@@ -399,5 +695,77 @@ describe('run bar', () => {
 		print('late\n');
 		expect(written.length).toBe(before);
 		expect(surfaceCount()).toBe(1);
+	});
+
+	describe('keys stay in the output', () => {
+		const focusIn = (target: HTMLElement) =>
+			target.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+		const focusOut = (target: HTMLElement, relatedTarget: HTMLElement | null) =>
+			target.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget }));
+		const running = () => {
+			const test = setup();
+			test.session.run({
+				entry: { key: 'java', command: 'java {file}', extension: 'java' },
+				code: 'x',
+				workingDirectory: '/w',
+				tempRoot: '/t',
+			});
+			const field = test.input();
+			if (!field) throw new Error('no input');
+			return { ...test, field };
+		};
+
+		it('holds the app keys when focus enters the output', () => {
+			const { field, keys } = running();
+			focusIn(field);
+			expect(keys).toEqual({ held: 1, released: 0 });
+		});
+
+		it('holds the keys once while focus moves inside the output', () => {
+			const { field, bar, keys } = running();
+			const output = bar.element.querySelector<HTMLElement>('.tinker-terminal');
+			if (!output) throw new Error('no terminal');
+			focusIn(field);
+			focusOut(field, output);
+			focusIn(output);
+			expect(keys).toEqual({ held: 1, released: 0 });
+		});
+
+		it('releases the keys when focus leaves the output', () => {
+			const { field, keys } = running();
+			focusIn(field);
+			focusOut(field, null);
+			expect(keys).toEqual({ held: 1, released: 1 });
+		});
+
+		it('releases the keys when focus goes to a button of the bar', () => {
+			const { field, keys, bar } = running();
+			const stop = bar.element.querySelector<HTMLElement>('.tinker-stop');
+			if (!stop) throw new Error('no stop');
+			focusIn(field);
+			focusOut(field, stop);
+			expect(keys.released).toBe(1);
+		});
+
+		it('releases the keys when the bar is removed while it has focus', () => {
+			const { field, bar, keys } = running();
+			focusIn(field);
+			bar.dispose();
+			expect(keys).toEqual({ held: 1, released: 1 });
+		});
+
+		it('releases nothing when the bar is removed without focus', () => {
+			const { bar, keys } = running();
+			bar.dispose();
+			expect(keys).toEqual({ held: 0, released: 0 });
+		});
+
+		it('holds the keys again after they were released', () => {
+			const { field, keys } = running();
+			focusIn(field);
+			focusOut(field, null);
+			focusIn(field);
+			expect(keys).toEqual({ held: 2, released: 1 });
+		});
 	});
 });

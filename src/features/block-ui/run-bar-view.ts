@@ -1,5 +1,6 @@
 import type { BlockEvent, BlockSession } from '../block-session';
 import type { OutputSurface } from '../terminal';
+import { splitLines } from '../../text';
 import { describeState } from './describe-state';
 import { createIcon, type IconName } from './icons';
 
@@ -12,6 +13,11 @@ export interface RunBarContext {
 	isOlderCode(): boolean;
 	/** Shows a tooltip on hover. Called again with new words when a button is renamed. */
 	setTooltip(element: HTMLElement, text: string): void;
+	/**
+	 * Keeps the app's own keys (Ctrl+D deletes a paragraph) away from the note while the output has focus.
+	 * Returns the call that gives them back.
+	 */
+	holdKeys(): () => void;
 	onRun(): void;
 	onClear(): void;
 	createSurface(container: HTMLElement): OutputSurface;
@@ -19,6 +25,8 @@ export interface RunBarContext {
 
 export interface RunBar {
 	element: HTMLElement;
+	/** Moves focus to where the person types, or to the output when nothing runs. */
+	focusOutput(): boolean;
 	dispose(): void;
 }
 
@@ -35,7 +43,22 @@ function create<K extends keyof HTMLElementTagNameMap>(
 	return element;
 }
 
-/** The strip under a block: buttons, status words, terminal and input line. Plain DOM, no Obsidian. */
+let hintCount = 0;
+
+const caretKeys = new Set([
+	'ArrowLeft',
+	'ArrowRight',
+	'ArrowUp',
+	'ArrowDown',
+	'Home',
+	'End',
+	'PageUp',
+	'PageDown',
+]);
+/** With Ctrl these move the caret or select all on some systems. The caret never moves here. */
+const caretLetters = new Set(['a', 'b', 'e', 'f', 'k', 'n', 'p', 'u']);
+
+/** The strip under a block: buttons, status words and the terminal you type into. Plain DOM, no Obsidian. */
 export function createRunBar(context: RunBarContext): RunBar {
 	const { session } = context;
 	const root = context.document.createElement('div');
@@ -75,14 +98,22 @@ export function createRunBar(context: RunBarContext): RunBar {
 	terminalRegion.setAttribute('aria-label', `Output of ${context.blockLabel}`);
 	terminalRegion.hidden = true;
 
-	const inputRow = create(root, 'div', 'tinker-input');
-	const inputLabel = create(inputRow, 'span', 'tinker-input-label', 'Input');
-	inputLabel.setAttribute('aria-hidden', 'true');
-	const field = create(inputRow, 'input', 'tinker-input-field');
-	field.type = 'text';
-	const inputPlaceholder = 'Type here, Enter to send, Ctrl+D to end input';
-	field.placeholder = inputPlaceholder;
+	// Takes the keys and paste for the terminal. The typed text is shown by the output surface.
+	const field = create(terminalRegion, 'textarea', 'tinker-capture');
+	field.rows = 1;
+	field.disabled = true;
+	field.setAttribute('autocomplete', 'off');
+	field.setAttribute('autocapitalize', 'off');
+	field.spellcheck = false;
 	field.setAttribute('aria-label', `Input for ${context.blockLabel}`);
+	const hint = create(
+		terminalRegion,
+		'span',
+		'tinker-visually-hidden',
+		'Type your input. Enter sends a line. Ctrl+D ends the input. Ctrl+C stops the program.',
+	);
+	hint.id = `tinker-hint-${hintCount++}`;
+	field.setAttribute('aria-describedby', hint.id);
 
 	let surface: OutputSurface | null = null;
 	let hasOutput = session.log.lines().length > 0;
@@ -97,47 +128,155 @@ export function createRunBar(context: RunBarContext): RunBar {
 	stopButton.addEventListener('click', () => void stop());
 	clearButton.addEventListener('click', () => context.onClear());
 
+	const showDraft = () => surface?.setDraft(field.disabled ? null : field.value);
+	const sendLine = (line: string) => session.sendInput(line);
+
 	field.addEventListener('keydown', (event) => {
-		if (event.isComposing) return;
-		if (field.disabled) return;
+		if (event.isComposing || field.disabled) return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			const line = field.value;
 			field.value = '';
-			session.sendInput(line);
-		} else if (event.key === 'd' && event.ctrlKey) {
+			sendLine(line);
+			showDraft();
+		} else if (event.key.toLowerCase() === 'd' && event.ctrlKey) {
 			event.preventDefault();
 			session.endInput();
-			field.value = '';
-			field.disabled = true;
-			field.placeholder = 'Input closed';
+			render();
+			// A disabled field drops focus. The output keeps it, so Ctrl+C still reaches the bar.
+			surface?.focus();
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			field.blur();
 		} else if (
-			event.key === 'c' &&
+			event.key.toLowerCase() === 'c' &&
 			event.ctrlKey &&
 			field.selectionStart === field.selectionEnd
 		) {
 			event.preventDefault();
 			void stop();
+		} else if (
+			caretKeys.has(event.key) ||
+			((event.ctrlKey || event.metaKey) && caretLetters.has(event.key.toLowerCase()))
+		) {
+			// The caret is always at the end of the line, so moving it would show nothing.
+			event.preventDefault();
 		}
 	});
 
+	const takeInput = () => {
+		if (field.disabled) return;
+		// Pasted text can hold several lines. Every complete line is sent, the rest stays typed.
+		const parts = splitLines(field.value);
+		if (parts.length > 1) {
+			field.value = parts[parts.length - 1] ?? '';
+			parts.slice(0, -1).forEach(sendLine);
+		}
+		showDraft();
+	};
+	field.addEventListener('input', takeInput);
+
+	// Pasting while the output holds focus goes the same way as pasting into the field.
+	terminalRegion.addEventListener('paste', (event) => {
+		if (event.target === field || field.disabled) return;
+		const text = event.clipboardData?.getData('text/plain') ?? '';
+		event.preventDefault();
+		field.value += text;
+		takeInput();
+	});
+
+	// After a drag, or a Tab, the output holds focus. The program's keys still reach it from there.
+	terminalRegion.addEventListener('keydown', (event) => {
+		if (event.target === field) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			(event.target as HTMLElement).blur();
+			return;
+		}
+		// A selection inside the text field is not seen by the document, so the field is asked too.
+		const selecting =
+			context.document.getSelection()?.isCollapsed === false ||
+			field.selectionStart !== field.selectionEnd;
+		// AltGr reports Ctrl and Alt on some layouts, but it types a character, not a shortcut.
+		const altGraph = event.getModifierState('AltGraph');
+		const ctrl = event.ctrlKey && !altGraph;
+		const alt = event.altKey && !altGraph;
+		if (ctrl && event.key.toLowerCase() === 'c') {
+			if (session.state.kind === 'running' && !selecting) {
+				event.preventDefault();
+				void stop();
+			}
+		} else if (ctrl && event.key.toLowerCase() === 'd') {
+			if (session.inputOpen) {
+				event.preventDefault();
+				session.endInput();
+				render();
+			}
+		} else if (!field.disabled && !ctrl && !event.metaKey && !alt) {
+			if (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace') {
+				// Focus moving now would drop this key, so it is applied to the field here.
+				event.preventDefault();
+				field.focus();
+				if (event.key === 'Enter') {
+					const line = field.value;
+					field.value = '';
+					sendLine(line);
+					showDraft();
+				} else if (event.key === 'Backspace') {
+					// Whole characters go, so an emoji is never left as half of a pair.
+					field.value = Array.from(field.value).slice(0, -1).join('');
+					showDraft();
+				} else {
+					field.value += event.key;
+					takeInput();
+				}
+			}
+		}
+	});
+
+	terminalRegion.addEventListener('mouseup', () => {
+		if (field.disabled) return;
+		if (context.document.getSelection()?.isCollapsed === false) return;
+		field.focus();
+	});
+
 	let shownStatus = '';
+
+	// While focus is anywhere in the output, the app's hotkeys must not edit the note.
+	let releaseKeys: (() => void) | null = null;
+	const letGoOfKeys = () => {
+		releaseKeys?.();
+		releaseKeys = null;
+	};
+	terminalRegion.addEventListener('focusin', () => {
+		releaseKeys ??= context.holdKeys();
+	});
+	terminalRegion.addEventListener('focusout', (event) => {
+		const next = event.relatedTarget;
+		if (next instanceof Node && terminalRegion.contains(next)) return;
+		letGoOfKeys();
+	});
+
 	const render = () => {
 		const { state } = session;
 		const running = state.kind === 'running';
+		// With the input closed nothing can be typed, so the program is not waiting for the user.
+		const waiting = state.kind === 'running' && state.waitingForInput && session.inputOpen;
 		run.rename(state.kind === 'idle' || state.kind === 'failed-to-start' ? 'Run' : 'Run again');
 		runButton.hidden = running;
 		stopButton.hidden = !running;
 		clearButton.hidden = running || !hasOutput;
-		inputRow.hidden = !running;
-		inputRow.classList.toggle(
-			'tinker-waiting',
-			state.kind === 'running' && state.waitingForInput,
-		);
-		const text = describeState(state, context.isOlderCode());
+		terminalRegion.classList.toggle('tinker-waiting', waiting);
+		const open = session.inputOpen;
+		if (field.disabled === open) {
+			field.disabled = !open;
+			if (!open) field.value = '';
+			showDraft();
+		}
+		const closed = running && !session.inputOpen ? ' · input closed' : '';
+		const shownState =
+			state.kind === 'running' && !waiting ? { ...state, waitingForInput: false } : state;
+		const text = describeState(shownState, context.isOlderCode()) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
 		const worked = state.kind === 'finished' && !context.isOlderCode();
 		const key = `${worked}|${text}`;
@@ -155,7 +294,7 @@ export function createRunBar(context: RunBarContext): RunBar {
 		status.classList.toggle('tinker-error', failed);
 		const mark =
 			state.kind === 'running'
-				? state.waitingForInput
+				? waiting
 					? 'waiting'
 					: 'running'
 				: state.kind === 'finished'
@@ -180,15 +319,16 @@ export function createRunBar(context: RunBarContext): RunBar {
 		} else if (event.kind === 'input') {
 			hasOutput = true;
 			ensureSurface().write('input', `${event.text}\n`);
+			// Only the output changed. Pasting many lines must not render the bar for each one.
+			return;
 		} else if (event.kind === 'cleared') {
 			hasOutput = false;
 			// A new surface picks up the current limits from the settings.
 			surface?.dispose();
 			surface = null;
+			field.value = '';
 			terminalRegion.hidden = true;
 		} else if (event.kind === 'state' && event.state.kind === 'running') {
-			field.disabled = false;
-			field.placeholder = inputPlaceholder;
 			ensureSurface();
 		}
 		render();
@@ -206,7 +346,15 @@ export function createRunBar(context: RunBarContext): RunBar {
 
 	return {
 		element: root,
+		focusOutput() {
+			const target = !field.disabled
+				? field
+				: terminalRegion.querySelector<HTMLElement>('.tinker-output');
+			target?.focus();
+			return target !== null && target.ownerDocument.activeElement === target;
+		},
 		dispose() {
+			letGoOfKeys();
 			unsubscribe();
 			surface?.dispose();
 			surface = null;

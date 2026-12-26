@@ -28,7 +28,7 @@ Guess: I did not sample the Obsidian forum or Reddit beyond the issue list above
 
 ## Structure
 
-One plugin, one folder per feature under `src/features/`, each with its own tests: `blocks` (find fenced blocks), `language-map`, `runner` (spawn, stop, process tree), `terminal` (output view and input line), `block-ui` (Run bar widget and reading-view bar), `saved-output`, `settings`, `first-run`, `lsp` (client, position mapping), `editor-help` (completion, errors, hover, signature, brackets, indent). Pure logic is separate from Obsidian, CodeMirror and process code; all Obsidian calls go through one thin `obsidian-adapter` folder.
+One plugin, one folder per feature under `src/features/`, each with its own tests: `blocks` (find fenced blocks), `language-map`, `runner` (spawn, stop, process tree), `terminal` (output view with typed input), `block-ui` (Run bar widget and reading-view bar), `saved-output`, `settings`, `first-run`, `lsp` (client, position mapping), `editor-help` (completion, errors, hover, signature, brackets, indent). Pure logic is separate from Obsidian, CodeMirror and process code; all Obsidian calls go through one thin `obsidian-adapter` folder.
 
 ## The block, in every state
 
@@ -48,7 +48,6 @@ Running                              Waiting for input
  ┌ output ──────────────────┐         ┌ output ──────────────────┐
  │ counting 1…              │         │ name? ▌                  │
  └──────────────────────────┘         └──────────────────────────┘
-                                       input: [ type here, Enter to send ]
 Finished ok                          Failed
  [▶] [⌫]  ✓ 0.4 s            [▶] [⌫]  ✕ Failed · exit 1 · 0.4 s
                                        ┌ output ─(red text from stderr)┐
@@ -63,8 +62,8 @@ Missing command                      Too much output
 - **Output placement:** below the block, inside the note view, in a terminal at most 16 lines tall (setting), then it scrolls. Full height toggle with `Alt+Enter` on the output or the "expand" button.
 - **Clear:** the clear-output icon, or command "Tinker: clear output of this block". Rerun also replaces the old output.
 - **Kept after closing the note?** Yes. Output is saved in the plugin's data (not the note), keyed by note path and block number, with a hash of the code. If the code changed since, the output shows dimmed with "Output is from older code". Renaming or deleting a note moves or removes its saved output. Per block cap 64 KB; whole store cap 5 MB, oldest dropped first.
-- **Waiting for input:** pipes give no real signal, so the state is a heuristic: process alive, no output for 400 ms, and the last output does not end with a newline (a prompt). The input line is always usable while running; the hint only highlights it and sets focus there on `Tab` from the terminal.
-- **Typed input:** local line editing in a plain input field. Enter sends the line plus newline and echoes it in the terminal in a dim color. `Ctrl+D` in the input closes stdin (EOF). `Ctrl+C` there stops the program. `Esc` returns focus to the editor.
+- **Waiting for input:** pipes give no real signal, so the state is a heuristic: process alive, no output for 400 ms, and the last output does not end with a newline (a prompt). Typing is always possible while running; the hint only outlines the output box in the accent colour.
+- **Typed input:** you click the output and type at the end of the prompt line, like in a terminal. Tinker shows the typed text and its caret. Enter sends the line and echoes it. `Ctrl+D` closes stdin (EOF) for the rest of the run. `Ctrl+C` stops the program, or copies when text is selected. `Esc` leaves the output. The caret is always at the end of the line (no arrow keys inside the line). Pasted lines are sent one by one.
 - **Compile error:** shown as the program's stderr in red; state "Failed · compile error" when exit code is not 0 and no output came from the program's own stdout (guess; label may read just "exit 1").
 - **Crash:** exit code and last stderr lines; if killed by a signal, "Crashed (signal SEGV)".
 - **Missing JDK:** spawn error `ENOENT` becomes the message in the mockup, with the exact command and the words "Settings, Tinker".
@@ -80,8 +79,8 @@ Missing command                      Too much output
 
 1. **First run.** Install, enable. Open a note with a `java` block. Under it: `▶ Run`. Press. First-run notice, Run anyway. Terminal opens. Output appears. State Finished.
 2. **Study loop (threads in Java).** Write a block with threads. Run. Many threads print at once: lines stay whole (we split on newlines, not on chunks). Output is capped, Stop works on a deadlock (process tree killed). Edit, rerun: output is replaced. Close the note. Weeks later, open: saved output and "Last run" are shown; if the code changed, dimmed.
-3. **Interactive program.** Run a Scanner program. Prompt appears, state "Waiting for input". Type in the input line, Enter. Output continues. `Ctrl+D` ends input.
-4. **Keyboard only.** Command "Tinker: run block at cursor" (suggested key `Mod+Enter`, user binds it in Obsidian hotkeys; no default key is forced). "Stop block" (`Mod+.` suggested). "Rerun" is the same as run. "Focus output" moves focus into the terminal; `Tab` goes to the input line; `Esc` returns to the editor at the block. The Run bar buttons are real buttons in tab order.
+3. **Interactive program.** Run a Scanner program. Prompt appears, state "Waiting for input". Click the output and type at the prompt, Enter. Output continues. `Ctrl+D` ends input.
+4. **Keyboard only.** Command "Tinker: run block at cursor" (suggested key `Mod+Enter`, user binds it in Obsidian hotkeys; no default key is forced). "Stop block" (`Mod+.` suggested). "Rerun" is the same as run. "Focus output" moves focus into the terminal, at the prompt while the program runs; `Esc` returns to the editor at the block. The Run bar buttons are real buttons in tab order.
 5. **Add a language.** Settings, Add language, fill four fields, Test, done. Back in a note, a block with that fence word shows the Run bar.
 6. **Missing tool.** Run a `go` block without Go: message with the command and the words "Settings, Tinker".
 7. **Hostile note.** A note contains `java` blocks with weird info strings (`java {cmd=rm}`) or front matter. Only the first word selects the language; everything else is ignored.
@@ -94,6 +93,7 @@ Missing command                      Too much output
 - The output is plain DOM with `role="log"` so a screen reader announces new lines. Colors come from Obsidian variables; error text also has a prefix word, not color alone ("error:" label in the state line).
 - Contrast: only theme variables (`--text-normal`, `--text-error`, `--background-secondary`). Checked in light and dark in e2e screenshots.
 - Reduced motion: no animations except a cursor blink and the pulse of the waiting dot, both off with the system setting.
+- The caret shows only while the output has focus or the program seems to wait for input. "Waiting" is a guess from silence, so typing always works, even when no caret shows.
 
 ## Left out, and why
 
