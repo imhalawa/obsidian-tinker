@@ -226,6 +226,9 @@ class FdCapture:
             return
         self.received += len(data)
         text = self.decoder.decode(data)
+        if sys.platform == "win32":
+            # Children write text-mode line ends on Windows. Python-level prints use "\n".
+            text = text.replace("\r\n", "\n")
         if text != "":
             self.output.add("stdout", text)
 
