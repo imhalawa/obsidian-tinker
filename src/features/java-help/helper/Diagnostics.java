@@ -37,7 +37,8 @@ final class Diagnostics {
 	private static final int ERROR = 1;
 	private static final String CANNOT_INFER = "compiler.err.cant.infer.local.var.type";
 
-	static List<Found> find(Joiner.Joined joined) {
+	static List<Found> find(Joiner.Joined note) {
+		var joined = note.forErrors();
 		var reading = Joiner.analyze(joined);
 		var syntax = new LinkedHashSet<Found>();
 		var found = new LinkedHashSet<Found>();

@@ -83,6 +83,24 @@ public class DiagnosticsTests {
 				"var v = System.out.println();");
 		reports("says so for a var made from a call that gives nothing and may throw",
 				"0:0-0:3 cannot infer type for variable v", "var v = Thread.sleep(1);");
+		reports("does not call a member of an anonymous class missing", "",
+				"var c = new Object() { int n; void hi() {} };", "var d = c;\nc.hi();\nd.hi();\nc.n++;");
+		reports("does not call one missing in the block that declares it", "",
+				"var c = new Object() { void hi() {} };\nc.hi();");
+		reports("does not call a member of a mix of types missing", "",
+				"var x = List.of(1, \"a\").get(0);\nvar l = List.of(2, \"b\");",
+				"x.compareTo(null);\nl.get(0).compareTo(null);");
+		reports("says nothing of a type too deep to write", "",
+				"var a = new int[1][1][1][1][1][1][1];\na[0][0][0][0][0][0][0]++;");
+		reports("still reports other errors beside such a var",
+				"2:8-2:11 incompatible types: java.lang.String cannot be converted to int",
+				"var c = new Object() { void hi() {} };\nc.hi();\nint n = \"x\";");
+		reports("counts a method of Object as no new member",
+				"1:0-1:6 cannot find symbol / symbol: method walk() / location: variable r of type java.lang.Runnable",
+				"var r = new Runnable() { public void run() {} public String toString() { return \"\"; } };\nr.walk();");
+		reports("still reports a member an anonymous class does not add",
+				"1:0-1:6 cannot find symbol / symbol: method walk() / location: variable r of type java.lang.Runnable",
+				"var r = new Runnable() { public void run() {} };\nr.walk();");
 		reports("says only the cause when there is one", "0:8-0:15 cannot find symbol / symbol: variable missing",
 				"var q = missing;\nvar r = q;\nq.anything();");
 		reports("says it once for vars that hang on each other", "0:0-0:3 cannot infer type for variable a",
