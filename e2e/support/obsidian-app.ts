@@ -149,6 +149,17 @@ export class ObsidianApp {
 		return this.connection.consoleErrors();
 	}
 
+	/** Types into the focused element one character at a time, as a person does. */
+	insertText(text: string): Promise<void> {
+		return this.connection.insertText(text);
+	}
+
+	/** Presses a real key in the window. */
+	async press(key: 'Tab' | 'Enter'): Promise<void> {
+		if (key === 'Tab') await this.connection.key('Tab', 'Tab', 9, null, 0);
+		else await this.connection.key('Enter', 'Enter', 13, '\r', 0);
+	}
+
 	evaluate<T>(expression: string): Promise<T> {
 		return this.connection.evaluate<T>(expression);
 	}
