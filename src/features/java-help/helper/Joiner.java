@@ -61,6 +61,11 @@ final class Joiner {
 			return placed.piece();
 		}
 
+		/** The note offset of the `var` of a piece that has one. */
+		int varAt() {
+			return placed.at() + inferred().varAt();
+		}
+
 		/** The one `var` variable the piece declares, or null. */
 		Splitter.Declared inferred() {
 			var declared = piece().declared();
@@ -112,13 +117,38 @@ final class Joiner {
 	static Joined join(String note, List<Integer> blockStarts) {
 		var placed = new ArrayList<Placed>();
 		boolean earlierBroken = collect(note, blockStarts, placed);
-		var items = replace(placed);
 		var types = new HashMap<Integer, String>();
 		var unresolved = new ArrayList<Integer>();
-		if (items.stream().anyMatch(item -> item.inferred() != null)) {
+		// A `var` gets its type before a later piece takes a name its value uses.
+		for (int index = 1; index < placed.size(); index++) {
+			var before = placed.subList(0, index);
+			if (takesNameInUse(placed.get(index), before)) {
+				type(note, blockStarts, replace(before), types, earlierBroken, unresolved);
+			}
+		}
+		var items = replace(placed);
+		type(note, blockStarts, items, types, earlierBroken, unresolved);
+		return emit(note, blockStarts, items, types, false, earlierBroken, unresolved);
+	}
+
+	/** Adds the type of each `var` among the items that has none yet. */
+	private static void type(String note, List<Integer> blockStarts, List<Item> items, Map<Integer, String> types,
+			boolean earlierBroken, List<Integer> unresolved) {
+		if (items.stream().anyMatch(item -> item.inferred() != null && !types.containsKey(item.varAt()))) {
 			infer(emit(note, blockStarts, items, types, true, earlierBroken, unresolved), items, types, unresolved);
 		}
-		return emit(note, blockStarts, items, types, false, earlierBroken, unresolved);
+	}
+
+	/** Whether the piece declares anew a name that the value of an earlier `var` uses. */
+	private static boolean takesNameInUse(Placed later, List<Placed> earlier) {
+		return later.piece().declared().stream()
+				.filter(one -> earlier.stream().anyMatch(placed -> placed.piece().declared().stream().anyMatch(one::sameAs)))
+				.anyMatch(one -> earlier.stream().anyMatch(placed -> valueUses(placed.piece(), one.name())));
+	}
+
+	private static boolean valueUses(Splitter.Piece piece, String name) {
+		return piece.declared().stream().anyMatch(declared -> declared.varAt() >= 0
+				&& Splitter.hasWord(piece.text().substring(declared.nameAt() + declared.name().length()), name));
 	}
 
 	/** Reads the joined file as far as it goes, with everything javac says about it. */
@@ -266,7 +296,13 @@ final class Joiner {
 			out.add("static void $vars() throws Throwable {\n", -1);
 			for (Item item : of(whole, Splitter.Kind.DECLARATION)) {
 				if (item.inferred() == null) continue;
-				out.copy(item.placed(), item.inferred().varAt(), item.piece().text().length());
+				int from = item.inferred().varAt();
+				String known = types.get(item.varAt());
+				if (known != null) {
+					out.add(known, item.varAt());
+					from += "var".length();
+				}
+				out.copy(item.placed(), from, item.piece().text().length());
 				out.semicolon(item, !item.placed().current());
 				out.add("\n", item.placed().end());
 			}
@@ -358,14 +394,13 @@ final class Joiner {
 					var element = reading.trees().getElement(new TreePath(body, variable));
 					if (element == null) continue;
 					String written = write(element.asType(), 0);
-					if (written != null) types.put(at, written);
+					if (written != null) types.putIfAbsent(at, written);
 				}
 			}
 		}
 		for (Item item : items) {
-			var declared = item.inferred();
-			if (declared == null) continue;
-			int at = item.placed().at() + declared.varAt();
+			if (item.inferred() == null) continue;
+			int at = item.varAt();
 			if (types.putIfAbsent(at, UNKNOWN) == null) unresolved.add(at);
 		}
 	}

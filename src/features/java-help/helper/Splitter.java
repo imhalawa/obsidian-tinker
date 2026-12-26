@@ -422,6 +422,10 @@ final class Splitter {
 		return flags.contains(Modifier.STATIC) ? -1 : at;
 	}
 
+	static boolean hasWord(String text, String word) {
+		return lastWord(text, word, text.length()) >= 0;
+	}
+
 	/** Where `word` last stands on its own before `end`, or -1. */
 	private static int lastWord(String text, String word, int end) {
 		if (end < 0 || word.isEmpty()) return -1;
