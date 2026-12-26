@@ -251,6 +251,15 @@ describe('SavedOutputStore', () => {
 		]);
 	});
 
+	it('cuts a long line so the saved entry fills the block limit exactly', () => {
+		const limit = Buffer.byteLength(JSON.stringify(entry('abcde')));
+		const store = new SavedOutputStore({ maxBytesPerBlock: limit, maxBytesTotal: 100_000 });
+		store.save('a.md', 0, entry('0123456789abcde'));
+		const kept = store.find('a.md', 0, 'h1')?.entry;
+		expect(kept?.lines.map((line) => line.text)).toEqual(['abcde']);
+		expect(Buffer.byteLength(JSON.stringify(kept))).toBe(limit);
+	});
+
 	it('does not change stored output when the caller changes what it passed or got', () => {
 		const store = new SavedOutputStore();
 		const saved = entry('x');
