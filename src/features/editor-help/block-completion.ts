@@ -3,6 +3,7 @@ import {
 	autocompletion,
 	closeCompletion,
 	completionStatus,
+	insertCompletionText,
 	pickedCompletion,
 	type Completion,
 	type CompletionContext,
@@ -67,16 +68,15 @@ function insertWithLines(item: CompletionItem, added: readonly AddedLines[]) {
 		const fence = parsedNote(doc).fences.find(
 			(one) => line > one.openLine && line < one.closeLine,
 		);
-		const changes = view.state.changes([
-			...(fence ? addedLineChanges(doc, fence, added) : []),
-			{ from, to, insert: item.insertText ?? item.label },
-		]);
-		view.dispatch({
-			changes,
-			selection: { anchor: changes.mapPos(to, 1) },
-			userEvent: 'input.complete',
-			annotations: pickedCompletion.of(completion),
-		});
+		// The added lines come first: a line added where the word starts goes before the word.
+		view.dispatch(
+			{ changes: fence ? addedLineChanges(doc, fence, added) : [] },
+			{
+				// The word goes in at every cursor, as it does for a plain item.
+				...insertCompletionText(view.state, item.insertText ?? item.label, from, to),
+				annotations: pickedCompletion.of(completion),
+			},
+		);
 	};
 }
 

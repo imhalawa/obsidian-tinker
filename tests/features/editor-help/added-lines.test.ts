@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { acceptCompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { history, undo } from '@codemirror/commands';
-import { EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { blockCompletion, type CompletionItem } from '../../../src/features/editor-help';
@@ -17,15 +17,19 @@ const arrayList: CompletionItem = {
 	addedLines: [{ beforeLine: 0, lines: ['import java.util.ArrayList;'] }],
 };
 
-/** Opens the list with this item at the `|` of the note and accepts it. */
-async function accept(marked: string, item: CompletionItem = arrayList): Promise<EditorView> {
-	const cursor = marked.indexOf('|');
+/** Opens the list with this item at the `|` of the note, or at `cursors`, and accepts it. */
+async function accept(
+	marked: string,
+	item: CompletionItem = arrayList,
+	cursors = [marked.indexOf('|')],
+): Promise<EditorView> {
 	const view = new EditorView({
 		parent: document.body,
 		state: EditorState.create({
 			doc: marked.replace('|', ''),
-			selection: { anchor: cursor },
+			selection: EditorSelection.create(cursors.map((at) => EditorSelection.cursor(at))),
 			extensions: [
+				EditorState.allowMultipleSelections.of(true),
 				history(),
 				blockCompletion(() => ({
 					languages: defaultLanguages('linux'),
@@ -106,6 +110,18 @@ describe('accepting an item that adds lines', () => {
 		expect(view.state.doc.toString()).toBe(
 			'```java\npackage demo;\nimport java.util.ArrayList;\nclass A { ArrayList }\n```',
 		);
+	});
+
+	it('completes at every cursor and adds the line once', async () => {
+		const note = '```java\nclass A {\n  Arr\n  Arr\n}\n```';
+		const cursors = [note.indexOf('Arr') + 3, note.lastIndexOf('Arr') + 3];
+
+		const view = await accept(note, arrayList, cursors);
+
+		expect(view.state.doc.toString()).toBe(
+			'```java\nimport java.util.ArrayList;\nclass A {\n  ArrayList\n  ArrayList\n}\n```',
+		);
+		expect(view.state.selection.ranges.map(({ head }) => head)).toEqual([57, 69]);
 	});
 
 	it('takes the word and the line back with one undo', async () => {
