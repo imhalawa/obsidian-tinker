@@ -166,7 +166,7 @@ describe.skipIf(!hasJava)('the cell in reading view', () => {
 	it("keeps Obsidian's own box, with the bar under it, when a block is too long for a cell", async () => {
 		const long = Array.from({ length: 2100 }, (_, index) => `// ${index}`).join('\n');
 		await page.openNote('long.md', fence('java', long));
-		await page.waitForBars(1);
+		// The bar sits after the 2,100 lines, out of reach of the editor, so go straight to reading view.
 		await page.setReadingView(true);
 		await page.waitForBars(1);
 		expect(await page.inView<number>('area.querySelectorAll(".tinker-cell").length')).toBe(0);
