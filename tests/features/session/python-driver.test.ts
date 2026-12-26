@@ -124,6 +124,16 @@ describe('Python driver: errors', () => {
 		expect(messages.at(-1)).toMatchObject({ type: 'done', ok: false });
 	});
 
+	it('numbers lines only by \\n, \\r\\n and \\r, even after other line separators in a string', async () => {
+		const driver = await startReady();
+		const messages = await driver.run('s = "a\u2028b\fc\u0085d"\n\nraise ValueError("bad")');
+		const error = messages.find((message) => message.type === 'error');
+		expect(error).toMatchObject({ kind: 'ValueError', line: 3 });
+		const text = error?.type === 'error' ? error.text : '';
+		expect(text).toContain('File "<block 1>", line 3, in <module>');
+		expect(text).toContain('    raise ValueError("bad")');
+	});
+
 	it('hides the driver frames', async () => {
 		const driver = await startReady();
 		const messages = await driver.run('1 / 0');

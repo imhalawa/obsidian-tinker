@@ -16,6 +16,7 @@ import io
 import json
 import linecache
 import os
+import re
 import sys
 import threading
 import time
@@ -263,7 +264,7 @@ class Session:
 
     def execute(self, code, filename):
         # Tracebacks and inspect.getsource read the block from here.
-        linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
+        linecache.cache[filename] = (len(code), None, split_lines(code), filename)
         plan = plan_block(code, filename)
         statements, tail = plan.statements, plan.tail
         # Compile everything first, so a block that does not compile runs nothing.
@@ -412,6 +413,11 @@ def describe_error(error, filename):
     if isinstance(line, int):
         message["line"] = line
     return message
+
+
+def split_lines(code):
+    """Split like Python numbers lines: only on \\n, \\r\\n and \\r, keeping the endings."""
+    return re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+", code)
 
 
 def main():
