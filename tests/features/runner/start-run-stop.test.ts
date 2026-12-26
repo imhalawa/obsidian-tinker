@@ -52,6 +52,21 @@ describe('startRun stop', () => {
 		expect((await run.result).kind).toBe('stopped');
 	});
 
+	it('lets a later Stop start a new kill after a failed one', async () => {
+		killTree.mockImplementationOnce(() => Promise.resolve(false));
+		killTree.mockImplementationOnce(async (child) => {
+			await realKill(child);
+			return true;
+		});
+		const run = begin();
+		await pause(300);
+		await run.stop();
+		expect(killTree).toHaveBeenCalledTimes(1);
+		await run.stop();
+		expect(killTree).toHaveBeenCalledTimes(2);
+		expect((await run.result).kind).toBe('stopped');
+	});
+
 	it('settles the result when the kill fails', async () => {
 		killTree.mockImplementation(async (child) => {
 			await realKill(child);

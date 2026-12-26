@@ -179,9 +179,12 @@ export function startRun(request: RunRequest, listeners: RunListeners): RunHandl
 		async stop() {
 			if (finished || child.exitCode !== null || child.signalCode !== null) return;
 			stopRequested = true;
-			// One kill only. A failed kill counts as not killed.
-			stopping ??= killTree(child).catch(() => false);
-			await stopping;
+			// Overlapping Stops share one kill. A failed kill counts as not killed.
+			const attempt = (stopping ??= killTree(child).catch(() => false));
+			const killed = await attempt;
+			// If the program is still alive after a failed kill, let the next Stop try again.
+			const alive = child.exitCode === null && child.signalCode === null;
+			if (!killed && alive && stopping === attempt) stopping = undefined;
 		},
 	};
 }
