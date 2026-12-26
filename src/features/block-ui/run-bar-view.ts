@@ -279,9 +279,12 @@ export function createRunBar(context: RunBarContext): RunBar {
 		const closed = running && !session.inputOpen ? ' · input closed' : '';
 		const shownState =
 			state.kind === 'running' && !waiting ? { ...state, waitingForInput: false } : state;
-		const text = describeState(shownState, context.isOlderCode()) + closed;
+		// A running program is of the code in the note. Checking means reading the whole note,
+		// which must not happen for every chunk it prints.
+		const older = state.kind === 'running' ? false : context.isOlderCode();
+		const text = describeState(shownState, older) + closed;
 		// The tick is only a picture, so a screen reader is told in words that the run worked.
-		const worked = state.kind === 'finished' && !context.isOlderCode();
+		const worked = state.kind === 'finished' && !older;
 		const key = `${worked}|${text}`;
 		if (key !== shownStatus) {
 			shownStatus = key;
