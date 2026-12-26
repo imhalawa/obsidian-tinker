@@ -242,6 +242,21 @@ describe('run bar', () => {
 		expect(button('Clear output')).toBeNull();
 	});
 
+	it('stops the block that waits for its turn when Stop is pressed', () => {
+		const { button, calls, waitForTurn } = setup();
+		button('Run')?.click();
+		waitForTurn(true);
+		button('Stop')?.click();
+		expect(calls.stop).toBe(1);
+	});
+
+	it('does not call the output old while the block waits for its turn', () => {
+		const { button, status, waitForTurn } = setup({ olderCode: true });
+		button('Run')?.click();
+		waitForTurn(true);
+		expect(status()).toBe('Waiting for the block before it');
+	});
+
 	it('does not say Finished twice for a run of a session', async () => {
 		const { button, end, status } = setup();
 		button('Run')?.click();

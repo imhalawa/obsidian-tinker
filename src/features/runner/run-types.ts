@@ -36,7 +36,13 @@ export type RunResult =
 	  }
 	| {
 			kind: 'failed-to-start';
-			reason: 'command-not-found' | 'invalid-command' | 'working-directory-missing' | 'other';
+			reason:
+				| 'command-not-found'
+				| 'invalid-command'
+				| 'working-directory-missing'
+				/** A session needs something that is missing. The message says what to install. */
+				| 'requirements'
+				| 'other';
 			message: string;
 			program: string;
 	  };

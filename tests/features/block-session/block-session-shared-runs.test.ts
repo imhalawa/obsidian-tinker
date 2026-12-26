@@ -21,10 +21,12 @@ function setup() {
 		tempRoot: '/t',
 	};
 	const withInterrupt = { value: true };
+	const duringStart: { call: ((given: RunListeners) => void) | null } = { call: null };
 	const session = new BlockSession({
 		start: (_request, given) => {
 			calls.starts++;
 			listeners = given;
+			duringStart.call?.(given);
 			const handle: RunHandle = {
 				workDirectory: '',
 				result: new Promise((resolve) => (finish = resolve)),
@@ -51,6 +53,7 @@ function setup() {
 		starts: () => calls.starts,
 		timers,
 		withInterrupt,
+		duringStart,
 		listeners: () => listeners,
 		setTime: (value: number) => (time = value),
 		end: async (result: RunResult) => {
@@ -122,17 +125,19 @@ describe('BlockSession for a run in a session', () => {
 	});
 
 	it('cannot interrupt a block that waits, or a run that has no interrupt', () => {
-		const { session, request, listeners, calls, withInterrupt } = setup();
+		const { session, request, listeners, calls } = setup();
 		session.run(request);
 		listeners().onWaitingForTurn?.(true);
 		session.interrupt();
 		expect(session.canInterrupt).toBe(false);
 		expect(calls.interrupts).toBe(0);
-		const plain = setup();
-		plain.withInterrupt.value = false;
-		plain.session.run(plain.request);
-		expect(plain.session.canInterrupt).toBe(false);
-		expect(withInterrupt.value).toBe(true);
+	});
+
+	it('cannot interrupt a run that has no interrupt', () => {
+		const { session, request, withInterrupt } = setup();
+		withInterrupt.value = false;
+		session.run(request);
+		expect(session.canInterrupt).toBe(false);
 	});
 
 	it('keeps the run number of a run that ended', async () => {
@@ -175,5 +180,80 @@ describe('BlockSession for a run in a session', () => {
 		listeners().onWaitingForTurn?.(true);
 		session.dispose();
 		expect(calls.stops).toBe(1);
+	});
+
+	it('takes a wait for its turn that arrives while the run starts', () => {
+		const { session, request, duringStart } = setup();
+		duringStart.call = (given) => given.onWaitingForTurn?.(true);
+		session.run(request);
+		expect(session.state).toEqual({ kind: 'waiting' });
+	});
+
+	it('takes a request for input that arrives while the run starts', () => {
+		const { session, request, duringStart } = setup();
+		duringStart.call = (given) => given.onInputRequested?.();
+		session.run(request);
+		expect(session.state).toMatchObject({ kind: 'running', waitingForInput: true });
+	});
+
+	it('takes a note about an ignored interrupt that arrives while the run starts', () => {
+		const { session, request, duringStart } = setup();
+		duringStart.call = (given) => given.onInterruptIgnored?.();
+		session.run(request);
+		expect(session.state).toMatchObject({ kind: 'running', interruptIgnored: true });
+	});
+
+	it('keeps the output that arrives while the run starts', () => {
+		const { session, request, duringStart } = setup();
+		duringStart.call = (given) => given.onOutput('stdout', 'hi\n');
+		session.run(request);
+		expect(session.log.lines()).toEqual([{ stream: 'stdout', text: 'hi' }]);
+	});
+
+	it('does not clear a block that waits for its turn', () => {
+		const { session, request, listeners } = setup();
+		session.run(request);
+		listeners().onWaitingForTurn?.(true);
+		session.clear();
+		expect(session.state).toEqual({ kind: 'waiting' });
+	});
+
+	it('does not restore saved output over a block that waits for its turn', () => {
+		const { session, request, listeners } = setup();
+		session.run(request);
+		listeners().onWaitingForTurn?.(true);
+		session.restore({ lines: [], exitCode: 0, durationMs: 5 });
+		expect(session.state).toEqual({ kind: 'waiting' });
+	});
+
+	it('ignores the late news of a run that was stopped while it waited', async () => {
+		const { session, request, listeners, setTime } = setup();
+		session.run(request);
+		const first = listeners();
+		first.onWaitingForTurn?.(true);
+		await session.stop();
+		session.run(request);
+		setTime(500);
+		first.onWaitingForTurn?.(false);
+		first.onInputRequested?.();
+		first.onInterruptIgnored?.();
+		expect(session.state).toEqual({ kind: 'running', startedAt: 0, waitingForInput: false });
+	});
+
+	it('shows what is missing when the session cannot start', async () => {
+		const { session, request, end } = setup();
+		session.run(request);
+		await end({
+			kind: 'failed-to-start',
+			reason: 'requirements',
+			program: 'java',
+			message: 'Java was not found. Install a JDK.',
+		});
+		expect(session.state).toEqual({
+			kind: 'failed-to-start',
+			reason: 'requirements',
+			program: 'java',
+			message: 'Java was not found. Install a JDK.',
+		});
 	});
 });

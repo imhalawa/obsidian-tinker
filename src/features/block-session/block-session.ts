@@ -55,7 +55,18 @@ export class BlockSession {
 	run(request: RunRequest): void {
 		if (this.disposed || this.active) return;
 		const token = ++this.runs;
+		// A session may report while `start` is still running, so the state is already running then.
 		const current = () => token === this.runs && this.active;
+		const oldLog = this.log;
+		this.log = new OutputLog(read(this.options.maxLines));
+		this.lastOutputOpen = false;
+		this.inputClosed = false;
+		this.emit({ kind: 'cleared' });
+		this.state = {
+			kind: 'running',
+			startedAt: this.options.scheduler.now(),
+			waitingForInput: false,
+		};
 		let handle: RunHandle;
 		try {
 			handle = this.options.start(request, {
@@ -65,6 +76,11 @@ export class BlockSession {
 				onInterruptIgnored: () => current() && this.noteInterruptIgnored(),
 			});
 		} catch (error) {
+			this.runs++;
+			this.cancelWaitingCheck();
+			// The old output stays when nothing could start.
+			this.log = oldLog;
+			this.showLog();
 			this.setState({
 				kind: 'failed-to-start',
 				reason: 'other',
@@ -73,16 +89,10 @@ export class BlockSession {
 			});
 			return;
 		}
-		this.log = new OutputLog(read(this.options.maxLines));
-		this.lastOutputOpen = false;
-		this.inputClosed = false;
-		this.emit({ kind: 'cleared' });
 		this.handle = handle;
-		this.setState({
-			kind: 'running',
-			startedAt: this.options.scheduler.now(),
-			waitingForInput: false,
-		});
+		if (handle.reportsInputRequests) this.cancelWaitingCheck();
+		// Tell the listeners the run began. News that came during `start` may have changed the state.
+		this.setState(this.state);
 		this.finishing = handle.result
 			.catch((error: unknown): RunResult => ({
 				kind: 'failed-to-start',
@@ -122,7 +132,7 @@ export class BlockSession {
 	}
 
 	clear(): void {
-		if (this.state.kind === 'running') return;
+		if (this.active) return;
 		this.log = new OutputLog(read(this.options.maxLines));
 		this.emit({ kind: 'cleared' });
 		this.setState({ kind: 'idle' });
@@ -130,18 +140,23 @@ export class BlockSession {
 
 	/** Shows output saved from an earlier session of the plugin. */
 	restore(saved: SavedRun): void {
-		if (this.state.kind === 'running') return;
+		if (this.active) return;
 		this.log = new OutputLog(read(this.options.maxLines));
 		for (const line of saved.lines) {
 			if (line.stream === 'input') this.log.writeInput(line.text);
 			else this.log.write(line.stream, `${line.text}\n`);
 		}
+		this.showLog();
+		this.setState(restoredState(saved));
+	}
+
+	/** Sends the whole log to the listeners, after telling them to start over. */
+	private showLog(): void {
 		this.emit({ kind: 'cleared' });
 		for (const line of this.log.lines()) {
 			if (line.stream === 'input') this.emit({ kind: 'input', text: line.text });
 			else this.emit({ kind: 'output', stream: line.stream, text: `${line.text}\n` });
 		}
-		this.setState(restoredState(saved));
 	}
 
 	/** Resolves when the current run has been fully recorded. */
