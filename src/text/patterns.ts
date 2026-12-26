@@ -17,7 +17,7 @@ export const unfinishedEscapeCode = new RegExp(`${escapeCharacter}(?:\\[[0-?]*[ 
  * three or more fence characters, the rest.
  */
 export const openingFenceLine =
-	/^((?:[ \t]|>[ \t]?)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\r]*)$/;
+	/^((?:[ \t]|>)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\r]*)$/;
 
 /** A line that starts a list item: indent, the bullet or number, the white space after it. */
 export const listMarkerLine = /^([ \t]*)([-+*]|\d{1,9}[.)])([ \t]+|$)/;

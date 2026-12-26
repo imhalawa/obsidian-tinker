@@ -203,4 +203,8 @@ describe('findFences', () => {
 	it('does not find fences inside an unclosed fence of another kind', () => {
 		expect(findFences('~~~\n```js\nx\n```')).toEqual([]);
 	});
+
+	it('gives up quickly on a long run of quote markers that has no fence', () => {
+		expect(findFences(`${'> '.repeat(40)}text`)).toEqual([]);
+	});
 });
