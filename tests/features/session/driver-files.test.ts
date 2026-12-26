@@ -47,6 +47,14 @@ describe('writeDriverFile', () => {
 		await Promise.all([first.remove(), second.remove()]);
 	});
 
+	it('makes the temp root when it does not exist yet', async () => {
+		const root = join(tempRoot, 'not', 'there', 'yet');
+		const written = await writeDriverFile('python', root);
+		expect(dirname(written.folder)).toBe(root);
+		expect(existsSync(written.path)).toBe(true);
+		await written.remove();
+	});
+
 	it('removes the whole folder, and may be asked twice', async () => {
 		const written = await writeDriverFile('java', tempRoot);
 		await written.remove();

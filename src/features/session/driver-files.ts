@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import javaDriverText from './drivers/TinkerShell.java';
@@ -30,6 +30,7 @@ export async function writeDriverFile(
 	language: SessionLanguage,
 	tempRoot: string = tmpdir(),
 ): Promise<DriverFile> {
+	await mkdir(tempRoot, { recursive: true });
 	const folder = await mkdtemp(join(tempRoot, 'tinker-session-'));
 	const path = join(folder, driverFileNames[language]);
 	try {
