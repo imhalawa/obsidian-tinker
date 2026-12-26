@@ -42,6 +42,7 @@ import jdk.jshell.MethodSnippet;
 import jdk.jshell.Snippet;
 import jdk.jshell.SnippetEvent;
 import jdk.jshell.SourceCodeAnalysis;
+import jdk.jshell.TypeDeclSnippet;
 import jdk.jshell.UnresolvedReferenceException;
 import jdk.jshell.VarSnippet;
 
@@ -893,6 +894,230 @@ public final class TinkerShell {
         }
     }
 
+    /** Finds out which block is a whole program, and what to call to run it. */
+    static final class Programs {
+        private Programs() {
+        }
+
+        /** The line (from 1) of a `package` declaration that opens the code, or 0 when there is none. */
+        static int packageLine(String code) {
+            int i = 0;
+            int line = 1;
+            int n = code.length();
+            while (i < n) {
+                char c = code.charAt(i);
+                if (c == '\n') {
+                    line++;
+                    i++;
+                } else if (Character.isWhitespace(c)) {
+                    i++;
+                } else if (code.startsWith("//", i)) {
+                    while (i < n && code.charAt(i) != '\n') {
+                        i++;
+                    }
+                } else if (code.startsWith("/*", i)) {
+                    int end = code.indexOf("*/", i + 2);
+                    int stop = end < 0 ? n : end + 2;
+                    for (int k = i; k < stop; k++) {
+                        if (code.charAt(k) == '\n') {
+                            line++;
+                        }
+                    }
+                    i = stop;
+                } else {
+                    boolean word = code.startsWith("package", i);
+                    int after = i + "package".length();
+                    boolean whole = after >= n || !Character.isJavaIdentifierPart(code.charAt(after));
+                    return word && whole ? line : 0;
+                }
+            }
+            return 0;
+        }
+
+        /**
+         * The call that runs the program of a block, or null when the block is not a program. A program
+         * has only imports, types and methods, and either one loose `main` or a last type with a
+         * `public static void main(String[])`.
+         */
+        static Piece mainCall(List<Snippet> defined, String code, List<Piece> pieces) {
+            if (defined.isEmpty()) {
+                return null;
+            }
+            for (Snippet snippet : defined) {
+                Snippet.Kind kind = snippet.kind();
+                if (kind != Snippet.Kind.IMPORT && kind != Snippet.Kind.TYPE_DECL
+                        && kind != Snippet.Kind.METHOD) {
+                    return null;
+                }
+            }
+            TypeDeclSnippet lastType = null;
+            String lastTypeSource = null;
+            List<MethodSnippet> mains = new ArrayList<>();
+            for (int i = 0; i < defined.size(); i++) {
+                Snippet snippet = defined.get(i);
+                if (snippet instanceof TypeDeclSnippet) {
+                    lastType = (TypeDeclSnippet) snippet;
+                    lastTypeSource = snippet.source();
+                } else if (snippet instanceof MethodSnippet && ((MethodSnippet) snippet).name().equals("main")) {
+                    mains.add((MethodSnippet) snippet);
+                }
+            }
+            int mainLine = mainLine(lastTypeSource, pieces, lastType);
+            boolean classic = lastType != null && mainLine > 0;
+            if (classic && mains.isEmpty()) {
+                return new Piece(lastType.name() + ".main(new String[0]);", mainLine);
+            }
+            if (!classic && mains.size() == 1) {
+                MethodSnippet main = mains.get(0);
+                String signature = main.signature().replace("java.lang.", "").replace(" ", "");
+                int line = lineOf(pieces, main);
+                if (signature.equals("()void")) {
+                    return new Piece("main();", line);
+                }
+                if (signature.equals("(String[])void") || signature.equals("(String...)void")) {
+                    return new Piece("main(new String[0]);", line);
+                }
+            }
+            return null;
+        }
+
+        /** The line of the block where main of the type starts, or 0 when the type has no classic main. */
+        private static int mainLine(String source, List<Piece> pieces, TypeDeclSnippet type) {
+            if (source == null) {
+                return 0;
+            }
+            int offset = classicMain(source);
+            if (offset < 0) {
+                return 0;
+            }
+            int line = lineOf(pieces, type);
+            for (int i = 0; i < offset; i++) {
+                if (source.charAt(i) == '\n') {
+                    line++;
+                }
+            }
+            return line;
+        }
+
+        /** The line of the block where the snippet starts, or 1 when it cannot be found. */
+        private static int lineOf(List<Piece> pieces, Snippet snippet) {
+            String wanted = snippet.source().strip();
+            for (Piece piece : pieces) {
+                if (piece.source.strip().equals(wanted)) {
+                    return piece.startLine;
+                }
+            }
+            return 1;
+        }
+
+        /**
+         * Where `static void main(String[] ...)` starts in the source of a type, as an offset, or -1.
+         * Only members of the type itself count, not those of nested types, comments or strings.
+         */
+        static int classicMain(String source) {
+            String masked = mask(source);
+            int depth = 0;
+            int memberStart = 0;
+            for (int i = 0; i < masked.length(); i++) {
+                char c = masked.charAt(i);
+                if (c == '{') {
+                    depth++;
+                    if (depth == 1) {
+                        memberStart = i + 1;
+                    }
+                } else if (c == '}') {
+                    depth--;
+                } else if (c == ';' && depth == 1) {
+                    memberStart = i + 1;
+                } else if (c == '(' && depth == 1) {
+                    int close = masked.indexOf(')', i);
+                    if (close < 0) {
+                        return -1;
+                    }
+                    String head = masked.substring(memberStart, i);
+                    if (head.matches("(?s).*\\bstatic\\b.*\\bvoid\\s+main\\s*")
+                            && stringArray(masked.substring(i + 1, close))) {
+                        return memberStart + firstNonSpace(head);
+                    }
+                    i = close;
+                }
+            }
+            return -1;
+        }
+
+        private static int firstNonSpace(String text) {
+            int i = 0;
+            while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
+                i++;
+            }
+            return i;
+        }
+
+        private static boolean stringArray(String parameters) {
+            String text = parameters.replaceAll("@\\w+(\\([^)]*\\))?", " ").replaceAll("\\bfinal\\b", " ")
+                    .replaceAll("\\s*(\\[|\\]|\\.\\.\\.)\\s*", "$1").strip();
+            return text.matches("(java\\.lang\\.)?String(\\[\\]|\\.\\.\\.)\\s*[\\w$]+")
+                    || text.matches("(java\\.lang\\.)?String\\s+[\\w$]+\\[\\]");
+        }
+
+        /** The source with comments, strings and characters blanked out (same length, same lines). */
+        static String mask(String source) {
+            StringBuilder out = new StringBuilder(source.length());
+            int i = 0;
+            int n = source.length();
+            while (i < n) {
+                char c = source.charAt(i);
+                if (source.startsWith("//", i)) {
+                    while (i < n && source.charAt(i) != '\n') {
+                        out.append(' ');
+                        i++;
+                    }
+                } else if (source.startsWith("/*", i)) {
+                    int end = source.indexOf("*/", i + 2);
+                    int stop = end < 0 ? n : end + 2;
+                    blank(out, source, i, stop);
+                    i = stop;
+                } else if (source.startsWith("\"\"\"", i)) {
+                    int end = textBlockEnd(source, i + 3);
+                    blank(out, source, i, end);
+                    i = end;
+                } else if (c == '"' || c == '\'') {
+                    int stop = i + 1;
+                    while (stop < n && source.charAt(stop) != c && source.charAt(stop) != '\n') {
+                        stop += source.charAt(stop) == '\\' ? 2 : 1;
+                    }
+                    stop = Math.min(n, stop + 1);
+                    blank(out, source, i, stop);
+                    i = stop;
+                } else {
+                    out.append(c);
+                    i++;
+                }
+            }
+            return out.toString();
+        }
+
+        private static int textBlockEnd(String source, int from) {
+            int i = from;
+            while (i < source.length()) {
+                if (source.charAt(i) == '\\') {
+                    i += 2;
+                } else if (source.startsWith("\"\"\"", i)) {
+                    return i + 3;
+                } else {
+                    i++;
+                }
+            }
+            return source.length();
+        }
+
+        private static void blank(StringBuilder out, String source, int from, int to) {
+            for (int k = from; k < to; k++) {
+                out.append(source.charAt(k) == '\n' ? '\n' : ' ');
+            }
+        }
+    }
+
     /** One jshell with its remote process. Every block runs in it, so definitions stay. */
     static final class Session {
         private final Output output;
@@ -902,6 +1127,10 @@ public final class TinkerShell {
         /** Guards the fields below, which the thread that reads messages and the thread that runs blocks share. */
         private final Object state = new Object();
         private boolean running;
+        /** The snippets the running block defined, in order. Used by the thread that runs blocks only. */
+        private final List<Snippet> defined = new ArrayList<>();
+        /** Snippets that used something not defined yet. A later snippet of the block may define it. */
+        private final List<Snippet> waiting = new ArrayList<>();
         private boolean interrupted;
         private boolean killed;
         private int generation;
@@ -993,19 +1222,41 @@ public final class TinkerShell {
                 generation++;
             }
             try {
+                int packageLine = Programs.packageLine(code);
+                if (packageLine > 0) {
+                    refusePackage(code, packageLine);
+                    return false;
+                }
                 List<Piece> pieces = split(code);
+                defined.clear();
+                waiting.clear();
                 for (int i = 0; i < pieces.size(); i++) {
                     if (!evaluate(number, pieces.get(i), i == pieces.size() - 1)) {
                         return false;
                     }
                 }
-                return true;
+                warnAboutWaiting();
+                Piece call = Programs.mainCall(defined, code, pieces);
+                return call == null || evaluate(number, call, false);
             } finally {
+                if (!waiting.isEmpty()) {
+                    warnAboutWaiting();
+                }
                 synchronized (state) {
                     running = false;
                     input.discard();
                 }
             }
+        }
+
+        /** A block with a package line cannot run here. Nothing of it is evaluated. */
+        private void refusePackage(String code, int line) {
+            String[] lines = code.split("\n", -1);
+            String shown = lines[line - 1].strip();
+            output.send(Json.object("type", "error", "kind", "PackageNotSupported", "line", line, "text",
+                    "Tinker cannot run a block with a package line, like \"" + shown + "\". "
+                            + "It runs the code of a block as it is, without packages. "
+                            + "Remove that line and run the block again."));
         }
 
         private boolean isInterrupted() {
@@ -1189,12 +1440,13 @@ public final class TinkerShell {
             }
             if (own.status() == Snippet.Status.RECOVERABLE_DEFINED
                     || own.status() == Snippet.Status.RECOVERABLE_NOT_DEFINED) {
-                warnAboutMissing(own.snippet());
+                waiting.add(own.snippet());
             }
             if (own.exception() != null) {
                 reportException(number, piece, own.exception());
                 return false;
             }
+            defined.add(own.snippet());
             if (last && own.value() != null && showsValue(own.snippet())) {
                 output.send(Json.object("type", "value", "bundle",
                         Map.of("text/plain", Values.format(own.value()))));
@@ -1366,6 +1618,22 @@ public final class TinkerShell {
         }
 
         // ------------------------------------------------------------- warnings
+
+        /** After the block: say what is still missing for the snippets that waited for it. */
+        private void warnAboutWaiting() {
+            List<Snippet> snippets = new ArrayList<>(waiting);
+            waiting.clear();
+            if (wasKilled() || ended.get()) {
+                return;
+            }
+            for (Snippet snippet : snippets) {
+                Snippet.Status status = shell.status(snippet);
+                if (status == Snippet.Status.RECOVERABLE_DEFINED
+                        || status == Snippet.Status.RECOVERABLE_NOT_DEFINED) {
+                    warnAboutMissing(snippet);
+                }
+            }
+        }
 
         /** A method or class that uses something not defined yet is saved. Say what is missing. */
         private void warnAboutMissing(Snippet snippet) {
