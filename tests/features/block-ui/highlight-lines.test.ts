@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { highlightLines, type Highlighter } from '../../../src/features/block-ui/highlighter';
+
+const plain = (...lines: string[]) => lines.map((text) => (text ? [{ text, classes: [] }] : []));
+
+describe('highlightLines', () => {
+	it('gives every line of the code, empty ones too', () => {
+		expect(highlightLines('a\n\nb', 'python', null)).toEqual(plain('a', '', 'b'));
+	});
+
+	it('gives one empty line for empty code', () => {
+		expect(highlightLines('', 'python', null)).toEqual([[]]);
+	});
+
+	it('shows plain code when the language has no grammar', () => {
+		const highlighter: Highlighter = { tokenize: () => null };
+		expect(highlightLines('x = 1', 'brainfuck', highlighter)).toEqual(plain('x = 1'));
+	});
+
+	it('shows plain code when the highlighter fails', () => {
+		const highlighter: Highlighter = {
+			tokenize: () => {
+				throw new Error('broken grammar');
+			},
+		};
+		expect(highlightLines('x = 1', 'python', highlighter)).toEqual(plain('x = 1'));
+	});
+
+	it('names the classes of a token and keeps the text around it', () => {
+		const highlighter: Highlighter = {
+			tokenize: () => [{ types: ['keyword'], content: ['def'] }, ' f'],
+		};
+		expect(highlightLines('def f', 'python', highlighter)).toEqual([
+			[
+				{ text: 'def', classes: ['tinker-tok-keyword'] },
+				{ text: ' f', classes: [] },
+			],
+		]);
+	});
+
+	it('gives a token with an alias both classes, and nested tokens all of theirs', () => {
+		const highlighter: Highlighter = {
+			tokenize: () => [
+				{
+					types: ['string', 'triple-quoted-string'],
+					content: ['"', { types: ['interpolation'], content: ['x'] }],
+				},
+			],
+		};
+		expect(highlightLines('"x', 'python', highlighter)).toEqual([
+			[
+				{ text: '"', classes: ['tinker-tok-string', 'tinker-tok-triple-quoted-string'] },
+				{
+					text: 'x',
+					classes: [
+						'tinker-tok-string',
+						'tinker-tok-triple-quoted-string',
+						'tinker-tok-interpolation',
+					],
+				},
+			],
+		]);
+	});
+
+	it('cuts a token that runs over several lines, each line keeping its colour', () => {
+		const highlighter: Highlighter = {
+			tokenize: () => ['a ', { types: ['string'], content: ['"""one\ntwo"""'] }],
+		};
+		expect(highlightLines('a """one\ntwo"""', 'python', highlighter)).toEqual([
+			[
+				{ text: 'a ', classes: [] },
+				{ text: '"""one', classes: ['tinker-tok-string'] },
+			],
+			[{ text: 'two"""', classes: ['tinker-tok-string'] }],
+		]);
+	});
+});

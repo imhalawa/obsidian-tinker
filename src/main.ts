@@ -18,6 +18,7 @@ import { parseSettings, type TinkerSettings } from './features/settings';
 import { TinkerSettingTab } from './features/settings/settings-tab';
 import { windowScheduler } from './obsidian-adapter/scheduler';
 import { setHoverTooltip } from './obsidian-adapter/tooltip';
+import { loadHighlighter } from './obsidian-adapter/highlighter';
 import { vaultFolder } from './obsidian-adapter/vault-folder';
 
 export default class TinkerPlugin extends Plugin {
@@ -68,6 +69,7 @@ export default class TinkerPlugin extends Plugin {
 			directory: this.directory,
 			getSettings: () => this.settings,
 			setTooltip: setHoverTooltip,
+			loadHighlighter,
 			onSettingsChange: (listener) => {
 				this.settingListeners.add(listener);
 				return () => void this.settingListeners.delete(listener);

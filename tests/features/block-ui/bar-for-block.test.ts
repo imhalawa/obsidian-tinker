@@ -42,6 +42,7 @@ function setup(saved: Record<string, unknown> = {}) {
 		directory,
 		getSettings: () => settings,
 		setTooltip: () => undefined,
+		loadHighlighter: () => Promise.resolve(null),
 		onSettingsChange: (listener) => {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
