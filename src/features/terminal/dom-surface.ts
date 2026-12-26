@@ -27,6 +27,13 @@ const cutMarker = '…';
 const escapeRest = /^[0-?]*[ -/]*/;
 const escapeFinal = /^[@-~]/;
 
+/** True when cutting the text at `index` would split a surrogate pair. */
+function splitsPair(text: string, index: number): boolean {
+	const before = text.charCodeAt(index - 1);
+	const after = text.charCodeAt(index);
+	return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
 /** Shows program output as lines of text in an element the plugin owns. */
 export function createDomSurface(
 	container: HTMLElement,
@@ -108,14 +115,15 @@ export function createDomSurface(
 		if (line.cut) return;
 		const room = maxLineLength - line.length;
 		const cut = text.length > room;
+		const kept = cut ? room - (splitsPair(text, room) ? 1 : 0) : text.length;
 		const span = document.createElement('span');
 		span.className =
 			stream === 'stderr' ? 'tinker-stderr' : stream === 'input' ? 'tinker-input-echo' : '';
 		span.textContent =
-			room <= 0 ? cutMarker : cut ? `${text.slice(0, room)}${cutMarker}` : text;
+			room <= 0 ? cutMarker : cut ? `${text.slice(0, kept)}${cutMarker}` : text;
 		line.element.append(span);
 		line.cut = cut || room <= 0;
-		line.length += cut ? room : room <= 0 ? 0 : text.length;
+		line.length += cut ? kept : room <= 0 ? 0 : text.length;
 	};
 
 	const stickToBottom = () => root.scrollTop + root.clientHeight >= root.scrollHeight - 4;

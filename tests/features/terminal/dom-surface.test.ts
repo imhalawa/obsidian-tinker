@@ -145,6 +145,14 @@ describe('DOM output surface', () => {
 		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcde…');
 	});
 
+	it('does not split an emoji when it cuts a line', () => {
+		const container = document.createElement('div');
+		document.body.append(container);
+		const surface = createDomSurface(container, { maxLines: 10, maxLineLength: 5 });
+		surface.write('stdout', 'abcd😀');
+		expect(container.querySelector('.tinker-line')?.textContent).toBe('abcd…');
+	});
+
 	it('keeps a pending carriage return when typed input is echoed', () => {
 		const { surface, lines } = setup();
 		surface.write('stdout', 'Progress 10%\r');
