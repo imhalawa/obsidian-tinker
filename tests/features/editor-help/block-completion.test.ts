@@ -146,17 +146,26 @@ describe('blockCompletion', () => {
 						{ label: 'pr_unranked' },
 						{ label: 'pr_first', rank: 2 },
 						{ label: 'pr_earlier', rank: 1 },
-						{ label: 'PR_second', rank: 2 },
+						{ label: 'pr_second', rank: 2 },
 					],
 				}),
 		};
 		const result = await ask(stateWith('```python\npr\n```', source), 12);
 		expect(result?.options.map((option) => option.label)).toEqual([
 			'pr_first',
-			'PR_second',
+			'pr_second',
 			'pr_earlier',
 			'pr_keyword',
 			'pr_unranked',
+		]);
+	});
+
+	it('lists a match in the typed case before a higher rank', async () => {
+		const text = '```python\nprint = 1\n```\n```python\nPrint = 2\npr\n```';
+		const result = await ask(stateWith(text), text.lastIndexOf('pr') + 2);
+		expect(result?.options.map((option) => option.label).slice(0, 2)).toEqual([
+			'print',
+			'Print',
 		]);
 	});
 

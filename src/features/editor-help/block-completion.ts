@@ -12,7 +12,7 @@ import { keymap } from '@codemirror/view';
 import { findFences, type Fence } from '../blocks';
 import type { LanguageEntry } from '../language-map';
 import { blockContext } from './block-context';
-import type { CompletionSource } from './completion-source';
+import type { CompletionItem, CompletionSource } from './completion-source';
 
 export interface BlockCompletionSettings {
 	languages: readonly LanguageEntry[];
@@ -76,9 +76,13 @@ export function blockCompletion(getSettings: () => BlockCompletionSettings): Ext
 		const { wordFrom, wordTo, ...request } = found;
 		const answer = await source.complete({ ...request, explicit: context.explicit });
 		if (!answer || answer.items.length === 0 || context.aborted) return null;
-		// filter: false also makes CodeMirror list the options as given, without boost. The sort
-		// is stable, so equal ranks keep the order of the source.
-		const ranked = [...answer.items].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0));
+		// filter: false also makes CodeMirror list the options as given, without boost. Matches in
+		// the typed case come first, then higher ranks. The sort is stable.
+		const prefix = context.state.sliceDoc(wordFrom, context.pos);
+		const exact = (item: CompletionItem) => Number(item.label.startsWith(prefix));
+		const ranked = [...answer.items].sort(
+			(a, b) => exact(b) - exact(a) || (b.rank ?? 0) - (a.rank ?? 0),
+		);
 		const options = ranked.map((item): Completion => ({
 			label: item.label,
 			detail: item.detail,
