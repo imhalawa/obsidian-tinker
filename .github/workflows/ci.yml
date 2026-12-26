@@ -33,7 +33,7 @@ jobs:
                   code=true
                   if [ "$EVENT" = pull_request ]; then
                       # Read the list first, so a failing git command fails the step instead of passing as docs only.
-                      files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+                      files=$(git -c core.quotepath=false diff --name-only --no-renames "$BASE...$HEAD")
                       if ! printf '%s\n' "$files" | grep -Evq '^(docs/|\.claude/|[^/]*\.md$)'; then
                           code=false
                       fi
