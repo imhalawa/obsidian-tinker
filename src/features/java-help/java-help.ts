@@ -141,7 +141,15 @@ export function createJavaHelp(options: JavaHelpOptions): JavaHelp {
 	}
 
 	async function start(transport: Transport): Promise<LspClient> {
-		const client = createLspClient(transport);
+		const client = createLspClient({
+			...transport,
+			// A transport has one close handler, so the connection is forgotten here too.
+			onClose: (handler) =>
+				transport.onClose(() => {
+					if (connection?.transport === transport) connection = undefined;
+					handler();
+				}),
+		});
 		client.onNotification('textDocument/publishDiagnostics', (params) => {
 			const published = parsePublishedDiagnostics(params);
 			if (!published) return;

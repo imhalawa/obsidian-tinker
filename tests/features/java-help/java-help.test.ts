@@ -18,6 +18,7 @@ interface HelperOptions {
 /** The helper's end of one connection: it records what arrives and answers initialize. */
 function fakeHelper(options: HelperOptions = {}) {
 	let receive: (message: string) => void = () => undefined;
+	let closed: () => void = () => undefined;
 	const sent: Message[] = [];
 	const transport: Transport = {
 		send(text) {
@@ -48,7 +49,7 @@ function fakeHelper(options: HelperOptions = {}) {
 			}
 		},
 		onMessage: (handler) => (receive = handler),
-		onClose: () => undefined,
+		onClose: (handler) => (closed = handler),
 		close: () => undefined,
 	};
 	const publish = (uri: string, version: number, messages: string[]) => {
@@ -67,7 +68,9 @@ function fakeHelper(options: HelperOptions = {}) {
 	};
 	/** What was sent about documents, without the start of the connection. */
 	const documentMessages = () => sent.filter((message) => !message.method.startsWith('init'));
-	return { transport, sent, publish, documentMessages };
+	/** The process ends, as after the idle stop. */
+	const stop = () => closed();
+	return { transport, sent, publish, documentMessages, stop };
 }
 
 const ok: JavaCheckResult = { status: 'ok', path: '/jdk/bin/java', major: 25 };
@@ -496,6 +499,19 @@ describe('Java hover and signature help', () => {
 
 		expect(checked).toEqual([]);
 		expect(hosts).toEqual([]);
+	});
+
+	it('asks nothing for such a hover after the helper has stopped', async () => {
+		const { errors, document, helper, restart } = setup({ completion: hover });
+		document.check(first);
+		await settle();
+		helper().stop();
+		// What the host would start next.
+		restart();
+
+		await expect(errors.hover(request, { start: false })).resolves.toBeNull();
+
+		expect(helper().sent).toEqual([]);
 	});
 
 	it('answers such a hover once an edit has started Java', async () => {
