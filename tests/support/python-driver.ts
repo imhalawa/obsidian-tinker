@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createLineSplitter, encodeMessage, parseMessage } from '../../src/features/session';
 import type { FromDriverMessage, ToDriverMessage } from '../../src/features/session';
 
-const driverPath = join(
+export const driverPath = join(
 	import.meta.dirname,
 	'..',
 	'..',
@@ -39,8 +39,8 @@ export function pythonCommand(): string {
 	return process.platform === 'win32' ? 'python' : 'python3';
 }
 
-export function startPythonDriver(): PythonDriver {
-	const child: ChildProcessWithoutNullStreams = spawn(pythonCommand(), [driverPath], {
+export function startPythonDriver(scriptPath: string = driverPath): PythonDriver {
+	const child: ChildProcessWithoutNullStreams = spawn(pythonCommand(), [scriptPath], {
 		stdio: ['pipe', 'pipe', 'pipe'],
 		windowsHide: true,
 	});

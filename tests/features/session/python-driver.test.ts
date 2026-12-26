@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FromDriverMessage } from '../../../src/features/session';
-import { startPythonDriver, type PythonDriver } from '../../support/python-driver';
+import { driverPath, startPythonDriver, type PythonDriver } from '../../support/python-driver';
 
 const started: PythonDriver[] = [];
 afterEach(async () => {
@@ -55,6 +58,26 @@ describe('Python driver: running blocks', () => {
 		const messages = await driver.run('import sys\nsys.path[0]');
 		expect(valuesOf(messages)).toEqual([{ 'text/plain': "''" }]);
 	});
+
+	// Symlinks need privileges on Windows, so this case runs on other systems only.
+	it.skipIf(process.platform === 'win32')(
+		'imports from the working folder first when the driver runs through a symlink',
+		async () => {
+			const folder = mkdtempSync(join(tmpdir(), 'tinker-driver-'));
+			try {
+				const link = join(folder, 'driver.py');
+				symlinkSync(driverPath, link);
+				const driver = startPythonDriver(link);
+				started.push(driver);
+				await driver.waitFor((message) => message.type === 'ready');
+				const messages = await driver.run('import sys\nsys.path[0]');
+				expect(valuesOf(messages)).toEqual([{ 'text/plain': "''" }]);
+			} finally {
+				await Promise.all(started.splice(0).map((driver) => driver.stop()));
+				rmSync(folder, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it('keeps the last value in an underscore', async () => {
 		const driver = await startReady();

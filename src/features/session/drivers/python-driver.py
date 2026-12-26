@@ -425,8 +425,14 @@ def split_lines(code):
 
 def main():
     # Imports in a block should find files in the working folder, as in a REPL.
-    here = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else None
-    if sys.path and here is not None and sys.path[0] == here:
+    # Compare real, case-normalized paths: the folder may be a symlink or differently cased.
+    here = os.path.dirname(os.path.realpath(__file__)) if "__file__" in globals() else None
+    if (
+        sys.path
+        and here is not None
+        and sys.path[0] != ""
+        and os.path.normcase(os.path.realpath(sys.path[0])) == os.path.normcase(here)
+    ):
         sys.path[0] = ""
     protocol = Protocol(sys.stdin.buffer, sys.stdout.buffer, sys.stderr)
     session = Session(protocol)
