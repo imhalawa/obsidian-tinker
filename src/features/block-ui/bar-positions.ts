@@ -1,4 +1,4 @@
-import { findFences } from '../blocks';
+import { fencesOf } from './fence-cache';
 import { findLanguage, type LanguageEntry } from '../language-map';
 
 export interface BarPosition {
@@ -25,7 +25,7 @@ function lineEndOffsets(note: string): number[] {
 /** Where run bars go in a note. Pure: text in, offsets out. */
 export function barPositions(note: string, languages: readonly LanguageEntry[]): BarPosition[] {
 	const lineEnds = lineEndOffsets(note);
-	return findFences(note).flatMap((fence, index) => {
+	return fencesOf(note).flatMap((fence, index) => {
 		const entry = findLanguage(languages, fence.language);
 		const afterOffset = lineEnds[fence.closeLine];
 		return entry && afterOffset !== undefined

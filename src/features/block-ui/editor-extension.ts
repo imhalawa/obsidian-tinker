@@ -5,7 +5,7 @@ import { findFences } from '../blocks';
 import { barPositions } from './bar-positions';
 import type { BarDependencies } from './bar-dependencies';
 import { createBarForBlock } from './bar-for-block';
-import { createLineNumberExtension } from './line-number-extension';
+import { createLineNumberExtension, createLineNumberRefresh } from './line-number-extension';
 import type { RunBar } from './run-bar-view';
 
 /** Bars by their element. CodeMirror may keep the element but swap in an equal widget. */
@@ -85,6 +85,7 @@ export function createEditorExtension(dependencies: BarDependencies): Extension 
 			() => dependencies.getSettings(),
 			(state) => pathOf(state) !== undefined,
 		),
+		createLineNumberRefresh((listener) => dependencies.onSettingsChange(listener)),
 	];
 }
 

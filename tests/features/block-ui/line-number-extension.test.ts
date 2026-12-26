@@ -1,7 +1,10 @@
+// @vitest-environment happy-dom
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
+import { EditorView } from '@codemirror/view';
 import {
 	createLineNumberExtension,
+	createLineNumberRefresh,
 	numberedLineDecorations,
 } from '../../../src/features/block-ui/line-number-extension';
 import { parseSettings } from '../../../src/features/settings';
@@ -73,6 +76,42 @@ describe('numberedLineDecorations', () => {
 
 		it('leaves an editor that has no note alone', () => {
 			expect(count(false)).toBe(0);
+		});
+	});
+
+	describe('when the settings change', () => {
+		const attributeOf = (view: EditorView) => {
+			const line = view.dom.ownerDocument.querySelector('.tinker-code-line');
+			return line?.getAttribute('data-tinker-line') ?? null;
+		};
+
+		it('redraws the numbers without rebuilding the editor', () => {
+			const settings = parseSettings({}, 'linux');
+			let listener = () => {};
+			const field = createLineNumberExtension(
+				() => settings,
+				() => true,
+			);
+			const parent = document.createElement('div');
+			document.body.append(parent);
+			const view = new EditorView({
+				doc: note,
+				parent,
+				extensions: [
+					field,
+					createLineNumberRefresh((onChange) => {
+						listener = onChange;
+						return () => {
+							listener = () => {};
+						};
+					}),
+				],
+			});
+			expect(attributeOf(view)).toBe('1');
+			settings.showLineNumbers = false;
+			listener();
+			expect(attributeOf(view)).toBeNull();
+			view.destroy();
 		});
 	});
 });
