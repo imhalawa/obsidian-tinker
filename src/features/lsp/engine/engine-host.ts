@@ -79,6 +79,13 @@ function requestIdOf(message: string): RequestId | undefined {
 	return isRequestId(parsed.id) ? parsed.id : undefined;
 }
 
+/** Whether the client is telling the engine to end. */
+function isExitNotification(message: string): boolean {
+	const parsed = parse(message);
+	if (typeof parsed !== 'object' || parsed === null || 'id' in parsed) return false;
+	return 'method' in parsed && parsed.method === 'exit';
+}
+
 /** The id of a response the client accepts, or undefined for anything else. */
 function responseIdOf(message: string): RequestId | undefined {
 	const parsed = parse(message);
@@ -178,6 +185,8 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		});
 		return {
 			send(message) {
+				// Before the send: the engine may close while it is being told to.
+				if (isExitNotification(message)) deliberate = true;
 				inner.send(message);
 				const id = requestIdOf(message);
 				if (id !== undefined && activeEngine === inner) {

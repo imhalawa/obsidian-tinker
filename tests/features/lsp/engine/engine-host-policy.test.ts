@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Transport } from '../../../../src/features/lsp/client';
+import { createLspClient, type Transport } from '../../../../src/features/lsp/client';
 import {
 	createEngineHost,
 	EngineUnavailableError,
@@ -26,6 +26,21 @@ class FakeTransport implements Transport {
 	}
 	crash() {
 		this.closeHandler?.();
+	}
+}
+
+/** Answers shutdown, and ends by itself once it is told to exit, as a language server does. */
+class ExitingTransport extends FakeTransport {
+	private messageHandler: ((message: string) => void) | undefined;
+	override onMessage(handler?: (message: string) => void) {
+		this.messageHandler = handler;
+	}
+	override send(message: string) {
+		const { id, method } = JSON.parse(message) as { id?: number; method: string };
+		if (method === 'shutdown') {
+			this.messageHandler?.(JSON.stringify({ jsonrpc: '2.0', id, result: null }));
+		}
+		if (method === 'exit') this.crash();
 	}
 }
 
@@ -207,6 +222,25 @@ describe('createEngineHost crash limit', () => {
 		}
 		await host.use();
 		expect(transports).toHaveLength(4);
+	});
+
+	it('does not count an engine that exits after the client told it to as a crash', async () => {
+		let starts = 0;
+		const host = createEngineHost({
+			start: () => {
+				starts += 1;
+				return new ExitingTransport();
+			},
+			idleMs: 1000,
+			requestTimeoutMs: 1000,
+			timers: fakeClock().timers,
+			crashLimit: { crashes: 2, withinMs: 60_000 },
+		});
+		for (let round = 0; round < 2; round++) {
+			await createLspClient(await host.use()).shutdown();
+		}
+		await host.use();
+		expect(starts).toBe(3);
 	});
 
 	it('counts two failed starts as crashes', async () => {
