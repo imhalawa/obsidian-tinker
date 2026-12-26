@@ -1,4 +1,4 @@
-import { withoutTrailingCarriageReturn } from '../../text';
+import { splitLines } from '../../text';
 import { findFences } from '../blocks';
 import { findLanguage, type LanguageEntry } from '../language-map';
 
@@ -18,8 +18,7 @@ export interface SectionBlock {
 	code: string;
 }
 
-const normalized = (text: string) =>
-	text.split('\n').map(withoutTrailingCarriageReturn).join('\n').trimEnd();
+const normalized = (text: string) => splitLines(text).join('\n').trimEnd();
 
 /**
  * The lines of the section. Obsidian documents `text` as the text of the section, but in practice
@@ -27,7 +26,7 @@ const normalized = (text: string) =>
  */
 export function sectionLines(section: Section): string {
 	const text = section.text.trimEnd();
-	const lines = text.split('\n');
+	const lines = splitLines(text);
 	const span = section.lineEnd - section.lineStart + 1;
 	return lines.length > span
 		? lines.slice(section.lineStart, section.lineEnd + 1).join('\n')
@@ -44,8 +43,7 @@ export function blocksInSection(
 	section: Section,
 	languages: readonly LanguageEntry[],
 ): SectionBlock[] {
-	const covered = note
-		.split('\n')
+	const covered = splitLines(note)
 		.slice(section.lineStart, section.lineEnd + 1)
 		.join('\n');
 	if (normalized(covered) !== normalized(sectionLines(section))) return [];
@@ -60,12 +58,36 @@ export function blocksInSection(
 	});
 }
 
-/** The current code of a block, read from the section text of the moment. */
+/** The note lines before the section, so a fence keeps the list or quote it sits in. */
+export function linesBefore(note: string, lineStart: number): string {
+	return splitLines(note).slice(0, lineStart).join('\n');
+}
+
+/** The text to parse and the line where the section starts in it. */
+function withContext(section: Section, before: string): { text: string; offset: number } {
+	const lines = splitLines(section.text.trimEnd());
+	if (lines.length > section.lineEnd - section.lineStart + 1) {
+		return { text: section.text.trimEnd(), offset: section.lineStart };
+	}
+	if (section.lineStart === 0) return { text: sectionLines(section), offset: 0 };
+	const offset = splitLines(before).length;
+	return { text: `${before}\n${sectionLines(section)}`, offset };
+}
+
+/**
+ * The current code of a block, read from the section text of the moment.
+ * `before` holds the note lines above the section, taken when it was drawn.
+ */
 export function codeInSection(
 	section: Section,
 	position: number,
 	language: string,
+	before = '',
 ): string | undefined {
-	const fence = findFences(sectionLines(section))[position];
+	const { text, offset } = withContext(section, before);
+	const lineEnd = offset + (section.lineEnd - section.lineStart);
+	const fence = findFences(text).filter(
+		(found) => found.openLine >= offset && found.openLine <= lineEnd,
+	)[position];
 	return fence?.language.toLowerCase() === language.toLowerCase() ? fence.body : undefined;
 }
