@@ -468,6 +468,24 @@ describe('Python driver: output of child processes and raw writes', () => {
 		expect(valuesOf(messages)).toEqual([{ 'text/plain': 'True' }]);
 	}, 20000);
 
+	it('says so, and keeps draining, when the reading thread dies', async () => {
+		const driver = await startReady();
+		const first = await driver.run(
+			findCapture +
+				'cap.decoder = None\nos.write(1, b"x")\ntime.sleep(0.3)\nprint("still here")',
+		);
+		expect(joinedOut(first)).toContain('still here');
+		expect(driver.stderr()).toContain('tinker python driver: output capture stopped');
+		const second = await driver.run(
+			'import subprocess, sys\n' +
+				"subprocess.run([sys.executable, '-c', 'import sys; sys.stdout.write(\"x\" * 2_000_000)'])\n" +
+				'3 + 4',
+		);
+		expect(valuesOf(second)).toEqual([{ 'text/plain': '7' }]);
+		expect(second.at(-1)).toMatchObject({ type: 'done', ok: true });
+		expect(driver.rejected).toEqual([]);
+	}, 30000);
+
 	it('still prints many lines fast', async () => {
 		const driver = await startReady();
 		const started = Date.now();
