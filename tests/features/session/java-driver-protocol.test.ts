@@ -2,24 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { FromDriverMessage } from '../../../src/features/session';
-import { javaDriverPath, startJavaDriver, type JavaDriver } from '../../support/java-driver';
+import { doneOf, javaDriverPath, useJavaDrivers, type JavaDriver } from '../../support/java-driver';
 
-const started: JavaDriver[] = [];
-afterEach(async () => {
-	await Promise.all(started.splice(0).map((driver) => driver.stop()));
-});
-
-async function startReady(): Promise<JavaDriver> {
-	const driver = startJavaDriver();
-	started.push(driver);
-	await driver.waitFor((message) => message.type === 'ready');
-	return driver;
-}
-
-const doneOf = (messages: readonly FromDriverMessage[]) =>
-	messages.flatMap((message) => (message.type === 'done' ? [message] : []));
+const startReady = useJavaDrivers();
 
 /** Sends a hand-written line and returns the `done` that answers it. */
 async function runRaw(driver: JavaDriver, line: string, id: string): Promise<FromDriverMessage> {
