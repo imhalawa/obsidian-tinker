@@ -17,13 +17,20 @@ export interface EngineHostOptions {
 export interface EngineHost {
 	/** Starts the engine when needed. Concurrent callers get the same transport. */
 	use(): Promise<Transport>;
-	/** Marks activity so the idle stop waits longer. Does nothing while stopped. */
+	/**
+	 * Marks activity so the idle stop waits longer. Does nothing while stopped. Callers must call
+	 * it on each request and each response, and nothing else.
+	 */
 	touch(): void;
 	dispose(): void;
 }
 
 const nodeTimers: EngineTimers = { setTimeout, clearTimeout };
 
+/**
+ * The transport it hands out serves one client at a time: it keeps one close handler and the
+ * inner transport keeps one message handler, so a later client replaces an earlier one.
+ */
 export function createEngineHost(options: EngineHostOptions): EngineHost {
 	const timers = options.timers ?? nodeTimers;
 	let running: Promise<Transport> | undefined;
@@ -49,6 +56,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 		const inner = createWorkerTransport(worker);
 		let callerCloseHandler: (() => void) | undefined;
+		let engineClosed = false;
 		const forget = () => {
 			clearIdle();
 			if (activeEngine === inner) {
@@ -59,6 +67,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		};
 		// The host needs the close signal too, and a transport has one close handler.
 		inner.onClose(() => {
+			engineClosed = true;
 			forget();
 			callerCloseHandler?.();
 		});
@@ -69,6 +78,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			onMessage: (handler) => inner.onMessage(handler),
 			onClose(handler) {
 				callerCloseHandler = handler;
+				if (engineClosed) handler();
 			},
 			close: () => inner.close(),
 		};
@@ -84,8 +94,19 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 					if (running === attempt) running = undefined;
 				});
 			}
-			const transport = await running;
-			armIdle();
+			let transport = await running;
+			if (disposed) throw new Error('The engine host is disposed.');
+			if (activeEngine === undefined || running === undefined) {
+				// The engine closed while this call waited. Start again once.
+				const attempt = launch();
+				running = attempt;
+				attempt.catch(() => {
+					if (running === attempt) running = undefined;
+				});
+				transport = await attempt;
+				if (disposed) throw new Error('The engine host is disposed.');
+			}
+			if (activeEngine !== undefined) armIdle();
 			return transport;
 		},
 		touch() {

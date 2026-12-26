@@ -30,6 +30,13 @@ function fakeTimers() {
 	};
 }
 
+/** Crashes the worker after the host built its transport and before the caller resumes. */
+function crashSoon(worker: FakeWorker) {
+	void Promise.resolve()
+		.then(() => undefined)
+		.then(() => worker.emit('error', {}));
+}
+
 function setup(idleMs = 1000) {
 	const workers: FakeWorker[] = [];
 	const clock = fakeTimers();
@@ -173,5 +180,70 @@ describe('createEngineHost', () => {
 		});
 		await expect(host.use()).rejects.toThrow('no worker');
 		await expect(host.use()).resolves.toBeDefined();
+	});
+
+	it('tells a late close handler that the engine already closed', async () => {
+		const { host, workers } = setup();
+		const transport = await host.use();
+		workers[0]?.emit('error', {});
+		let closes = 0;
+		transport.onClose(() => (closes += 1));
+		expect(closes).toBe(1);
+	});
+
+	it('refuses a use that was waiting for the start when the host is disposed', async () => {
+		const worker = new FakeWorker();
+		let release: (value: FakeWorker) => void = () => undefined;
+		const host = createEngineHost({
+			start: () => new Promise<FakeWorker>((resolve) => (release = resolve)),
+			idleMs: 1000,
+			timers: fakeTimers().timers,
+		});
+		const second = host.use();
+		const first = host.use();
+		release(worker);
+		await Promise.resolve();
+		host.dispose();
+		await expect(first).rejects.toThrow('The engine host is disposed.');
+		await expect(second).rejects.toThrow('The engine host is disposed.');
+	});
+
+	it('starts again once when the engine closed before the use resumed', async () => {
+		const workers: FakeWorker[] = [];
+		const host = createEngineHost({
+			start: () => {
+				const worker = new FakeWorker();
+				workers.push(worker);
+				// The first engine crashes right after it starts.
+				if (workers.length === 1) crashSoon(worker);
+				return Promise.resolve(worker);
+			},
+			idleMs: 1000,
+			timers: fakeTimers().timers,
+		});
+		const transport = await host.use();
+		expect(workers).toHaveLength(2);
+		transport.send('x');
+		expect(workers[1]?.posted).toEqual(['x']);
+	});
+
+	it('does not arm the idle timer for an engine that already closed', async () => {
+		const workers: FakeWorker[] = [];
+		const clock = fakeTimers();
+		const host = createEngineHost({
+			start: () => {
+				const worker = new FakeWorker();
+				workers.push(worker);
+				crashSoon(worker);
+				return Promise.resolve(worker);
+			},
+			idleMs: 1000,
+			timers: clock.timers,
+		});
+		await host.use();
+		clock.advance(1000);
+		// Only the second engine's own idle stop ran.
+		expect(workers[0]?.terminated).toBe(1);
+		expect(workers[1]?.terminated).toBe(1);
 	});
 });

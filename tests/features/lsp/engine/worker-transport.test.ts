@@ -59,10 +59,20 @@ describe('createWorkerTransport', () => {
 		expect(closes()).toBe(1);
 	});
 
-	it('does not post after close', () => {
+	it('does not post after close, and throws so the caller knows', () => {
 		const { worker, transport } = setup();
 		transport.close();
-		transport.send('late');
+		expect(() => transport.send('late')).toThrow('The engine is closed');
+		expect(worker.posted).toEqual([]);
+	});
+
+	it('makes a client request fail at once when the engine is closed', async () => {
+		const { createLspClient } = await import('../../../../src/features/lsp/client');
+		const worker = new FakeWorker();
+		const transport = createWorkerTransport(worker);
+		const client = createLspClient(transport, { requestTimeoutMs: 60_000 });
+		worker.emit('error', {});
+		await expect(client.request('textDocument/hover', {})).rejects.toThrow();
 		expect(worker.posted).toEqual([]);
 	});
 

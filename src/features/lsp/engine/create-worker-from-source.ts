@@ -1,17 +1,40 @@
 import type { WorkerLike } from './worker-transport';
 
-/** Builds a Worker from JavaScript source text. The blob URL is revoked when the Worker ends. */
-export function createWorkerFromSource(source: string): WorkerLike {
-	const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-	const worker = new Worker(url);
+/** The browser parts the builder uses. Tests replace them. */
+export interface WorkerSourceDeps {
+	createObjectURL(source: string): string;
+	revokeObjectURL(url: string): void;
+	createWorker(url: string): WorkerLike;
+}
+
+const browserDeps: WorkerSourceDeps = {
+	createObjectURL: (source) =>
+		URL.createObjectURL(new Blob([source], { type: 'text/javascript' })),
+	revokeObjectURL: (url) => URL.revokeObjectURL(url),
+	createWorker: (url) => new Worker(url),
+};
+
+/** Builds a Worker from JavaScript source text. The blob URL is revoked when the Worker is terminated or fails. */
+export function createWorkerFromSource(
+	source: string,
+	deps: WorkerSourceDeps = browserDeps,
+): WorkerLike {
+	const url = deps.createObjectURL(source);
 	let revoked = false;
 	const revoke = () => {
 		if (revoked) return;
 		revoked = true;
-		URL.revokeObjectURL(url);
+		deps.revokeObjectURL(url);
 	};
-	// The browser has read the source by the time the Worker has started, but a crash before that
-	// also needs the URL freed, so revoke on first error too.
+	let worker: WorkerLike;
+	try {
+		worker = deps.createWorker(url);
+	} catch (error) {
+		revoke();
+		throw error;
+	}
+	// The URL must stay valid until the Worker has loaded its script, so it is revoked only when
+	// the Worker is terminated or reports an error.
 	worker.addEventListener('error', revoke);
 	return {
 		postMessage: (data) => worker.postMessage(data),

@@ -43,7 +43,8 @@ export function createWorkerTransport(worker: WorkerLike): Transport {
 
 	return {
 		send(message) {
-			if (!closed) worker.postMessage(message);
+			if (closed) throw new Error('The engine is closed');
+			worker.postMessage(message);
 		},
 		onMessage(handler) {
 			messageHandler = handler;
