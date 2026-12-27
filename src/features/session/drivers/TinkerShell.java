@@ -1318,6 +1318,8 @@ public final class TinkerShell {
         private boolean interrupted;
         /** True once the snippet that an interrupt was meant for has returned, so nothing is left to stop. */
         private boolean stopLanded;
+        /** True while no snippet is evaluating: the last one has returned and the next has not begun. */
+        private boolean evalReturned;
         private boolean killed;
         /** True when the remote process knows its newest thread from before the running block. */
         private boolean threadsMarked;
@@ -1409,6 +1411,7 @@ public final class TinkerShell {
                 running = true;
                 interrupted = false;
                 stopLanded = false;
+                evalReturned = false;
                 generation++;
                 output.afterInterrupt(false);
             }
@@ -1514,6 +1517,7 @@ public final class TinkerShell {
          */
         private void markStopLanded() {
             synchronized (state) {
+                evalReturned = true;
                 if (interrupted) {
                     stopLanded = true;
                 }
@@ -1537,6 +1541,8 @@ public final class TinkerShell {
                     return;
                 }
                 interrupted = true;
+                // The snippet may have returned already, and the block is only reporting: nothing to stop.
+                stopLanded = evalReturned;
                 mine = generation;
                 output.afterInterrupt(true);
             }
@@ -1663,6 +1669,9 @@ public final class TinkerShell {
             }
             warnAboutModifiers(piece);
             List<SnippetEvent> events = null;
+            synchronized (state) {
+                evalReturned = false;
+            }
             try {
                 events = shell.eval(piece.source);
             } catch (IllegalStateException closed) {
