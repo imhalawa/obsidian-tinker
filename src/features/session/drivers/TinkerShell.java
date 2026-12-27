@@ -31,7 +31,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 import jdk.jshell.DeclarationSnippet;
@@ -447,13 +450,27 @@ public final class TinkerShell {
      * The one place that writes to the protocol. Printed text is grouped: it goes
      * out after OUTPUT_DELAY, or when it reaches OUTPUT_LIMIT, and always before any
      * other message, so the order of text and messages is the order they happened.
+     *
+     * Only the output thread and `send` write to the pipe, and they hold no lock that printing needs
+     * while they do. A reader that is slow can hold up the pipe, but never a thread that prints: it
+     * waits only when too much text is queued, and after an interrupt it drops the text instead.
      */
     static final class Output {
+        /** More queued text than this makes a printing thread wait for the pipe to take some. */
+        private static final int QUEUE_LIMIT = OUTPUT_LIMIT * 4;
+
         private final OutputStream sink;
-        private final Object lock = new Object();
-        private final StringBuilder pending = new StringBuilder();
-        private String pendingStream = "stdout";
+        /** Held while text goes to the pipe, so that text and messages leave in order. */
+        private final ReentrantLock sinkLock = new ReentrantLock();
+        /** Guards the queue. Never held while the pipe is written. */
+        private final ReentrantLock lock = new ReentrantLock();
+        private final Condition changed = lock.newCondition();
+        private final List<String[]> queued = new ArrayList<>();
+        private final StringBuilder current = new StringBuilder();
+        private String currentStream = "stdout";
+        private int queuedLength;
         private long pendingSince;
+        private volatile boolean afterInterrupt;
 
         Output(OutputStream sink) {
             this.sink = sink;
@@ -467,75 +484,116 @@ public final class TinkerShell {
             if (text.length() == 0) {
                 return;
             }
-            synchronized (lock) {
-                if (pending.length() > 0 && !pendingStream.equals(stream)) {
-                    flushPending();
+            lock.lock();
+            try {
+                while (queuedLength >= QUEUE_LIMIT) {
+                    if (afterInterrupt) {
+                        return;
+                    }
+                    changed.await(20, TimeUnit.MILLISECONDS);
                 }
-                if (pending.length() == 0) {
+                if (current.length() > 0 && !currentStream.equals(stream)) {
+                    queued.add(new String[] {currentStream, current.toString()});
+                    current.setLength(0);
+                }
+                if (queuedLength == 0) {
                     pendingSince = System.nanoTime();
                 }
-                pendingStream = stream;
-                pending.append(text);
-                if (pending.length() >= OUTPUT_LIMIT) {
-                    flushPending();
-                } else {
-                    lock.notifyAll();
-                }
+                currentStream = stream;
+                current.append(text);
+                queuedLength += text.length();
+                changed.signalAll();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                lock.unlock();
             }
+        }
+
+        /**
+         * Between an interrupt and the next run, text that cannot get past a reader that is not taking
+         * the output is dropped. Otherwise a loop that prints all the time could not be stopped, because
+         * it waits for the pipe, and the session would have to end the process and lose the variables.
+         */
+        void afterInterrupt(boolean on) {
+            afterInterrupt = on;
         }
 
         /** Sends one message line, after all text printed so far. */
         void send(String json) {
-            synchronized (lock) {
-                flushPending();
+            sinkLock.lock();
+            try {
+                writeQueued();
                 writeLine(json);
+            } finally {
+                sinkLock.unlock();
             }
         }
 
         void flush() {
-            synchronized (lock) {
-                flushPending();
+            sinkLock.lock();
+            try {
+                writeQueued();
+            } finally {
+                sinkLock.unlock();
             }
         }
 
         private void flushLoop() {
-            synchronized (lock) {
-                for (;;) {
-                    try {
-                        if (pending.length() == 0) {
-                            lock.wait();
-                            continue;
-                        }
-                        long waitMillis = OUTPUT_DELAY - (System.nanoTime() - pendingSince) / 1_000_000;
-                        if (waitMillis > 0) {
-                            lock.wait(waitMillis);
-                        } else {
-                            flushPending();
-                        }
-                    } catch (InterruptedException e) {
-                        return;
+            for (;;) {
+                lock.lock();
+                try {
+                    if (queuedLength == 0) {
+                        changed.await();
+                        continue;
                     }
+                    long waitMillis = OUTPUT_DELAY - (System.nanoTime() - pendingSince) / 1_000_000;
+                    if (waitMillis > 0 && queuedLength < OUTPUT_LIMIT) {
+                        changed.await(waitMillis, TimeUnit.MILLISECONDS);
+                        continue;
+                    }
+                } catch (InterruptedException e) {
+                    return;
+                } finally {
+                    lock.unlock();
                 }
+                flush();
             }
         }
 
-        /** Must hold the lock. Writes the waiting text in messages of at most OUTPUT_LIMIT characters. */
-        private void flushPending() {
-            int start = 0;
-            int length = pending.length();
-            while (start < length) {
-                int end = Math.min(length, start + OUTPUT_LIMIT);
-                if (end < length && Character.isHighSurrogate(pending.charAt(end - 1))) {
-                    end--;
+        /** Must hold `sinkLock`. Writes the queued text in messages of at most OUTPUT_LIMIT characters. */
+        private void writeQueued() {
+            List<String[]> taken;
+            lock.lock();
+            try {
+                if (current.length() > 0) {
+                    queued.add(new String[] {currentStream, current.toString()});
+                    current.setLength(0);
                 }
-                StringBuilder line = new StringBuilder(end - start + 48);
-                line.append("{\"type\":\"out\",\"stream\":\"").append(pendingStream).append("\",\"text\":");
-                Json.quote(line, pending.subSequence(start, end));
-                line.append('}');
-                writeLine(line.toString());
-                start = end;
+                taken = new ArrayList<>(queued);
+                queued.clear();
+                queuedLength = 0;
+                changed.signalAll();
+            } finally {
+                lock.unlock();
             }
-            pending.setLength(0);
+            for (String[] chunk : taken) {
+                String text = chunk[1];
+                int start = 0;
+                int length = text.length();
+                while (start < length) {
+                    int end = Math.min(length, start + OUTPUT_LIMIT);
+                    if (end < length && Character.isHighSurrogate(text.charAt(end - 1))) {
+                        end--;
+                    }
+                    StringBuilder line = new StringBuilder(end - start + 48);
+                    line.append("{\"type\":\"out\",\"stream\":\"").append(chunk[0]).append("\",\"text\":");
+                    Json.quote(line, text.subSequence(start, end));
+                    line.append('}');
+                    writeLine(line.toString());
+                    start = end;
+                }
+            }
         }
 
         private void writeLine(String json) {
@@ -1258,6 +1316,10 @@ public final class TinkerShell {
         /** Snippets that used something not defined yet. A later snippet of the block may define it. */
         private final List<Snippet> waiting = new ArrayList<>();
         private boolean interrupted;
+        /** True once the snippet that an interrupt was meant for has returned, so nothing is left to stop. */
+        private boolean stopLanded;
+        /** True while no snippet is evaluating: the last one has returned and the next has not begun. */
+        private boolean evalReturned;
         private boolean killed;
         /** True when the remote process knows its newest thread from before the running block. */
         private boolean threadsMarked;
@@ -1348,7 +1410,10 @@ public final class TinkerShell {
             synchronized (state) {
                 running = true;
                 interrupted = false;
+                stopLanded = false;
+                evalReturned = false;
                 generation++;
+                output.afterInterrupt(false);
             }
             markThreads();
             try {
@@ -1445,6 +1510,20 @@ public final class TinkerShell {
                             + "Remove that line and run the block again."));
         }
 
+        /**
+         * The snippet has returned. From here an interrupt has nothing left to stop. Without this the
+         * stop would go on until the block ends, and a block that waits to report to a slow reader
+         * would be taken for code that did not stop.
+         */
+        private void markStopLanded() {
+            synchronized (state) {
+                evalReturned = true;
+                if (interrupted) {
+                    stopLanded = true;
+                }
+            }
+        }
+
         private boolean isInterrupted() {
             synchronized (state) {
                 return interrupted;
@@ -1462,7 +1541,10 @@ public final class TinkerShell {
                     return;
                 }
                 interrupted = true;
+                // The snippet may have returned already, and the block is only reporting: nothing to stop.
+                stopLanded = evalReturned;
                 mine = generation;
+                output.afterInterrupt(true);
             }
             Thread stopper = new Thread(() -> stopRepeatedly(mine), "tinker-interrupt");
             stopper.setDaemon(true);
@@ -1475,7 +1557,7 @@ public final class TinkerShell {
             for (;;) {
                 // Under the lock, so a stop never lands in the block that comes next.
                 synchronized (state) {
-                    if (!running || generation != mine) {
+                    if (!running || generation != mine || stopLanded) {
                         return;
                     }
                     if ((System.nanoTime() - begin) / 1_000_000 >= KILL_AFTER) {
@@ -1587,11 +1669,15 @@ public final class TinkerShell {
             }
             warnAboutModifiers(piece);
             List<SnippetEvent> events = null;
+            synchronized (state) {
+                evalReturned = false;
+            }
             try {
                 events = shell.eval(piece.source);
             } catch (IllegalStateException closed) {
                 // The Java process is gone, or the stop below closed the shell.
             }
+            markStopLanded();
             if (wasKilled()) {
                 restart();
                 reportInterrupted(number, piece, "\nThe code did not stop. " + LOST);
