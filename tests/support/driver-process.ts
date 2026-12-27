@@ -19,6 +19,9 @@ export interface SessionDriver {
 		since?: number,
 	) => Promise<FromDriverMessage>;
 	readonly closeInput: () => void;
+	/** Stops reading the driver's output, as a slow window would, until `resumeReading`. */
+	readonly pauseReading: () => void;
+	readonly resumeReading: () => void;
 	/** Sends an operating system signal to the driver process. POSIX only: on Windows it ends the process. */
 	readonly kill: (signal: NodeJS.Signals) => void;
 	readonly pid: number | undefined;
@@ -98,6 +101,12 @@ export function startDriverProcess(command: string, args: readonly string[]): Se
 		},
 		waitFor,
 		closeInput: () => child.stdin.end(),
+		pauseReading: () => {
+			child.stdout.pause();
+		},
+		resumeReading: () => {
+			child.stdout.resume();
+		},
 		kill: (signal) => {
 			child.kill(signal);
 		},

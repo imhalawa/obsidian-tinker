@@ -124,6 +124,33 @@ describe('Java driver: interrupt', () => {
 		},
 	);
 
+	it('stops a loop that prints all the time even when nobody reads the output for a while', async () => {
+		const driver = await startReady();
+		const since = driver.messages.length;
+		const id = `run-${String(since)}`;
+		driver.send({
+			type: 'run',
+			id,
+			code: 'int kept = 7;\nSystem.out.println("started");\nwhile (true) System.out.println("x".repeat(200));',
+		});
+		await driver.waitFor(
+			(message) => message.type === 'out' && message.text.includes('started'),
+			since,
+		);
+		driver.pauseReading();
+		driver.send({ type: 'interrupt' });
+		// Longer than the 5 s (KILL_AFTER in the driver) after which it ends a process that does not stop.
+		await new Promise((resolve) => setTimeout(resolve, 7000));
+		driver.resumeReading();
+		await driver.waitFor((message) => message.type === 'done' && message.id === id, since);
+		const messages = driver.messages.slice(since);
+		expect(errorsOf(messages)).toEqual([
+			expect.objectContaining({ kind: 'Interrupted', line: 3 }) as unknown,
+		]);
+		expect(errorsOf(messages)[0]?.text).not.toContain('Variables were lost');
+		expect(plainValuesOf(await driver.run('kept'))).toEqual(['7']);
+	}, 40_000);
+
 	it('does not run the snippets after the one that was stopped', async () => {
 		const driver = await startReady();
 		const messages = await interruptWhenRunning(
